@@ -169,7 +169,7 @@ async function checkExecutable(input) {
         throw error;
     } finally {
         if (processState) await stop(processState);
-        await fs.rm(folder, { recursive: true, force: true });
+        await fs.rm(folder, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
     }
 }
 
