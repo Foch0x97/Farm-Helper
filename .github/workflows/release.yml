@@ -19,7 +19,7 @@ jobs:
           - { platform: windows-x64, runner: windows-2022, target: node18-win-x64, executable: Farm-Helper.exe }
           - { platform: linux-x64, runner: ubuntu-22.04, target: node18-linux-x64, executable: Farm-Helper-linux-x64 }
           - { platform: macos-x64, runner: macos-15-intel, target: node18-macos-x64, executable: Farm-Helper-macos-x64 }
-          - { platform: macos-arm64, runner: macos-15, target: node18-macos-arm64, executable: Farm-Helper-macos-arm64 }
+          - { platform: macos-arm64, runner: macos-26, target: node18-macos-arm64, executable: Farm-Helper-macos-arm64 }
     env:
       RELEASE_PLATFORM: ${{ matrix.platform }}
       PKG_TARGET: ${{ matrix.target }}
