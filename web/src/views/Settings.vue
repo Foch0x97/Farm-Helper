@@ -12,6 +12,7 @@ import ConfirmModal from '@/components/ConfirmModal.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import AutomationSettingsForm from '@/components/settings/AutomationSettingsForm.vue'
 import BagSeedPriorityItem from '@/components/settings/BagSeedPriorityItem.vue'
+import PanelPasswordSettings from '@/components/settings/PanelPasswordSettings.vue'
 import PanelUsersSettings from '@/components/settings/PanelUsersSettings.vue'
 import PushChannelsManager from '@/components/settings/PushChannelsManager.vue'
 import RanchSettingsForm from '@/components/settings/RanchSettingsForm.vue'
@@ -55,10 +56,18 @@ const toast = useToastStore()
 const settingsSection = computed(() => route.meta.settingsSection === 'configuration' ? 'configuration' : 'general')
 const configuration = computed(() => settingsSection.value === 'configuration')
 const canManageUsers = computed(() => userStore.userInfo?.role === 'admin')
-const tabs = computed(() => settingsTabs[settingsSection.value].filter(tab => tab.key !== 'users' || canManageUsers.value))
+const tabs = computed(() => {
+  // 普通用户在通用设置里只需要账号管理（含修改登录密码）
+  if (settingsSection.value === 'general' && !canManageUsers.value)
+    return settingsTabs.general.filter(tab => tab.key === 'account')
+  return settingsTabs[settingsSection.value].filter(tab => tab.key !== 'users' || canManageUsers.value)
+})
 const adminCredentialsCard = ref<HTMLElement | null>(null)
 const tabStorageKey = computed(() => configuration.value ? 'configuration-active-tab' : 'general-settings-active-tab')
 const activeTab = computed(() => {
+  // 普通用户固定落在账号管理，避免读到本地缓存里的系统设置页签
+  if (settingsSection.value === 'general' && !canManageUsers.value)
+    return 'account'
   const stored = localStorage.getItem(tabStorageKey.value) ?? localStorage.getItem('settings-active-tab')
   return resolveSettingsTab(settingsSection.value, route.query.tab, stored === 'user' ? 'system' : stored, canManageUsers.value)
 })
@@ -140,9 +149,6 @@ const stoppedAccountsCount = computed(() => stoppedAccounts.value.length)
 
 onMounted(async () => {
   const ordinaryUser = userStore.userInfo?.role === 'user'
-  if (ordinaryUser && !configuration.value) {
-    await router.replace({ name: inRanch.value ? 'ranch-Configuration' : 'Configuration' })
-  }
   await accountStore.fetchAccounts()
   if (!currentAccountId.value && accounts.value.length > 0 && accounts.value[0]) {
     accountStore.selectAccount(String(accounts.value[0].id))
@@ -1791,6 +1797,7 @@ onBeforeUnmount(() => {
         </section>
         <!-- 账号管理 -->
         <div v-if="activeTab === 'account'" class="space-y-4">
+          <PanelPasswordSettings v-if="!canManageUsers" />
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h3 class="text-lg text-gray-900 font-bold dark:text-gray-100">
               账号管理

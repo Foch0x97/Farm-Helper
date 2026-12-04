@@ -60,7 +60,7 @@ test('offline and worker events go to the current owner and never use the shared
     inbox.setPushplusToken('second-owner', 'secondSyntheticToken12');
     const reminders = createReloginReminderService({
         store, inbox, log: (tag, message, fields) => logs.push({ tag, message, fields }), sendPushooMessage() { assert.fail('unexpected external push'); },
-        async personalPush(token, title) { personalMessages.push({ token, title }); return true; },
+        bot: { async sendToOwner(owner, title) { personalMessages.push({ owner, title }); return { ok: true }; } },
     });
     await reminders.triggerOfflineReminder({ accountId: '1', reason: 'wx_authorization_expired' });
     await reminders.triggerOfflineReminder({ accountId: '1', reason: 'wx_authorization_expired' });
@@ -68,7 +68,7 @@ test('offline and worker events go to the current owner and never use the shared
     assert.equal(globalReads, 0);
     const ownerMessages = inbox.inbox(ownerId).notifications;
     assert.deepEqual(ownerMessages.map(item => item.type), ['event', 'renewal']);
-    assert.deepEqual(personalMessages.map(message => message.token), ['firstSyntheticToken12', 'firstSyntheticToken12']);
+    assert.deepEqual(personalMessages.map(message => message.owner), ['first-owner', 'first-owner']);
     assert.equal(inbox.markRead('different-owner', ownerMessages[0].id), 0);
     assert.equal(inbox.markRead(ownerId, ownerMessages[0].id), 1);
     assert.equal(inbox.inbox(ownerId).notifications[0].readAt, 1_000);
@@ -85,7 +85,7 @@ test('offline and worker events go to the current owner and never use the shared
     inbox.setPreferences(ownerId, { offline: true });
     await reminders.triggerOfflineReminder({ accountId: '1', reason: 'wx_reconnect_exhausted' });
     assert.equal(inbox.inbox(ownerId).notifications.length, 1);
-    assert.equal(personalMessages.at(-1).token, 'secondSyntheticToken12');
+    assert.equal(personalMessages.at(-1).owner, 'second-owner');
     assert.equal(inbox.inbox('first-owner').notifications.length, 2);
 
     ownerId = 'admin';
@@ -112,15 +112,15 @@ test('a delayed administrator notification keeps its original audience and never
             getOfflineReminder: () => { global.push('read'); return { title: '管理员通知', msg: '自定义内容' }; },
         },
         sendPushooMessage: async () => { global.push('send'); },
-        personalPush: async token => { personal.push(token); await wait; return true; },
+        bot: { async sendToOwner(owner) { personal.push(owner); await wait; return { ok: true }; } },
     });
     const sent = reminder.triggerOfflineReminder({ accountId: '1', reason: 'wx_authorization_expired' });
-    assert.deepEqual(personal, ['adminSyntheticToken12']);
+    assert.deepEqual(personal, ['admin']);
     ownerId = 'member';
     release();
     await sent;
     assert.deepEqual(global, []);
-    assert.deepEqual(personal, ['adminSyntheticToken12']);
+    assert.deepEqual(personal, ['admin']);
     assert.equal(inbox.inbox('member').notifications.length, 0);
     assert.equal(inbox.inbox('admin').notifications[0].type, 'renewal');
     assert.equal(Object.hasOwn(inbox.inbox('admin').notifications[0], 'accountCreatedAt'), false);

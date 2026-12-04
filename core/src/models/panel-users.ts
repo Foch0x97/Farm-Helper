@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Database } from 'node-sqlite3-wasm';
-import { insertAudit, inPanelTransaction, readRecords, syncRecords, withPanelDatabase } from './panel-database';
+import { inPanelTransaction, insertAudit, readRecords, syncRecords, withPanelDatabase } from './panel-database';
 import type { AuditEntry } from './panel-database';
 
 const { getDataFile } = require('../config/runtime-paths');
@@ -18,6 +18,10 @@ interface PanelUser {
     accountLimit: number;
     createdAt: number;
     sessionRevision: string;
+    /** 允许该用户使用 QQ 扫码添加游戏账号；缺省视为 true。 */
+    allowQQ?: boolean;
+    /** 允许该用户使用微信扫码添加游戏账号；缺省视为 true。 */
+    allowWx?: boolean;
 }
 
 type PublicUser = Omit<PanelUser, 'passwordHash' | 'sessionRevision'>;
@@ -49,14 +53,21 @@ const DAY_MS = 86_400_000;
 const MAX_DATE_MS = 8_640_000_000_000_000;
 const USER_CHANGE_LABELS: Record<string, string> = {
     enabled: '启用状态', expiresAt: '有效期', accountLimit: '账号额度',
+    allowQQ: 'QQ 扫码登录', allowWx: '微信扫码登录',
 };
+const LOGIN_GRANT_KEYS = ['allowQQ', 'allowWx'] as const;
 const voucherHash = (code: string) => createHash('sha256').update(code).digest('hex');
 function publicVoucher({ hash: _hash, ...voucher }: Voucher) {
     return voucher;
 }
 
+/** 登录方式授权缺省为开启：字段不存在时视为 true，保证老数据行为不变。 */
+function normalizeLoginGrants<T extends { allowQQ?: boolean; allowWx?: boolean }>(user: T) {
+    return { ...user, allowQQ: user.allowQQ !== false, allowWx: user.allowWx !== false };
+}
+
 function publicUser({ passwordHash: _hash, sessionRevision: _revision, ...user }: PanelUser): PublicUser {
-    return user;
+    return normalizeLoginGrants(user);
 }
 
 function normalizeUsername(value: unknown): string {
@@ -154,6 +165,13 @@ function createPanelUserStore(filePath = getDataFile('panel-users.json'), now = 
             if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 0) throw userError('游戏账号额度无效');
             result.accountLimit = limit;
         }
+        // 登录方式授权：只改授权本身，不撤销会话（避免管理员每调一次用户就被踢下线）
+        for (const key of LOGIN_GRANT_KEYS) {
+            if (!Object.hasOwn(input, key)) continue;
+            const value = input[key];
+            if (typeof value !== 'boolean') throw userError(`${USER_CHANGE_LABELS[key]  }设置无效`);
+            result[key] = value;
+        }
         if (result.enabled !== user.enabled || result.expiresAt !== user.expiresAt) {
             result.sessionRevision = randomUUID();
         }
@@ -211,6 +229,7 @@ function createPanelUserStore(filePath = getDataFile('panel-users.json'), now = 
         return update({
             id: randomUUID(), username, passwordHash: hashPassword(password), enabled: true, expiresAt: null,
             accountLimit: 1, createdAt: now(), sessionRevision: randomUUID(),
+            allowQQ: true, allowWx: true,
         }, input);
     }
 
@@ -252,7 +271,7 @@ function createPanelUserStore(filePath = getDataFile('panel-users.json'), now = 
         },
         change(id: string, input: Record<string, unknown>, actor = ADMIN_OWNER_ID): PublicUser {
             if (Object.keys(input).some(key => !Object.hasOwn(USER_CHANGE_LABELS, key))) {
-                throw userError('只能修改用户状态、有效期和账号额度');
+                throw userError('只能修改用户状态、有效期、账号额度和登录方式授权');
             }
             const data = read();
             const { users } = data;
@@ -263,6 +282,46 @@ function createPanelUserStore(filePath = getDataFile('panel-users.json'), now = 
             const fields = Object.keys(input).filter(key => Object.hasOwn(USER_CHANGE_LABELS, key));
             save(data, auditChange('更新用户', id, actor, fields.map(key => USER_CHANGE_LABELS[key]).join('、')));
             return publicUser(next);
+        },
+        /** 普通用户自助改密码：校验原密码与新密码强度，只改密码哈希，不撤销其他会话。 */
+        changeOwnPassword(id: string, oldPassword: unknown, newPassword: unknown): PublicUser {
+            if (typeof oldPassword !== 'string' || typeof newPassword !== 'string' || !oldPassword || !newPassword) {
+                throw userError('请提供原密码和新密码');
+            }
+            if (newPassword.length > 128) throw userError('密码长度不能超过128位');
+            const data = read();
+            const index = data.users.findIndex(entry => entry.id === id);
+            if (index < 0) throw userError('用户不存在', 'PANEL_USER_NOT_FOUND');
+            const user = data.users[index];
+            if (!verifyPassword(oldPassword, user.passwordHash)) throw userError('原密码不正确');
+            if (oldPassword === newPassword) throw userError('新密码不能与原密码相同');
+            const strength = validatePasswordStrength(newPassword);
+            if (!strength.valid) throw userError(strength.errors.join('；'));
+            data.users[index] = { ...user, passwordHash: hashPassword(newPassword) };
+            save(data, auditChange('修改密码', id, id));
+            return publicUser(data.users[index]);
+        },
+        /** 批量设置登录方式授权；input 只接受 allowQQ / allowWx 布尔值。 */
+        setLoginGrants(ids: unknown, input: Record<string, unknown>, actor = ADMIN_OWNER_ID): PublicUser[] {
+            if (!Array.isArray(ids) || ids.length < 1 || ids.length > 200) {
+                throw userError('请选择 1 至 200 个普通用户');
+            }
+            const keys = LOGIN_GRANT_KEYS.filter(key => Object.hasOwn(input || {}, key));
+            if (!keys.length || keys.some(key => typeof input[key] !== 'boolean')) {
+                throw userError('请提供有效的登录方式授权设置');
+            }
+            const data = read();
+            const selected = new Set(ids as string[]);
+            const users = data.users.filter(user => selected.has(user.id));
+            if (users.length !== selected.size) {
+                throw userError('有用户不存在，请刷新后重试', 'PANEL_USER_NOT_FOUND');
+            }
+            for (const user of users) {
+                for (const key of keys) user[key] = input[key] as boolean;
+            }
+            save(data, users.map(user => auditChange('批量设置登录方式', user.id, actor,
+                keys.map(key => USER_CHANGE_LABELS[key]).join('、'))));
+            return users.map(publicUser);
         },
         revokeSessions(id: string, actor = ADMIN_OWNER_ID): void {
             const data = read();

@@ -153,6 +153,13 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const isRemarkRelogin = !!remarkMatchedAccount;
             const updateRef = body.id || (remarkMatchedAccount && remarkMatchedAccount.id) || '';
             const isUpdate = !!updateRef;
+            // 普通用户新增账号时受账号额度限制
+            if (!isUpdate && (req as any).panelUser) {
+                const limit = Number((req as any).panelUser.accountLimit ?? 0);
+                if (visibleAccounts.length >= limit) {
+                    return res.status(403).json({ ok: false, error: '已达到账号配额，请先增加配额' });
+                }
+            }
 
             const resolvedUpdateId = isUpdate ? resolveAccId(ctx, updateRef) : '';
             if (isUpdate && !userOwnsAccount(ctx, panelActorId(req), resolvedUpdateId)) {
@@ -183,7 +190,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             }
 
             const { gameGid: _verifiedIdentity, pendingWxIdentity: _pendingIdentity, ...editable } = payload;
-            const data = addOrUpdateAccount(editable);
+            const data = addOrUpdateAccount(editable, panelActorId(req));
             if (isUpdate && scanStore.get(String(payload.id)) && !scanStore.matches(String(payload.id), data.accounts.find((a: any) => a.id === String(payload.id)))) scanStore.remove(String(payload.id));
             if (ctx.provider.addAccountLog) {
                 const accountId = isUpdate ? String(payload.id) : String((data.accounts.at(-1) || {}).id || '');
@@ -576,7 +583,15 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                 ? store.getLoginSettings()
                 : { wechatQrLogin: true, qqQrLogin: false, napCatEndpoint: '', napCatSignature: '' };
             if ((req as any).panelUser) {
-                return res.json({ ok: true, data: { wechatQrLogin: loginSettings.wechatQrLogin, qqQrLogin: false } });
+                // 普通用户按管理员授权收敛：未授权的登录方式不下发
+                const grants = (req as any).panelUser;
+                return res.json({
+                    ok: true,
+                    data: {
+                        wechatQrLogin: loginSettings.wechatQrLogin && grants.allowWx !== false,
+                        qqQrLogin: loginSettings.qqQrLogin && grants.allowQQ !== false,
+                    },
+                });
             }
             res.json({ ok: true, data: loginSettings });
         } catch (e: any) {

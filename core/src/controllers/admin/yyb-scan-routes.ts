@@ -4,7 +4,7 @@ import type { AdminContext } from './context';
 import { WxLoginService } from '../../services/wx-login/service';
 import { MultiChannelLoginService } from '../../services/wx-login/multi-channel';
 import { hasSavedAuthorization, normalizeLoginChannel } from '../../services/wx-login/credentials';
-import type { WxLoginSession, ScanStatus } from '../../services/wx-login/service';
+import type { ScanStatus, WxLoginSession } from '../../services/wx-login/service';
 import { normalizeScanConfig, scanStore, ScanStore } from '../../services/yyb-scan-store';
 import { ADMIN_OWNER_ID } from '../../models/panel-users';
 import { findRenewalNoticeAccount } from '../../models/panel-notifications';
@@ -33,9 +33,14 @@ export function mountYybScanRoutes(app: Application, ctx: AdminContext, service:
         if (!owner || owner.id !== actorId(req)) throw new Error('面板登录已失效，请重新登录');
         return owner;
     }
+    /** 管理员可按用户关闭微信扫码登录 */
+    function requireWxGrant(req: Request) {
+        if ((req as any).panelUser?.allowWx === false) throw new Error('管理员未为你开启微信扫码登录');
+    }
     function requirePersonalSignup(req: Request, accountList: Account[]) {
         const owner = requireCurrentUser(req);
         if (store.getLoginSettings?.()?.wechatQrLogin === false) throw new Error('管理员已关闭微信扫码添加');
+        requireWxGrant(req);
         if (accountList.filter(account => account.ownerId === owner.id).length >= owner.accountLimit) {
             throw new Error('已达到账号配额，请先增加配额');
         }
@@ -126,7 +131,10 @@ export function mountYybScanRoutes(app: Application, ctx: AdminContext, service:
             }
             try {
                 if (renewal) {
-                    if (actor !== ADMIN_OWNER_ID) requireCurrentUser(req);
+                    if (actor !== ADMIN_OWNER_ID) {
+                        requireCurrentUser(req);
+                        requireWxGrant(req);
+                    }
                     readRenewal(renewal);
                 }
                 else if (actor !== ADMIN_OWNER_ID) requirePersonalSignup(req, store.getAccounts().accounts);

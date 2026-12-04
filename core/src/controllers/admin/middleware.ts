@@ -67,7 +67,7 @@ const userAccountWrites = new Set([
     '/activity-center/maple-market/share', '/activity-center/maple-market/exchange',
 ]);
 const userGeneralReads = new Set([
-    '/accounts', '/account-logs', '/settings/login-config', '/yyb-scan/config', '/auth/validate', '/user/me', '/user/vouchers', '/user/vouchers/free', '/user/notifications', '/ping',
+    '/accounts', '/account-logs', '/settings/login-config', '/yyb-scan/config', '/auth/validate', '/user/me', '/user/vouchers', '/user/vouchers/free', '/user/notifications', '/user/qqbot', '/user/qqbot/qr', '/ping',
     '/config/seeds', '/config/fruits', '/config/items', '/ranch/automation-options', '/pets/skills', '/illustrated/mutations',
 ]);
 const accountIndependentReads = new Set(['/accounts', '/auth/validate', '/user/me']);
@@ -93,9 +93,17 @@ function createPanelAuth(ctx: AdminContext) {
                 || (req.method === 'POST' && (req.path === '/logout' || req.path === '/user/vouchers/redeem'
                     || req.path === '/user/notifications/read' || req.path === '/yyb-scan/config'
                     || req.path === '/yyb-scan/retry' || req.path === '/account/remark' || req.path === '/accounts/batch'
+                    || req.path === '/user/panel-password'
+                    || req.path === '/user/qqbot/bind-code' || req.path === '/user/qqbot/unbind'
+                    || req.path === '/user/qqbot/test'
+                    || req.path === '/accounts'
+                    // QQ 扫码任务：/api 与 /api/qq-login 两处挂载的路径都要放行
+                    || /^\/(?:qq-login\/)?tasks(?:\/[\w-]{1,64}(?:\/(?:status|code|cancel))?)?$/.test(req.path)
                     || req.path === '/settings/strategy-template/apply'
                     || /^\/user\/vouchers\/free\/[0-9a-f-]{36}\/claim$/.test(req.path)))) return next();
-            if (req.method === 'PATCH' && (req.path === '/user/notifications/preferences' || req.path === '/user/notifications/pushplus')) return next();
+            if (req.method === 'PATCH' && req.path === '/user/notifications/preferences') return next();
+            // 删除自己的游戏账号（路由内已校验归属）
+            if (req.method === 'DELETE' && /^\/accounts\/[1-9]\d*$/.test(req.path)) return next();
             if (req.method === 'GET' && /^\/user\/notifications\/[a-f0-9-]{36}\/renewal$/.test(req.path)) return next();
             if ((req.method === 'POST' && req.path === '/yyb-scan/tasks')
                 || (req.method === 'GET' && /^\/yyb-scan\/tasks\/[a-f0-9]{64}\/(?:qr|status)$/.test(req.path))
@@ -144,7 +152,7 @@ function isGatewayProtocolError(err: any): boolean {
     return String(err?.name || '') === 'GatewayError'
         || typeof err?.errorMessage === 'string'
         || typeof err?.error_message === 'string'
-        || /^(?:[\w-]+\.)+[\w-]+(?:\s+.*?)?\bcode=\d+(?:\s|$)/.test(message);
+        || /^(?:[\w-]+\.)+[\w-]+(?:\s+(?:\S.*?)??)?\bcode=\d+(?:\s|$)/.test(message);
 }
 
 function getProtocolErrorMessage(err: any): string {

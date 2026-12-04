@@ -2,6 +2,7 @@ import type { Application, Request, Response } from 'express';
 import type { AdminContext } from './context';
 import { ADMIN_OWNER_ID, panelUsers } from '../../models/panel-users';
 import { findRenewalNoticeAccount, panelNotifications } from '../../models/panel-notifications';
+import { qqBot } from '../../models/qq-bot';
 import { verifyAdminTotp } from '../../models/admin-totp';
 import { listPanelAudit } from '../../models/panel-database';
 import { addPanelUserSession, getPanelUserSession, removePanelUserSession } from './panel-user-sessions';
@@ -171,7 +172,7 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
     });
 
     app.use('/api', (req: Request, res: Response, next: any) => {
-        if (req.path === '/login' || req.path === '/game-version') return next();
+        if (req.path === '/login' || req.path === '/game-version' || req.path === '/qqbot/callback') return next();
         return panelAuth(req, res, next);
     });
 
@@ -251,12 +252,122 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
             return handleApiError(res, error);
         }
     });
-    app.patch('/api/user/notifications/pushplus', (req: Request, res: Response) => {
+    // ---- QQ 官方机器人：开放平台事件回调（免鉴权，靠 Ed25519 验签） ----
+    app.post('/api/qqbot/callback', (req: Request, res: Response) => {
         try {
-            const configured = panelNotifications.setPushplusToken(notificationOwner(req), req.body?.token);
-            return res.json({ ok: true, data: { configured } });
+            const payload = req.body || {};
+            if (Number(payload.op) === 13) {
+                const data = payload.d || {};
+                return res.json({
+                    plain_token: data.plain_token,
+                    signature: qqBot.signValidation(String(data.plain_token || ''), String(data.event_ts || '')),
+                });
+            }
+            const timestamp = String(req.headers['x-signature-timestamp'] || '');
+            const signature = String(req.headers['x-signature-ed25519'] || '');
+            const raw = (req as any).rawBody || Buffer.from(JSON.stringify(payload), 'utf8');
+            if (!qqBot.verifySignature(timestamp, raw, signature)) {
+                return res.status(401).json({ op: 12, error: 'invalid signature' });
+            }
+            const result = qqBot.handleEvent(payload);
+            if (result?.reply?.content && result.openid) {
+                qqBot.sendC2C(result.openid, result.reply.content, { msgId: result.reply.msgId }).catch(() => {});
+            }
+            return res.json({ op: 12 });
+        } catch {
+            return res.json({ op: 12 });
+        }
+    });
+    // ---- 管理员：QQ 机器人配置 ----
+    app.get('/api/settings/qqbot', authRequired, (_req: Request, res: Response) => {
+        try {
+            const config = { ...qqBot.publicConfig(), callbackPath: '/api/qqbot/callback' };
+            return res.json({ ok: true, data: config });
+        } catch (error) {
+            return handleApiError(res, error);
+        }
+    });
+    app.post('/api/settings/qqbot', authRequired, (req: Request, res: Response) => {
+        try {
+            const body = req.body || {};
+            const input: Record<string, unknown> = {};
+            if (body.appId !== undefined) input.appId = String(body.appId || '').trim();
+            if (body.clientSecret !== undefined) input.clientSecret = String(body.clientSecret || '').trim();
+            if (body.botQQ !== undefined) input.botQQ = String(body.botQQ || '').trim();
+            if (body.enabled !== undefined) input.enabled = body.enabled !== false;
+            const config = { ...qqBot.saveConfig(input), callbackPath: '/api/qqbot/callback' };
+            return res.json({ ok: true, data: config });
         } catch (error: any) {
-            if (error?.code === 'INVALID_PUSHPLUS_TOKEN') return res.status(400).json({ ok: false, error: error.message });
+            if (error?.code === 'INVALID_BOT_QQ') return res.status(400).json({ ok: false, error: error.message });
+            return handleApiError(res, error);
+        }
+    });
+    app.post('/api/settings/qqbot/qr', authRequired, (req: Request, res: Response) => {
+        try {
+            const value = qqBot.setQr(String(req.body?.dataUrl || ''));
+            return res.json({ ok: true, data: { hasQr: !!value } });
+        } catch (error: any) {
+            if (error?.code === 'INVALID_QR' || error?.code === 'QR_TOO_LARGE') {
+                return res.status(400).json({ ok: false, error: error.message });
+            }
+            return handleApiError(res, error);
+        }
+    });
+    app.delete('/api/settings/qqbot/qr', authRequired, (_req: Request, res: Response) => {
+        try {
+            qqBot.setQr('');
+            return res.json({ ok: true, data: { hasQr: false } });
+        } catch (error) {
+            return handleApiError(res, error);
+        }
+    });
+    // ---- 普通用户：绑定 / 解绑 / 测试 / 读取机器人二维码 ----
+    app.get('/api/user/qqbot', (req: Request, res: Response) => {
+        try {
+            return res.json({ ok: true, data: qqBot.statusFor(notificationOwner(req)) });
+        } catch (error) {
+            return handleApiError(res, error);
+        }
+    });
+    app.get('/api/user/qqbot/qr', (_req: Request, res: Response) => {
+        try {
+            return res.json({ ok: true, data: { dataUrl: qqBot.getQr() } });
+        } catch (error) {
+            return handleApiError(res, error);
+        }
+    });
+    app.post('/api/user/qqbot/bind-code', (req: Request, res: Response) => {
+        try {
+            if (!qqBot.isConfigured()) return res.status(400).json({ ok: false, error: '管理员尚未配置 QQ 机器人' });
+            return res.json({ ok: true, data: qqBot.createBindCode(notificationOwner(req)) });
+        } catch (error) {
+            return handleApiError(res, error);
+        }
+    });
+    app.post('/api/user/qqbot/unbind', (req: Request, res: Response) => {
+        try {
+            return res.json({ ok: true, data: { removed: qqBot.unbind(notificationOwner(req)) } });
+        } catch (error) {
+            return handleApiError(res, error);
+        }
+    });
+    app.post('/api/user/qqbot/test', async (req: Request, res: Response) => {
+        try {
+            const result = await qqBot.sendToOwner(
+                notificationOwner(req),
+                '农场助手 · 测试通知',
+                '这是一条测试消息，用于确认 QQ 机器人绑定成功。',
+            );
+            if (result.skipped) {
+                const error = result.reason === 'not_bound' ? '请先完成绑定' : '机器人推送已停用或发送过快';
+                return res.status(400).json({ ok: false, error });
+            }
+            if (!result.ok) {
+                const error = `发送失败（${result.errCode || '未知'}）${result.message || ''}`.trim();
+                return res.status(400).json({ ok: false, error });
+            }
+            return res.json({ ok: true, data: { sent: true } });
+        } catch (error) {
             return handleApiError(res, error);
         }
     });
@@ -285,6 +396,19 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
         if (status) return res.status(status).json({ ok: false, error: error.message });
         return handleApiError(res, error);
     }
+
+    app.post('/api/user/panel-password', (req: Request, res: Response) => {
+        const user = (req as any).panelUser;
+        if (!user) return res.status(403).json({ ok: false, error: '请使用普通用户账号修改密码' });
+        try {
+            const { oldPassword, newPassword } = req.body || {};
+            panelUsers.changeOwnPassword(user.id, String(oldPassword ?? ''), String(newPassword ?? ''));
+            adminLogger.info('面板用户修改密码', { userId: user.id });
+            return res.json({ ok: true });
+        } catch (error) {
+            return handleUserError(res, error);
+        }
+    });
 
     app.get('/api/user/vouchers', (req: Request, res: Response) => {
         const user = (req as any).panelUser;
@@ -418,6 +542,21 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
             }
             res.set('Cache-Control', 'no-store');
             return res.json({ ok: true, data: listPanelAudit({ target, actor, from, until, before }) });
+        } catch (error) {
+            return handleUserError(res, error);
+        }
+    });
+
+    app.post('/api/admin/users/login-grants', (req: Request, res: Response) => {
+        try {
+            const ids: unknown = req.body?.ids;
+            if (!Array.isArray(ids) || ids.length < 1 || ids.length > 200
+                || ids.some(id => typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id))) {
+                return res.status(400).json({ ok: false, error: '每次请选择 1 至 200 个普通用户' });
+            }
+            const users = panelUsers.setLoginGrants(ids, req.body || {}, adminStore.getAdminInfo().username);
+            adminLogger.info('批量设置面板用户登录方式', { count: users.length });
+            return res.json({ ok: true, data: users });
         } catch (error) {
             return handleUserError(res, error);
         }

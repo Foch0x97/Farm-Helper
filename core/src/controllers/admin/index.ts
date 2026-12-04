@@ -43,7 +43,8 @@ function startAdminServer(dataProvider: any): void {
     const app = express();
     const trustedProxies = String(process.env.FARM_TRUST_PROXY || '').split(',').map(value => value.trim()).filter(Boolean);
     app.set('trust proxy', trustedProxies.length ? trustedProxies : false);
-    app.use(express.json());
+    // 保留原始请求体，供 QQ 开放平台回调的 Ed25519 验签使用
+    app.use(express.json({ verify: (req: any, _res: any, buf: Buffer) => { req.rawBody = Buffer.from(buf); } }));
 
     ctx.app = app;
 

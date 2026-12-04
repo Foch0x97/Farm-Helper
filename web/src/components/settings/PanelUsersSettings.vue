@@ -4,6 +4,7 @@ import api, { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import PanelAuditSettings from '@/components/settings/PanelAuditSettings.vue'
 import PanelFreeVoucherSettings from '@/components/settings/PanelFreeVoucherSettings.vue'
+import PanelQqBotSettings from '@/components/settings/PanelQqBotSettings.vue'
 import PanelVoucherSettings from '@/components/settings/PanelVoucherSettings.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseDateTimeInput from '@/components/ui/BaseDateTimeInput.vue'
@@ -19,6 +20,8 @@ interface PanelUser {
   expiresAt: number | null
   accountLimit: number
   accountCount: number
+  allowQQ?: boolean
+  allowWx?: boolean
 }
 
 const users = ref<PanelUser[]>([])
@@ -32,6 +35,8 @@ const username = ref('')
 const accountLimit = ref<string | number>(1)
 const expiry = ref<number | null>(null)
 const enabled = ref(true)
+const allowQQ = ref(true)
+const allowWx = ref(true)
 const search = ref('')
 const statusFilter = ref('all')
 const page = ref(1)
@@ -91,6 +96,8 @@ function editUser(user: PanelUser) {
   username.value = user.username
   accountLimit.value = user.accountLimit
   enabled.value = user.enabled
+  allowQQ.value = user.allowQQ !== false
+  allowWx.value = user.allowWx !== false
   expiry.value = user.expiresAt
   showEditor.value = true
 }
@@ -123,11 +130,26 @@ function saveUser() {
     toast.error('请填写有效的账号额度和到期时间')
     return
   }
-  const data = { enabled: enabled.value, accountLimit: limit, expiresAt }
+  const data = {
+    enabled: enabled.value,
+    accountLimit: limit,
+    expiresAt,
+    allowQQ: allowQQ.value,
+    allowWx: allowWx.value,
+  }
   void submit(
     () => api.patch('/api/admin/users/' + encodeURIComponent(id), data, options),
     '已更新用户',
     () => { showEditor.value = false },
+  )
+}
+
+function setLoginGrants(grants: { allowQQ?: boolean, allowWx?: boolean }, message: string) {
+  if (!selectedUsers.value.length)
+    return
+  void submit(
+    () => api.post('/api/admin/users/login-grants', { ids: selectedUsers.value, ...grants }, options),
+    message,
   )
 }
 
@@ -160,6 +182,10 @@ onMounted(loadUsers)
         <BaseButton size="sm" variant="secondary" :disabled="!selectedUsers.length || saving" @click="confirmDisable = true">
           停用所选（{{ selectedUsers.length }}）
         </BaseButton>
+        <BaseButton size="sm" variant="secondary" :disabled="!selectedUsers.length || saving" @click="setLoginGrants({ allowQQ: true }, '已为所选用户开启 QQ 扫码')">开启 QQ 扫码</BaseButton>
+        <BaseButton size="sm" variant="secondary" :disabled="!selectedUsers.length || saving" @click="setLoginGrants({ allowQQ: false }, '已为所选用户关闭 QQ 扫码')">关闭 QQ 扫码</BaseButton>
+        <BaseButton size="sm" variant="secondary" :disabled="!selectedUsers.length || saving" @click="setLoginGrants({ allowWx: true }, '已为所选用户开启微信扫码')">开启微信扫码</BaseButton>
+        <BaseButton size="sm" variant="secondary" :disabled="!selectedUsers.length || saving" @click="setLoginGrants({ allowWx: false }, '已为所选用户关闭微信扫码')">关闭微信扫码</BaseButton>
       </div>
       <p v-if="error" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-400">{{ error }}</p>
       <p v-else-if="loading" class="mt-3 text-sm text-gray-500">正在读取用户</p>
@@ -202,12 +228,17 @@ onMounted(loadUsers)
         <BaseDateTimeInput v-model="expiry" label="到期时间（可留空，使用浏览器时区）" :disabled="saving" />
       </div>
       <BaseSwitch v-model="enabled" label="启用用户" framed />
+      <div class="flex flex-wrap gap-4">
+        <BaseSwitch v-model="allowQQ" label="允许 QQ 扫码登录" framed />
+        <BaseSwitch v-model="allowWx" label="允许微信扫码登录" framed />
+      </div>
       <div class="flex gap-2">
         <BaseButton type="submit" size="sm" :loading="saving">保存</BaseButton>
         <BaseButton size="sm" variant="secondary" :disabled="saving" @click="showEditor = false">取消</BaseButton>
       </div>
     </form>
 
+    <PanelQqBotSettings />
     <PanelVoucherSettings />
     <PanelFreeVoucherSettings />
     <PanelAuditSettings :users="users" />

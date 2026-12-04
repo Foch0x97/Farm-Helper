@@ -4,15 +4,16 @@ import { normalizeNotificationTypes } from '../config/notification-types';
 import { readPushChannels } from '../config/push-channels';
 import { ADMIN_OWNER_ID } from '../models/panel-users';
 import { panelNotifications } from '../models/panel-notifications';
-import { renewalNoticeUrl, sendPersonalPush } from '../services/personal-push';
+import { qqBot } from '../models/qq-bot';
+import { renewalNoticeUrl } from '../services/personal-push';
 const { sendPushChannels } = require('../services/push');
 
 interface ReloginReminderOptions {
     store: any;
     sendPushooMessage: (payload: any) => Promise<any>;
     log: (tag: string, msg: string, extra?: any) => void;
-    inbox?: Pick<typeof panelNotifications, 'add' | 'getPushplusToken'>;
-    personalPush?: typeof sendPersonalPush;
+    inbox?: Pick<typeof panelNotifications, 'add'>;
+    bot?: Pick<typeof qqBot, 'sendToOwner'>;
 }
 
 interface OfflineReminderPayload {
@@ -23,7 +24,7 @@ interface OfflineReminderPayload {
 }
 
 function createReloginReminderService(options: ReloginReminderOptions) {
-    const { store, sendPushooMessage, log, inbox = panelNotifications, personalPush = sendPersonalPush } = options;
+    const { store, sendPushooMessage, log, inbox = panelNotifications, bot = qqBot } = options;
 
     function findAccount(accountId: string) {
         return accountId ? store.getAccounts?.()?.accounts?.find((account: any) => String(account.id) === accountId) : null;
@@ -50,17 +51,19 @@ function createReloginReminderService(options: ReloginReminderOptions) {
     }
 
     async function pushToOwner(ownerId: string, expected: Account, title: string, content: string): Promise<void> {
+        if (!matchesDeliveryAccount(findAccount(expected.id), expected)) return;
         try {
-            const token = inbox.getPushplusToken(ownerId);
-            if (!token || !matchesDeliveryAccount(findAccount(expected.id), expected)) return;
-            if (await personalPush(token, title, content)) {
-                logDelivery(expected.id, 'notification_push', '个人通知发送成功（PushPlus）');
+            const result = await bot.sendToOwner(ownerId, title, content);
+            if (result.skipped) return;
+            if (result.ok) {
+                logDelivery(expected.id, 'notification_push', '个人通知发送成功（QQ 机器人）');
                 return;
             }
+            const code = result.errCode ? ` ${result.errCode}` : '';
+            logDelivery(expected.id, 'notification_push', `个人通知发送失败（QQ 机器人${code}）`, true);
         } catch {
-            // Provider responses and request details may contain tokens.
+            logDelivery(expected.id, 'notification_push', '个人通知发送异常（QQ 机器人）', true);
         }
-        logDelivery(expected.id, 'notification_push', '个人通知发送失败（PushPlus）', true);
     }
 
     function getOfflineAutoDeleteMs(accountId: string): number {

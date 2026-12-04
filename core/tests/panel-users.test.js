@@ -35,6 +35,41 @@ test('panel users persist quota and expiry with hashed credentials and revocable
     assert.throws(() => store.authenticate('alice', 'pass123'), { code: 'PANEL_USER_EXPIRED' });
 });
 
+test('ordinary users change their own password and administrators grant login methods per user', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-panel-grants-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const filename = path.join(dir, 'users.json');
+    const store = createPanelUserStore(filename, () => 1000);
+    const alice = store.create({ username: 'alice', password: 'pass123' });
+    const bob = store.create({ username: 'bob', password: 'pass456' });
+    assert.equal(alice.allowQQ, true);
+    assert.equal(alice.allowWx, true);
+
+    assert.throws(() => store.changeOwnPassword(alice.id, 'wrong', 'newPass123'), /原密码不正确/);
+    assert.throws(() => store.changeOwnPassword(alice.id, 'pass123', 'pass123'), /不能与原密码相同/);
+    assert.throws(() => store.changeOwnPassword(alice.id, 'pass123', '123456'), /密码/);
+    assert.throws(() => store.changeOwnPassword('missing', 'pass123', 'newPass123'), { code: 'PANEL_USER_NOT_FOUND' });
+    const session = store.authenticate('alice', 'pass123');
+    store.changeOwnPassword(alice.id, 'pass123', 'newPass123');
+    assert.equal(store.authenticate('alice', 'pass123'), null);
+    assert.ok(store.authenticate('alice', 'newPass123'));
+    // 改密码不撤销其他会话
+    assert.ok(store.validateSession(alice.id, session.sessionRevision));
+
+    assert.throws(() => store.setLoginGrants([alice.id], {}), /登录方式授权/);
+    assert.throws(() => store.setLoginGrants([alice.id], { allowQQ: 'yes' }), /登录方式授权/);
+    assert.throws(() => store.setLoginGrants([alice.id, 'missing'], { allowQQ: false }), { code: 'PANEL_USER_NOT_FOUND' });
+    const updated = store.setLoginGrants([alice.id, bob.id], { allowQQ: false });
+    assert.deepEqual(updated.map(user => [user.username, user.allowQQ, user.allowWx]), [
+        ['alice', false, true],
+        ['bob', false, true],
+    ]);
+    // 仅改授权不撤销会话
+    assert.ok(store.validateSession(alice.id, session.sessionRevision));
+    assert.equal(store.setLoginGrants([alice.id], { allowWx: false })[0].allowWx, false);
+    assert.equal(createPanelUserStore(filename).get(alice.id).allowQQ, false);
+});
+
 test('legacy game accounts resolve to the administrator and assigned ownership survives normalization', () => {
     const normalized = normalizeAccountsData({ accounts: [
         { id: '1', name: '旧账号' },
@@ -151,15 +186,15 @@ test('panel users and administrators can only access their own game accounts', a
     assert.equal((await request('/api/admin/users', 'POST', { username: 'fixture', password: 'pass789' })).status, 404);
     assert.equal((await request('/api/admin/accounts/1/owner', 'PUT', { ownerId: ADMIN_OWNER_ID })).status, 404);
     assert.equal((await request('/api/admin/account-owners')).status, 404);
-    assert.equal((await request('/api/admin/users/' + data.id, 'PATCH', { accountLimit: 0 })).status, 409);
-    assert.equal((await request('/api/admin/users/' + data.id, 'PATCH', { password: 'changed-password' })).status, 400);
+    assert.equal((await request(`/api/admin/users/${  data.id}`, 'PATCH', { accountLimit: 0 })).status, 409);
+    assert.equal((await request(`/api/admin/users/${  data.id}`, 'PATCH', { password: 'changed-password' })).status, 400);
     assert.equal(panelUsers.authenticate(data.username, 'changed-password'), null);
     const list = await (await request('/api/admin/users')).json();
     const member = list.data.find(user => user.id === data.id);
     assert.equal(member.accountCount, 1);
     for (const secret of ['password', 'passwordHash', 'sessionRevision']) assert.equal(Object.hasOwn(member, secret), false);
 
-    const adminView = await (await fetch(base + '/api/accounts', {
+    const adminView = await (await fetch(`${base  }/api/accounts`, {
         headers: { 'x-admin-token': 'test-admin-session', 'x-account-id': '1' },
     })).json();
     assert.deepEqual(adminView.data.accounts.map(account => account.id), ['2', '4']);
@@ -167,11 +202,11 @@ test('panel users and administrators can only access their own game accounts', a
     assert.deepEqual(await (await request('/api/account-logs')).json(), [{ accountId: '2' }]);
     assert.deepEqual((await (await request('/api/logs?accountId=all')).json()).data.map(log => log.accountId), ['2', '4']);
     for (const ref of ['1', '10101']) {
-        assert.equal((await fetch(base + '/api/status', { headers: { 'x-admin-token': 'test-admin-session', 'x-account-id': ref } })).status, 403);
-        assert.equal((await request('/api/logs?accountId=' + ref)).status, 403);
-        assert.equal((await request('/api/accounts/' + ref + '/start', 'POST')).status, 404);
-        assert.equal((await request('/api/accounts/' + ref + '/stop', 'POST')).status, 404);
-        assert.equal((await request('/api/accounts/' + ref, 'DELETE')).status, 404);
+        assert.equal((await fetch(`${base  }/api/status`, { headers: { 'x-admin-token': 'test-admin-session', 'x-account-id': ref } })).status, 403);
+        assert.equal((await request(`/api/logs?accountId=${  ref}`)).status, 403);
+        assert.equal((await request(`/api/accounts/${  ref  }/start`, 'POST')).status, 404);
+        assert.equal((await request(`/api/accounts/${  ref  }/stop`, 'POST')).status, 404);
+        assert.equal((await request(`/api/accounts/${  ref}`, 'DELETE')).status, 404);
         assert.equal((await request('/api/accounts', 'POST', { id: ref, name: '接管', code: 'replacement-code' })).status, 404);
         assert.equal((await request('/api/account/remark', 'POST', { id: ref, name: '接管' })).status, 404);
     }
@@ -433,7 +468,7 @@ test('panel users and administrators can only access their own game accounts', a
     const ownStatus = waitFor('status:update');
     socket.send('42["subscribe",{"accountId":"1"}]');
     assert.equal((await ownStatus).accountId, '1');
-    const adminSocket = new WebSocket('ws://127.0.0.1:' + server.address().port + '/socket.io/?EIO=4&transport=websocket');
+    const adminSocket = new WebSocket(`ws://127.0.0.1:${  server.address().port  }/socket.io/?EIO=4&transport=websocket`);
     t.after(() => adminSocket.terminate());
     const adminEvents = [];
     adminSocket.on('message', value => {

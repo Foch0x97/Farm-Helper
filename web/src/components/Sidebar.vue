@@ -321,7 +321,10 @@ const connectionStatus = computed(() => {
 
 const navItems = computed(() => {
   return getSpaceMenu(route.meta.gameSpace === 'ranch')
-    .filter(item => userStore.userInfo?.role !== 'user' || item.meta?.settingsSection !== 'general')
+    // 普通用户隐藏系统类设置入口，但保留「通用设置」（账号管理与修改登录密码）
+    .filter(item => userStore.userInfo?.role !== 'user'
+      || item.meta?.settingsSection !== 'general'
+      || item.name === 'Settings' || item.name === 'ranch-Settings')
     .map(item => ({
       path: item.path ? `/${item.path}` : '/',
       label: item.label,
