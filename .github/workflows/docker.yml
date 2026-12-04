@@ -27,6 +27,7 @@ permissions:
   contents: read
 
 env:
+  IMAGE_REPOSITORY: farm-helper
   DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
 
 jobs:
@@ -51,7 +52,7 @@ jobs:
             echo "::error::Set the DOCKERHUB_USERNAME repository variable."
             exit 1
           fi
-          echo "IMAGE=docker.io/$DOCKERHUB_USERNAME/qq-farm-bot" >> "$GITHUB_ENV"
+          echo "IMAGE=docker.io/$DOCKERHUB_USERNAME/$IMAGE_REPOSITORY" >> "$GITHUB_ENV"
       - name: 登录 Docker Hub
         uses: docker/login-action@v3
         with:
@@ -68,13 +69,13 @@ jobs:
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             --label "org.opencontainers.image.version=$VERSION" \
-            --tag qq-farm-bot:latest .
+            --tag farm-helper:latest .
       - uses: actions/setup-node@v4
         with:
           node-version: 20.19.6
       - name: 验证 Compose 双服务
         env:
-          FARM_IMAGE: qq-farm-bot:latest
+          FARM_IMAGE: farm-helper:latest
         run: |
           docker compose up -d --no-build --wait --wait-timeout 90
           node tools/check-release-runtime.cjs http 3007 --require-session-host
@@ -87,7 +88,7 @@ jobs:
           done
       - name: 推送平台镜像
         run: |
-          docker tag qq-farm-bot:latest "$IMAGE:$VERSION-$ARCH"
+          docker tag farm-helper:latest "$IMAGE:$VERSION-$ARCH"
           docker push "$IMAGE:$VERSION-$ARCH"
 
   publish:
@@ -108,7 +109,7 @@ jobs:
       - name: 创建并检查多架构标签
         run: |
           set -euo pipefail
-          image="docker.io/$DOCKERHUB_USERNAME/qq-farm-bot"
+          image="docker.io/$DOCKERHUB_USERNAME/$IMAGE_REPOSITORY"
           tags=(--tag "$image:$VERSION")
           if [[ "$PUBLISH_LATEST" == true ]]; then
             tags+=(--tag "$image:latest")

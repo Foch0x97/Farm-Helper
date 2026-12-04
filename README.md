@@ -59,7 +59,7 @@ Linux 管理脚本会启动独立的会话宿主。仅更新后端并接回已�
 
 ### Docker Compose
 
-Compose 默认从 [Docker Hub](https://hub.docker.com/r/foch0x97/qq-farm-bot) 拉取 `foch0x97/qq-farm-bot:latest`，支持 Linux amd64 和 arm64。首次部署执行：
+Compose 默认从 [Docker Hub](https://hub.docker.com/r/foch0x97/farm-helper) 拉取 `foch0x97/farm-helper:latest`，支持 Linux amd64 和 arm64。首次部署执行：
 
 ```bash
 git clone https://github.com/Foch0x97/Farm-Helper.git
@@ -69,7 +69,7 @@ docker compose up -d --no-build
 docker compose ps
 ```
 
-如需固定到指定版本，在项目根目录的 `.env` 设置 `FARM_IMAGE=foch0x97/qq-farm-bot:v1.0.2`。镜像标签与 GitHub Releases 的版本号一致。
+如需固定到指定版本，在项目根目录的 `.env` 设置 `FARM_IMAGE=foch0x97/farm-helper:v1.0.7`。镜像标签与 GitHub Releases 的版本号一致。旧部署若在 `.env` 或 Compose 文件里手动指定了镜像，把面板和会话宿主改为同一个新镜像地址，再到原项目目录拉取镜像并重新创建容器。使用原目录和数据卷即可继续读取原有数据。
 
 浏览器访问 `http://服务器IP:3007`。如需改宿主机端口，编辑项目根目录 `.env` 中的 `PORT`，容器内端口仍为 `3007`。
 
@@ -179,7 +179,7 @@ Compose 启动 `qq-farm-bot`（面板与账号任务）和 `session-host`（游�
 | --- | --- | --- |
 | `ADMIN_PORT` | `3007` | 源码或可执行文件启动时的面板监听端口。默认 Compose 配置把容器内端口设为 `3007`。 |
 | `PORT` | `3007` | Compose 宿主机映射端口，在项目根目录的 `.env` 设置。 |
-| `FARM_IMAGE` | `foch0x97/qq-farm-bot:latest` | Compose 的面板和会话宿主共用的镜像名。可指定 Docker Hub 版本或本地构建的镜像。 |
+| `FARM_IMAGE` | `foch0x97/farm-helper:latest` | Compose 的面板和会话宿主共用的镜像名。可指定 Docker Hub 版本或本地构建的镜像。 |
 | `TZ` | `Asia/Shanghai` | Compose 容器时区，在根目录的 `.env` 设置。游戏任务使用面板里的「系统时区」。 |
 | `NODE_ENV` | Compose 固定为 `production` | 在 Compose 中启用生产运行环境。 |
 | `LOG_LEVEL` | `info` | 后端日志级别。Compose 中如需覆盖，将变量加入对应服务的 `environment`。 |
