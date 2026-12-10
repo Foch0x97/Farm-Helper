@@ -1,0 +1,35 @@
+name: 补建 Farm-Helper v1.0.8 Apple Silicon
+on:
+  push:
+    branches: ['publish/macos-arm64-v1.0.8']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c29412e384290e4cff148485a2081d9c17596136
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20.19.6
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: 构建与验证
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          node tools/package-release.cjs node18-macos-arm64
+          node tools/check-release-runtime.cjs binary core/dist/bin/Farm-Helper-macos-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-macos-arm64
+          path: core/dist/bin/Farm-Helper-macos-arm64
+          if-no-files-found: error
