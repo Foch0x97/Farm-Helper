@@ -1,0 +1,40 @@
+name: 完成 Farm-Helper v1.0.8 发布
+on:
+  push:
+    branches: ['publish/assemble-v1.0.8']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c29412e384290e4cff148485a2081d9c17596136
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48618571983
+          pattern: binary-*
+          merge-multiple: true
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48620408007
+          name: binary-macos-arm64
+          path: release-assets
+      - name: 生成校验文件并发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          files=(Farm-Helper.exe Farm-Helper-linux-x64 Farm-Helper-macos-x64 Farm-Helper-macos-arm64)
+          cd release-assets
+          sha256sum -- "${files[@]}" > checksums.txt
+          gh release create v1.0.8 --repo Foch0x97/Farm-Helper --verify-tag --latest \
+            --title 'QQ 农场助手 v1.0.8' --notes-file ../.github/release-notes/v1.0.8.md \
+            "${files[@]}" checksums.txt
