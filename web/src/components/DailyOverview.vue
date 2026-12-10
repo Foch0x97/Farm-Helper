@@ -10,6 +10,7 @@ const GIFT_ICONS: Record<string, string> = {
   task_claim: 'i-carbon-task-complete',
   email_rewards: 'i-carbon-email',
   mall_free_gifts: 'i-carbon-shopping-bag',
+  ranch_ad_benefit: 'i-carbon-video',
   daily_share: 'i-carbon-share',
   vip_daily_gift: 'i-carbon-star',
   month_card_gift: 'i-carbon-calendar',
@@ -51,6 +52,11 @@ function getGiftStatusText(gift: any) {
     if (gift.result === 'none' && gift.doneToday)
       return '今日已检查（无奖励）'
   }
+  if (gift.key === 'ranch_ad_benefit') {
+    if (gift.doneToday)
+      return '今日已领取'
+    return gift.result === 'ad_required' ? '游戏内看广告领取' : '暂不可领'
+  }
   if (gift.result === 'error')
     return '领取失败'
   if (gift.result === 'partial')
@@ -87,6 +93,8 @@ function formatGiftSubText(gift: any) {
     if (!gift.doneToday)
       return scheduleText
   }
+  if (gift.key === 'ranch_ad_benefit')
+    return gift.lastAt ? `最近核对 ${formatTime(Number(gift.lastAt))}` : ''
   if (gift.result === 'error' || gift.result === 'partial')
     return gift.lastAt ? `最近检查 ${formatTime(Number(gift.lastAt))}` : '等待下次检查'
   if (gift.key === 'daily_share' && gift.mode === 'check_only') {

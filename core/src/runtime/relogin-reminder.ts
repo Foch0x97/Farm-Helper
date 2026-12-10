@@ -5,6 +5,7 @@ import { readPushChannels } from '../config/push-channels';
 import { ADMIN_OWNER_ID } from '../models/panel-users';
 import { panelNotifications } from '../models/panel-notifications';
 import { renewalNoticeUrl, sendPersonalPush } from '../services/personal-push';
+const { accountSessionKey } = require('../session/ipc');
 const { sendPushChannels } = require('../services/push');
 
 interface ReloginReminderOptions {
@@ -160,7 +161,17 @@ function createReloginReminderService(options: ReloginReminderOptions) {
         }
     }
 
-    return { getOfflineAutoDeleteMs, triggerOfflineReminder, sendConfiguredPush };
+    function notifyRanchAdBenefit(accountId: string, workerKey: string, dateKey: string): void {
+        const account = findAccount(accountId);
+        if (!account || accountSessionKey(account) !== workerKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return;
+        addInbox(account.ownerId || ADMIN_OWNER_ID, {
+            accountId, accountCreatedAt: account.createdAt, type: 'event', dedupeKey: `ranch-ad-benefit:${dateKey}`,
+            title: `${account.name || '牧场'} · 广告福利可领`,
+            text: '在官方游戏的牧场观看广告并领取，助手会同步领取状态。也可在牧场「我的任务」手动刷新。',
+        });
+    }
+
+    return { getOfflineAutoDeleteMs, triggerOfflineReminder, sendConfiguredPush, notifyRanchAdBenefit };
 }
 
 module.exports = { createReloginReminderService };

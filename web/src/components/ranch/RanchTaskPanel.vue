@@ -51,10 +51,30 @@ const overview = computed(() => {
     doneToday: !!state.value?.dailyShare?.claimed || !!shareAuto.doneToday,
   }
   const [email, vip, month] = SHARED_GIFTS.map(shared)
-  const benefit = { enabled: true, ...auto('mall_free_gifts'), key: 'mall_free_gifts', label: '每日福利', doneToday: !!state.value?.dailyBenefit?.claimed || !!auto('mall_free_gifts').doneToday }
+  const benefitAuto = auto('mall_free_gifts')
+  const benefitState = state.value?.dailyBenefit
+  const benefit = {
+    enabled: true,
+    ...benefitAuto,
+    key: 'mall_free_gifts',
+    label: '每日福利',
+    doneToday: !!benefitState?.claimed || !!benefitAuto.doneToday,
+  }
+  const adAuto = dailyGifts.value?.ranch?.gifts?.find(gift => gift.key === 'ranch_ad_benefit')
+  const ad = benefitState?.adBenefit
+  const adGift = ad && Number(ad.checkedAt) >= Number(adAuto?.lastAt || 0)
+    ? {
+        key: 'ranch_ad_benefit',
+        label: '看广告领福利',
+        doneToday: ad.claimed,
+        lastAt: ad.checkedAt,
+        result: ad.available ? 'ad_required' : ad.claimed ? '' : 'ad_unavailable',
+      }
+    : adAuto
   return {
     timeZone: dailyGifts.value?.timeZone,
-    gifts: [taskGift, benefit, email, shareGift, vip, month].filter(Boolean),
+    adReady: adGift?.result === 'ad_required',
+    gifts: [taskGift, benefit, adGift, email, shareGift, vip, month].filter(Boolean),
   }
 })
 
@@ -100,7 +120,15 @@ watch([currentAccountId, isConnected], refreshGifts, { immediate: true })
     </div>
 
     <RanchGate @retry="refreshRanch">
-      <DailyOverview v-show="tab === 'daily'" :daily-gifts="overview" empty-text="暂无每日礼包与任务数据" />
+      <div v-show="tab === 'daily'" class="space-y-3">
+        <div v-if="overview.adReady" class="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <p>在官方游戏的牧场看完广告并领取后，可在这里核对状态。</p>
+          <NButton size="small" :loading="loading || dailyGiftsLoading" :disabled="!isConnected" @click="refresh">
+            刷新领取状态
+          </NButton>
+        </div>
+        <DailyOverview :daily-gifts="overview" empty-text="暂无每日礼包与任务数据" />
+      </div>
 
       <!-- 成长任务：与农场同一张卡片 -->
       <section v-show="tab === 'growth'" class="personal-panel__card farm-card rounded-xl p-4">

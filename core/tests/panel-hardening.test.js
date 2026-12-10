@@ -49,8 +49,33 @@ test('SQLite imports legacy identities exactly once and stores authenticated enc
     assert.equal(loadAccounts().accounts[0].name, '更新备注');
     assert.equal(loadAccounts().accounts[0].ownerId, user.id);
     assert.equal(loadAccounts().accounts[0].code, code);
-    assert.equal(fs.readFileSync(accountPath, 'utf8'), account);
+    assert.equal(JSON.parse(fs.readFileSync(accountPath, 'utf8')).accounts[0].code, '');
     assert.equal(fs.readFileSync(userPath, 'utf8'), legacy);
+});
+
+test('global push credentials migrate to encrypted storage and remain available after reload', () => {
+    const { createConfigStorage } = require('../dist/models/store/config-storage');
+    const configPath = path.join(process.env.FARM_DATA_DIR, 'push-fixture.json');
+    const backupPath = configPath + '.1e15bdbd-4b9b-4410-97b1-e536aaebda22.bak';
+    const offlineReminder = {
+        endpoint: 'https://example.test/private-webhook',
+        channels: [{ channel: 'dingtalk', token: 'private-fixture-token', secret: 'private-fixture-secret' }],
+        title: '提醒',
+    };
+    const input = { offlineReminder };
+    fs.writeFileSync(configPath, JSON.stringify(input));
+    fs.writeFileSync(backupPath, JSON.stringify(input));
+    const storage = createConfigStorage(configPath);
+    assert.deepEqual(storage.load().offlineReminder, offlineReminder);
+    for (const file of [configPath, backupPath]) {
+        const stored = fs.readFileSync(file, 'utf8');
+        for (const secret of ['private-webhook', 'private-fixture-token', 'private-fixture-secret']) {
+            assert.equal(stored.includes(secret), false);
+        }
+    }
+    assert.deepEqual(createConfigStorage(configPath).load({ migrate: false }).offlineReminder, offlineReminder);
+    storage.saveGlobal({ offlineReminder, ui: { theme: 'dark' } });
+    assert.deepEqual(createConfigStorage(configPath).load().offlineReminder, offlineReminder);
 });
 
 test('default credentials only open password setup and trusted proxy handling cannot be spoofed', async t => {

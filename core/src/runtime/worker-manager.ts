@@ -34,6 +34,7 @@ interface WorkerManagerOptions {
     buildConfigSnapshotForAccount: (accountId: string) => any;
     getOfflineAutoDeleteMs: (accountId: string) => number;
     triggerOfflineReminder: (payload: any) => void;
+    notifyRanchAdBenefit?: (accountId: string, workerKey: string, dateKey: string) => void;
     sendConfiguredPush?: (payload: any) => Promise<void> | void;
     addOrUpdateAccount: (acc: any) => any;
     deleteAccount: (id: string) => void;
@@ -64,6 +65,7 @@ function createWorkerManager(options: WorkerManagerOptions) {
         getOfflineAutoDeleteMs,
         triggerOfflineReminder,
         sendConfiguredPush,
+        notifyRanchAdBenefit,
         addOrUpdateAccount,
         deleteAccount,
         onStatusSync,
@@ -541,6 +543,8 @@ function createWorkerManager(options: WorkerManagerOptions) {
                 accountName: worker.name,
                 friendCount: saved.length,
             });
+        } else if (msg.type === 'ranch_ad_benefit_notice') {
+            if (!worker.stopping && !worker.terminalHandled && typeof msg.dateKey === 'string') notifyRanchAdBenefit?.(accountId, worker.accountKey, msg.dateKey);
         } else if (msg.type === 'push_notify') {
             if (!Array.isArray(msg.candidates) || typeof sendConfiguredPush !== 'function') return;
             Promise.resolve(sendConfiguredPush({

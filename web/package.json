@@ -1,7 +1,7 @@
 {
   "name": "qq-farm-bot-web",
   "type": "module",
-  "version": "20261205",
+  "version": "20261211",
   "private": true,
   "scripts": {
     "prepare:dist": "node ../tools/clean-dist.cjs",

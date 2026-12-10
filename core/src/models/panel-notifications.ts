@@ -11,6 +11,7 @@ interface NotificationInput {
     type: NotificationType;
     accountId: string;
     accountCreatedAt?: number;
+    dedupeKey?: string;
     title: string;
     text: string;
 }
@@ -65,7 +66,7 @@ export function createPanelNotificationStore(filePath = getDataFile('panel-notif
                 preferences: preferences(data, ownerId),
                 pushplusConfigured: !!data.sealedPushplus && Object.hasOwn(data.sealedPushplus, ownerId),
                 notifications: data.notifications.filter(item => item.ownerId === ownerId)
-                    .reverse().map(({ ownerId: _owner, accountCreatedAt: _accountCreatedAt, ...item }) => item),
+                    .reverse().map(({ ownerId: _owner, accountCreatedAt: _accountCreatedAt, dedupeKey: _dedupeKey, ...item }) => item),
             };
         },
         getPushplusToken(ownerId: string): string {
@@ -108,6 +109,9 @@ export function createPanelNotificationStore(filePath = getDataFile('panel-notif
             const title = String(input.title).slice(0, 160);
             const text = String(input.text).slice(0, 1200);
             const time = now();
+            if (input.dedupeKey && data.notifications.some(item => item.ownerId === ownerId
+                && item.type === input.type && item.accountId === input.accountId
+                && item.accountCreatedAt === input.accountCreatedAt && item.dedupeKey === input.dedupeKey)) return null;
             if (input.type !== 'event' && data.notifications.some(item => item.ownerId === ownerId
                 && item.type === input.type && item.accountId === input.accountId
                 && item.accountCreatedAt === input.accountCreatedAt && item.text === text
@@ -120,7 +124,7 @@ export function createPanelNotificationStore(filePath = getDataFile('panel-notif
             const item = {
                 id: randomUUID(), ownerId, accountId: input.accountId, title, text,
                 type: input.type, createdAt: time, readAt: null,
-                accountCreatedAt: input.accountCreatedAt,
+                accountCreatedAt: input.accountCreatedAt, dedupeKey: input.dedupeKey,
             };
             data.notifications.push(item);
             writeJsonFileAtomic(filePath, data);

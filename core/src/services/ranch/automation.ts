@@ -179,11 +179,15 @@ function getPatrolPlan(auto: RanchAutomationConfig, now: number) {
         && !OCCASIONAL_OWN_SWITCHES.has(key) && auto[key as keyof RanchAutomationConfig] === true);
     const ownWork = regularOwnWork || auto.ranch_activate_shed && shedCheckPending
         || auto.ranch_illustrated && pendingBookKinds.size > 0
-        || auto.ranch_task && due(daily.getTaskRoutineState()) || auto.ranch_share && due(daily.getShareRoutineState())
-        || auto.ranch_daily_benefit && due(daily.getBenefitRoutineState())
         || isRanchMarketEnabled(auto) && marketCheckPending;
+    const dailyChecks = [];
+    if (auto.ranch_task) dailyChecks.push(daily.getTaskRoutineState());
+    if (auto.ranch_share) dailyChecks.push(daily.getShareRoutineState());
+    if (auto.ranch_daily_benefit) dailyChecks.push(daily.getBenefitRoutineState());
+    const dailyAt = Math.min(...dailyChecks.map(state => state.doneToday ? daily.getNextDailyResetAt(now) : state.nextCheckAt || 0));
+    const ownAt = Math.min(ownWork ? nextOwnCheckAt : Infinity, dailyAt);
     return {
-        ownAt: ownWork ? Math.max(nextOwnCheckAt, auto.ranch_quiet_continue_own ? 0 : quietEnd) : Infinity,
+        ownAt: Math.max(ownAt, auto.ranch_quiet_continue_own ? 0 : quietEnd),
         friendAt: Math.max(nextFriendCheckAt, quietEnd, friendAvailableAt),
     };
 }
@@ -278,6 +282,15 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
             let stealReadyAt = Infinity;
             let nextActionAt = Infinity;
             if (cycleOwn) {
+                await phase('benefit', async () => {
+                    const canSubmit = () => ownAllowed(getAutomation()) && enabled('ranch_daily_benefit')
+                        && options.canContinue?.() !== false;
+                    if (canSubmit() && due(daily.getBenefitRoutineState())) {
+                        checkpoint();
+                        await daily.claimBenefit(canSubmit);
+                        markStep();
+                    }
+                });
                 checkpoint();
                 let raw = await loadRaw(cells);
                 const available = (id: number) => {
@@ -600,7 +613,6 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                 if (cycleChanged && !completedPhases.has('tasks')) daily.markTasksChanged();
                 await phase('tasks', async () => { if (ownAllowed(getAutomation()) && enabled('ranch_task') && due(daily.getTaskRoutineState())) { checkpoint(); await daily.claimTasks(); markStep(); } });
                 await phase('share', async () => { if (ownAllowed(getAutomation()) && enabled('ranch_share') && due(daily.getShareRoutineState())) { checkpoint(); await daily.claimShare(); markStep(); } });
-                await phase('benefit', async () => { if (ownAllowed(getAutomation()) && enabled('ranch_daily_benefit') && due(daily.getBenefitRoutineState())) { checkpoint(); await daily.claimBenefit(); markStep(); } });
             }
             // 大名单会跨多个切片，到期的每日奖励在继续巡查前先执行。
             if (cycleOwn && (pendingFriend || friendVisits > 0)) await claimDailyRewards();

@@ -69,6 +69,7 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
         getOfflineAutoDeleteMs,
         triggerOfflineReminder,
         sendConfiguredPush,
+        notifyRanchAdBenefit,
     } = reloginReminder;
 
     let yybScan: YybScanReconnect;
@@ -156,6 +157,7 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
         getOfflineAutoDeleteMs,
         triggerOfflineReminder,
         sendConfiguredPush,
+        notifyRanchAdBenefit,
         addOrUpdateAccount: store.addOrUpdateAccount,
         deleteAccount: store.deleteAccount,
         canStartAccount: canStartGameWorker,

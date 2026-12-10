@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import type { Account, AccountsData } from '../../types/account';
 import { ADMIN_OWNER_ID } from '../panel-users';
 import type { Database } from 'node-sqlite3-wasm';
@@ -6,7 +7,7 @@ import { insertAudit, inPanelTransaction, readRecords, syncRecords, withPanelDat
 import { openPanelSecret, sealPanelSecret } from '../panel-secrets';
 export {};
 
-const { readJsonFileStrict, storageError } = require('../../services/json-db');
+const { readJsonFileStrict, storageError, writeJsonFileAtomic } = require('../../services/json-db');
 
 const { ACCOUNTS_FILE } = require('./shared-state');
 let accountsCache: AccountsData | null = null;
@@ -46,13 +47,25 @@ function loadAccounts(): AccountsData {
                 if (!legacy || !Array.isArray(legacy.accounts)) throw new Error('Invalid accounts data');
                 const imported = normalizeAccountsData(legacy);
                 writeAccounts(db, imported);
-                return imported;
             }
             const accounts = readRecords<StoredAccount>(db, 'game_accounts').map(({ sealedCode, ...account }) => ({
                 ...account, code: openPanelSecret(sealedCode, context(account)),
             }));
-            return normalizeAccountsData({ ...JSON.parse(String(meta.metadata)), accounts });
+            const metadata = meta ? JSON.parse(String(meta.metadata))
+                : JSON.parse(String(db.get("SELECT metadata FROM panel_meta WHERE section = 'accounts'")?.metadata));
+            return normalizeAccountsData({ ...metadata, accounts });
         }));
+        // Keep legacy metadata for rollback, but only scrub after the encrypted
+        // rows have committed and can be opened by this process.
+        if (fs.existsSync(ACCOUNTS_FILE)) {
+            const legacy = readJsonFileStrict(ACCOUNTS_FILE, () => null);
+            if (Array.isArray(legacy?.accounts) && legacy.accounts.some((account: any) => account?.code)) {
+                writeJsonFileAtomic(ACCOUNTS_FILE, {
+                    ...legacy,
+                    accounts: legacy.accounts.map((account: any) => account?.code ? { ...account, code: '' } : account),
+                });
+            }
+        }
         accountsCache = data;
         return cloneAccounts(data);
     } catch (error: any) {

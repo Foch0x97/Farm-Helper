@@ -125,3 +125,38 @@ test('a delayed administrator notification keeps its original audience and never
     assert.equal(inbox.inbox('admin').notifications[0].type, 'renewal');
     assert.equal(Object.hasOwn(inbox.inbox('admin').notifications[0], 'accountCreatedAt'), false);
 });
+
+test('牧场广告福利只在账号归属用户的面板提醒，同日重复检测不增加通知', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-ranch-ad-inbox-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'inbox.json');
+    const account = { id: '1', ownerId: 'member', createdAt: 3, name: '牧场账号' };
+    const { accountSessionKey } = require('../dist/session/ipc');
+    const key = accountSessionKey(account);
+    const build = () => createReloginReminderService({
+        store: { getAccounts: () => ({ accounts: [account] }) },
+        inbox: createPanelNotificationStore(file),
+        log() {},
+        sendPushooMessage() { assert.fail('unexpected external push'); },
+        personalPush() { assert.fail('unexpected personal push'); },
+    });
+    build().notifyRanchAdBenefit('1', 'stale-worker', '2026-12-11');
+    const notice = build();
+    notice.notifyRanchAdBenefit('1', key, 'bad-date');
+    notice.notifyRanchAdBenefit('1', key, '2026-12-11');
+    build().notifyRanchAdBenefit('1', key, '2026-12-11');
+
+    const inbox = createPanelNotificationStore(file);
+    const messages = inbox.inbox('member').notifications;
+    assert.equal(messages.length, 1);
+    assert.match(messages[0].title, /广告福利可领/);
+    assert.equal(Object.hasOwn(messages[0], 'dedupeKey'), false);
+    assert.deepEqual(inbox.inbox('admin').notifications, []);
+
+    inbox.setPreferences('member', { event: false });
+    notice.notifyRanchAdBenefit('1', key, '2026-12-12');
+    assert.equal(inbox.inbox('member').notifications.length, 1);
+    inbox.setPreferences('member', { event: true });
+    notice.notifyRanchAdBenefit('1', key, '2026-12-12');
+    assert.equal(inbox.inbox('member').notifications.length, 2);
+});

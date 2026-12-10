@@ -12,7 +12,7 @@
 
 | 主题 | 文档 |
 | --- | --- |
-| 游戏内容 | [版本与资源对齐](game-update-20261022.md) · [图鉴、变异宝典与藏品](collections-20261101.md) · [雨落成诗](weather-activity.md) |
+| 游戏内容 | [版本与资源对齐](game-update-20261022.md) · [图鉴、变异宝典与藏品](collections-20261101.md) |
 | 运行与交互 | [网络并发模型](network-concurrency.md) · [好友宠物缓存与每日同步](friend-pet-cache.md) |
 | 商城与宠物 | [神秘商人、游戏商城与购买](shop-protocols.md) · [个人页宠物](pet-protocols.md) |
 
