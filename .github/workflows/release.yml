@@ -54,7 +54,6 @@ jobs:
   docker:
     name: 发布 Docker 镜像
     needs: package
-    if: vars.DOCKERHUB_USERNAME != ''
     uses: ./.github/workflows/docker.yml
     permissions:
       contents: read
@@ -67,7 +66,7 @@ jobs:
   publish:
     name: 发布到 GitHub Releases
     needs: [package, docker]
-    if: ${{ always() && needs.package.result == 'success' && (needs.docker.result == 'success' || needs.docker.result == 'skipped') }}
+    if: ${{ always() && needs.package.result == 'success' && needs.docker.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
