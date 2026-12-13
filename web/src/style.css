@@ -39,8 +39,8 @@ textarea * {
   --ui-ink: #1d1d1f;
   --ui-muted: #636366;
   --ui-subtle: #737378;
-  --ui-primary: #0066cc;
-  --ui-primary-soft: #e8f1fc;
+  --ui-primary: #287a50;
+  --ui-primary-soft: #eaf4ed;
   /* 主色作为填充（上面放白字）时使用；深色模式下比文字用的主色更深。 */
   --ui-primary-fill: var(--ui-primary);
   --ui-warning-fill: var(--ui-warning);
@@ -71,7 +71,7 @@ textarea * {
   --theme-text: var(--ui-ink);
   --theme-primary: var(--ui-primary);
   --theme-secondary: var(--ui-teal);
-  --theme-primary-rgb: 0, 102, 204;
+  --theme-primary-rgb: 40, 122, 80;
   --theme-radius-sm: 6px;
   --theme-radius-md: 10px;
   --theme-radius-lg: var(--ui-radius-card);
@@ -233,9 +233,9 @@ textarea * {
   --ui-muted: #b0b0b5;
   --ui-subtle: #a1a1a6;
   /* 主色与状态色提亮、降饱和，深底上可读；淡色背景改为半透明叠加，避免发闷。 */
-  --ui-primary: #75baff;
-  --ui-primary-soft: #20364c;
-  --ui-primary-fill: #0066cc;
+  --ui-primary: #83d2a1;
+  --ui-primary-soft: #203b2b;
+  --ui-primary-fill: #287a50;
   --ui-warning-fill: #b9813a;
   --ui-danger-fill: #c4545c;
   --ui-teal: #65c477;

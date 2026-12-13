@@ -77,7 +77,6 @@ export interface AutomationConfig {
   pet_buy_food_count?: number
   pet_buy_food_item_id?: number
   land_upgrade?: boolean
-  friend?: boolean
   friend_auto_accept?: boolean
   task?: boolean
   maple_auto_share?: boolean
@@ -91,6 +90,7 @@ export interface AutomationConfig {
   friend_help?: boolean
   friend_bad?: boolean
   friend_help_exp_limit?: boolean
+  friend_help_protect_dog_only?: boolean
   friend_help_protect_dog_ignore_exp_limit?: boolean
   fertilizer_gift?: boolean
   fertilizer_buy_organic?: boolean
@@ -112,6 +112,9 @@ export interface IntervalsConfig {
   farmMin?: number
   farmMax?: number
   friendMin?: number
+  protectDogHelpMin?: number
+  protectDogHelpMax?: number
+  protectDogHelpSeconds?: number
   friendMax?: number
   helpMin?: number
   helpMax?: number

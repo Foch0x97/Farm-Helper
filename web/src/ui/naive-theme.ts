@@ -1,4 +1,6 @@
 import type { GlobalThemeOverrides } from 'naive-ui'
+import type { ThemeAccent } from './theme-palette'
+import { themePalettes } from './theme-palette'
 
 /** 深色模式下的通用色，与 style.css 中 .dark 的 --ui-* 变量保持一致。 */
 const DARK_COMMON = {
@@ -33,13 +35,17 @@ const DARK_COMMON = {
   boxShadow3: '0 20px 56px rgba(0, 0, 0, 0.48)',
 }
 
-export function createNaiveThemeOverrides(dark = false): GlobalThemeOverrides {
+export function createNaiveThemeOverrides(dark = false, accent: ThemeAccent = 'green'): GlobalThemeOverrides {
   const light = createLightOverrides()
+  const palette = themePalettes[accent]
+  const primary = { primaryColor: palette.fill, primaryColorHover: palette.hover, primaryColorPressed: palette.pressed, primaryColorSuppl: dark ? palette.text : palette.fill }
+  light.common = { ...light.common, ...primary, successColor: '#287a50' }
+  light.Switch = { ...light.Switch, railColorActive: palette.fill }
   if (!dark)
     return light
   return {
     ...light,
-    common: { ...light.common, ...DARK_COMMON },
+    common: { ...light.common, ...DARK_COMMON, ...primary, successColor: '#65c477' },
     Tabs: { ...light.Tabs, tabColorSegment: 'var(--ui-segment-selected)' },
     DataTable: {
       borderColor: 'rgba(255, 255, 255, 0.07)',
@@ -88,7 +94,7 @@ export function createNaiveThemeOverrides(dark = false): GlobalThemeOverrides {
       textColorPressedInfo: '#ffffff',
       textColorFocusInfo: '#ffffff',
     },
-    Switch: { ...light.Switch, railColorActive: '#30a452' },
+    Switch: { ...light.Switch, railColorActive: palette.fill },
     Modal: { boxShadow: '0 24px 64px rgba(0, 0, 0, 0.45)' },
   }
 }

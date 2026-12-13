@@ -272,6 +272,8 @@ export function setCanGetHelpExp(val: boolean): void {
 
 interface CheckFriendsOptions {
     onlyHelp?: boolean;
+    runRegular?: boolean;
+    runProtectDogHelp?: boolean;
     onlySteal?: boolean;
     onlyBad?: boolean;
     ignoreExpLimit?: boolean;
@@ -285,11 +287,13 @@ export function isFriendCheckRunning(): boolean {
 
 export async function checkFriends(options: CheckFriendsOptions = {}): Promise<boolean> {
     const state: any = getUserState();
-    if (!isAutomationOn('friend')) return false;
 
     const accountId: string = process.env.FARM_ACCOUNT_ID || '';
 
     const helpEnabled: boolean = !!isAutomationOn('friend_help');
+    const protectDogOnly = !!isAutomationOn('friend_help_protect_dog_only');
+    const runRegular = options.runRegular !== false;
+    const runHelp = protectDogOnly ? options.runProtectDogHelp !== false : runRegular;
     const stealEnabled: boolean = !!isAutomationOn('friend_steal');
     const badEnabled: boolean = !!isAutomationOn('friend_bad');
 
@@ -298,9 +302,9 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
     const onlyBad: boolean = options.onlyBad || false;
     const ignoreExpLimit: boolean = options.ignoreExpLimit || false;
 
-    const effectiveHelpEnabled: boolean = onlyHelp ? true : (onlySteal || onlyBad ? false : helpEnabled);
-    const effectiveStealEnabled: boolean = onlySteal ? true : (onlyHelp || onlyBad ? false : stealEnabled);
-    const effectiveBadEnabled: boolean = onlyBad ? true : (onlyHelp || onlySteal ? false : badEnabled);
+    const effectiveHelpEnabled = runHelp && (onlyHelp || (!onlySteal && !onlyBad && helpEnabled));
+    const effectiveStealEnabled: boolean = runRegular && (onlySteal || (!onlyHelp && !onlyBad && stealEnabled));
+    const effectiveBadEnabled: boolean = runRegular && (onlyBad || (!onlyHelp && !onlySteal && badEnabled));
 
     const hasAnyFriendOp: boolean = effectiveHelpEnabled || effectiveStealEnabled || effectiveBadEnabled;
     if (isCheckingFriends || !state.gid || !hasAnyFriendOp) return false;
@@ -311,7 +315,7 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
     const generation = friendLoopGeneration;
     const roundDate = getSystemDateKey();
     const canContinue = (): boolean => generation === friendLoopGeneration
-        && !!getUserState().gid && isAutomationOn('friend') && !inFriendQuietHours()
+        && !!getUserState().gid && !inFriendQuietHours()
         && getSystemDateKey() === roundDate && isGatewayHealthyForBusiness(getGatewayLoad());
 
     async function waitStealGap(target: any): Promise<void> {
@@ -340,7 +344,7 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
         const blacklist: Set<number> = new Set(getFriendBlacklist(accountId));
 
         // 经验满不帮时，本轮只帮当天缓存已确认是护主犬的好友；缓存没结论的交给每日宠物同步补齐。
-        const stopWhenExpLimit: boolean = !!isAutomationOn('friend_help_exp_limit') && !ignoreExpLimit;
+        const stopWhenExpLimit: boolean = !protectDogOnly && !!isAutomationOn('friend_help_exp_limit') && !ignoreExpLimit;
         const protectDogBypassEnabled: boolean = !!isAutomationOn('friend_help_protect_dog_ignore_exp_limit');
         const helpAllowedForAll: boolean = !stopWhenExpLimit || canGetHelpExp;
         const policy = require('../../models/friend-management');
@@ -355,6 +359,7 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
             stealEnabled: effectiveStealEnabled,
             stealAllowed: (gid: number) => !management || !policy.isStealBlocked(management, String(gid), clockMinutes),
             helpEnabled: effectiveHelpEnabled,
+            protectDogOnly,
             badEnabled: effectiveBadEnabled && !isBadOperationLimitReached(),
             helpAllowedForAll,
             protectDogBypassEnabled,
@@ -417,7 +422,8 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
                 await runExclusiveAutomationTask('friend_visit', async () => {
                     if (!canContinue() || !canScanFriend(target.gid) || getFriendBlacklist(accountId).includes(target.gid)) return;
                     const allowSteal = target.wantSteal && isAutomationOn('friend_steal');
-                    const allowHelp = target.wantHelp && isAutomationOn('friend_help');
+                    const allowHelp = target.wantHelp && isAutomationOn('friend_help')
+                        && protectDogOnly === !!isAutomationOn('friend_help_protect_dog_only');
                     const allowBad = target.wantBad && isAutomationOn('friend_bad');
                     if (!allowSteal && !allowHelp && !allowBad) return;
                     if (allowSteal) attemptedStealVisit = true;

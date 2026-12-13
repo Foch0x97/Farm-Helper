@@ -937,14 +937,16 @@ async function handleBatchAddKnownFriendGids() {
       </NTab>
     </PageTabs>
 
-    <div class="page-toolbar panel-sticky panel-sticky--page">
-      <span class="text-sm text-gray-500">
+    <div class="page-toolbar panel-sticky panel-sticky--page" :class="{ 'friends-list-toolbar': activeTab === 'friends' }">
+      <span class="friends-toolbar-count text-sm text-gray-500">
         <template v-if="activeTab === 'friends'">共 {{ filteredFriends.length }}/{{ friends.length }} 名好友</template>
         <template v-else-if="activeTab === 'blacklist'">共 {{ blacklist.length }} 人</template>
         <template v-else>共 {{ filteredInteractRecords.length }}/{{ interactRecords.length }} 条记录</template>
       </span>
       <div v-if="activeTab === 'friends'" class="page-toolbar__actions friends-toolbar">
-        <BaseSelect v-model="selectedFriendGroup" label="好友分组" :options="friendGroupOptions" />
+        <div class="friends-group-filter">
+          <BaseSelect v-model="selectedFriendGroup" label="好友分组" :options="friendGroupOptions" />
+        </div>
         <BaseInput
           v-model="searchKeyword"
           placeholder="搜索好友名称或 GID"
@@ -955,6 +957,7 @@ async function handleBatchAddKnownFriendGids() {
           secondary
           :loading="loading"
           :disabled="!currentAccountId || !currentAccountRunning"
+          class="friends-refresh"
           title="刷新好友列表"
           aria-label="刷新好友列表"
           @click="handleRefreshFriends"
@@ -1521,8 +1524,63 @@ async function handleBatchAddKnownFriendGids() {
   flex-wrap: nowrap;
 }
 
+.friends-group-filter {
+  flex: none;
+}
+
+.friends-group-filter :deep(.base-field) {
+  flex-direction: row;
+  align-items: center;
+}
+
+.friends-group-filter :deep(.base-field__label) {
+  flex: none;
+  white-space: nowrap;
+}
+
+.friends-group-filter :deep(.n-select) {
+  width: 8rem;
+}
+
 .friends-search {
   width: 16rem;
+  min-width: 0;
+}
+
+@media (max-width: 767px) {
+  .friends-list-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px;
+  }
+
+  .friends-list-toolbar > .friends-toolbar {
+    display: contents;
+  }
+
+  .friends-toolbar-count {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .friends-group-filter {
+    grid-column: 2 / -1;
+    grid-row: 1;
+  }
+
+  .friends-group-filter :deep(.n-select) {
+    width: clamp(5.75rem, 25vw, 8rem);
+  }
+
+  .friends-search {
+    grid-column: 1 / 3;
+    grid-row: 2;
+  }
+
+  .friends-refresh {
+    grid-column: 3;
+    grid-row: 2;
+  }
 }
 
 /* 好友条目 */

@@ -42,12 +42,12 @@ export interface AutomationConfig extends RanchAutomationConfig {
   pet_buy_food_count: number;
   pet_buy_food_item_id: number;
   land_upgrade: boolean;
-  friend: boolean;
   friend_auto_accept: boolean;
   friend_help_exp_limit: boolean;
   friend_steal: boolean;
   friend_help: boolean;
   friend_bad: boolean;
+  friend_help_protect_dog_only: boolean
   friend_help_protect_dog_ignore_exp_limit: boolean;
   task: boolean;
   fertilizer_gift: boolean;
@@ -75,6 +75,8 @@ export interface IntervalConfig {
   farmMin: number;
   farmMax: number;
   friendMin: number;
+  protectDogHelpMin: number
+  protectDogHelpMax: number
   friendMax: number;
   helpMin: number;
   helpMax: number;

@@ -20,7 +20,7 @@ const goods = computed(() => props.foods.filter(food => food.shop))
         <div class="travel-goods__info">
           <h3>{{ food.name }}</h3><p>{{ food.desc }}</p><span class="feature-muted">库存 {{ food.owned ?? 0 }} · {{ food.shop.price }} {{ food.shop.currency }} / 份</span>
         </div>
-        <BaseButton :disabled="busy || !food.unlocked" @click="emit('action', { action: 'food/buy', label: `购买 1 份${food.name}，消耗 ${food.shop.price} ${food.shop.currency}`, body: { goodsId: food.shop.goodsId, count: 1 } })">
+        <BaseButton class="travel-goods__buy" :disabled="busy || !food.unlocked" @click="emit('action', { action: 'food/buy', label: `购买 1 份${food.name}，消耗 ${food.shop.price} ${food.shop.currency}`, body: { goodsId: food.shop.goodsId, count: 1 } })">
           {{ food.unlocked ? '购买' : '未解锁' }}
         </BaseButton>
       </article>
@@ -29,6 +29,12 @@ const goods = computed(() => props.foods.filter(food => food.shop))
 </template>
 
 <style scoped>
+.travel-goods__buy {
+  width: 72px;
+  min-width: 72px;
+  height: 40px;
+  flex: none;
+}
 .travel-shop-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));

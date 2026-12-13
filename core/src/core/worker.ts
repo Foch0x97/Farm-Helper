@@ -44,6 +44,8 @@ const { setLogHook, log, logWarn, toNum, getSystemDateKey, formatSystemDateTime2
 interface WorkerRuntimeConfig {
     friendCheckIntervalMin: number;
     friendCheckIntervalMax: number;
+    protectDogHelpIntervalMin: number;
+    protectDogHelpIntervalMax: number;
     [key: string]: any;
 }
 
@@ -115,6 +117,7 @@ let farmTaskRunning: boolean = false;
 let nextFarmRunAt: number = 0;
 let friendTaskRunning: boolean = false;
 let nextFriendRunAt: number = 0;
+let nextProtectDogRunAt = Number.POSITIVE_INFINITY;
 // 网关卡住时各定时任务的退避时长（毫秒），0 表示按正常间隔跑
 const businessBackoffMs: Record<string, number> = { farm: 0, friend: 0, ranch: 0 };
 let lastStatusHash: string = '';
@@ -155,7 +158,7 @@ let ranchDeferredUntil = 0;
 function ranchNextRunAt(): number {
     // 首轮农场和好友巡查先完成；长好友轮次的访问间隔也不插入场景切换。
     if (!unifiedSchedulerRunning || ranchRoutineQueued || farmTaskRunning || friendTaskRunning
-        || !initialFarmCheckDone || !initialFriendCheckDone) return Infinity;
+        || !initialFarmCheckDone || (!initialFriendCheckDone && Number.isFinite(nextFriendDeadline()))) return Infinity;
     const state = ranchAutomation.getRoutineState();
     return Math.max(state.nextCheckAt, ranchDeferredUntil);
 }
@@ -189,7 +192,7 @@ function runRanchRoutine(detached = false): Promise<void> {
     return runExclusiveAutomationTask('ranch_routine', async () => {
         if (!loginReady || automationIsPaused() || generation !== runtimeGeneration) return;
         // 排队期间农场可能已到期，拿到锁后重新判断，避免空切一次牧场。
-        if (farmTaskRunning || friendTaskRunning || Date.now() >= Math.min(nextFarmRunAt, nextFriendRunAt)) return;
+        if (farmTaskRunning || friendTaskRunning || Date.now() >= Math.min(nextFarmRunAt, nextFriendDeadline())) return;
         const deferMs = nextBusinessTickDeferMs('ranch');
         if (deferMs > 0) {
             ranchDeferredUntil = Date.now() + deferMs;
@@ -203,7 +206,7 @@ function runRanchRoutine(detached = false): Promise<void> {
         if (state.doneToday || Date.now() < state.nextCheckAt) return;
         await runWithRequestClass('friend', () => ranchAutomation.run({
             accountKey: ranchAccountKey,
-            farmDeadline: () => Math.min(nextFarmRunAt, friendTaskRunning ? Date.now() : nextFriendRunAt),
+            farmDeadline: () => Math.min(nextFarmRunAt, friendTaskRunning ? Date.now() : nextFriendDeadline()),
             canContinue: () => loginReady && !automationIsPaused() && generation === runtimeGeneration && isGatewayHealthyForBusiness(getGatewayLoad()),
         }));
     }, { detached }).finally(() => {
@@ -415,6 +418,9 @@ function applyIntervalsToRuntime(intervals: any): void {
     const friendRange = normalizeIntervalRangeSec(friendMin, friendMax, 12);
     workerConfig.friendCheckIntervalMin = friendRange.min * 1000;
     workerConfig.friendCheckIntervalMax = friendRange.max * 1000;
+    const protectDogRange = normalizeIntervalRangeSec(data.protectDogHelpMin, data.protectDogHelpMax, data.protectDogHelpSeconds || 30);
+    workerConfig.protectDogHelpIntervalMin = protectDogRange.min * 1000;
+    workerConfig.protectDogHelpIntervalMax = protectDogRange.max * 1000;
 }
 
 function randomIntervalMs(minMs: number, maxMs: number): number {
@@ -423,6 +429,21 @@ function randomIntervalMs(minMs: number, maxMs: number): number {
     if (maxSec === minSec) return minSec * 1000;
     const sec = minSec + Math.floor(Math.random() * (maxSec - minSec + 1));
     return sec * 1000;
+}
+
+function randomProtectDogHelpIntervalMs(): number {
+    return randomIntervalMs(
+        workerConfig.protectDogHelpIntervalMin || 30000,
+        workerConfig.protectDogHelpIntervalMax || 30000,
+    );
+}
+
+function nextFriendDeadline(): number {
+    return Math.min(nextFriendRunAt, nextProtectDogRunAt);
+}
+
+function protectDogHelpEnabled(auto: any): boolean {
+    return !!(auto.friend_help && auto.friend_help_protect_dog_only);
 }
 
 function resetUnifiedSchedule(): void {
@@ -436,7 +457,14 @@ function resetUnifiedSchedule(): void {
     );
     const now = Date.now();
     nextFarmRunAt = now + farmMs;
-    nextFriendRunAt = now + friendMs;
+    const auto = getAutomation();
+    const protectDogEnabled = protectDogHelpEnabled(auto);
+    nextFriendRunAt = !auto.friend_steal && !auto.friend_bad && (!auto.friend_help || protectDogEnabled)
+        ? Number.POSITIVE_INFINITY
+        : now + friendMs;
+    nextProtectDogRunAt = protectDogEnabled
+        ? now + randomProtectDogHelpIntervalMs()
+        : Number.POSITIVE_INFINITY;
     businessBackoffMs.farm = 0;
     businessBackoffMs.friend = 0;
 }
@@ -518,23 +546,20 @@ async function runFarmTick(auto: any): Promise<void> {
 }
 
 // ============ 好友统一任务：偷菜、帮助、放虫放草 ============
-async function runFriendTick(auto: any): Promise<void> {
+async function runFriendTick(): Promise<void> {
+    const now = Date.now();
+    const runRegular = now >= nextFriendRunAt;
+    const runProtectDogHelp = now >= nextProtectDogRunAt;
     if (friendTaskRunning) return;
     const generation = runtimeGeneration;
     const friendMs = randomIntervalMs(
         workerConfig.friendCheckIntervalMin || 12000,
         workerConfig.friendCheckIntervalMax || 15000
     );
-    // friend 总开关仍控制好友任务总入口；关闭时也要推进到期时间，避免调度器每秒空转。
-    if (!auto.friend) {
-        nextFriendRunAt = Date.now() + friendMs;
-        initialFriendCheckDone = true;
-        return;
-    }
-
     const friendDeferMs = nextBusinessTickDeferMs('friend');
     if (friendDeferMs > 0) {
-        nextFriendRunAt = Date.now() + friendDeferMs;
+        if (runRegular) nextFriendRunAt = Date.now() + friendDeferMs;
+        if (runProtectDogHelp) nextProtectDogRunAt = Date.now() + friendDeferMs;
         return;
     }
 
@@ -542,12 +567,16 @@ async function runFriendTick(auto: any): Promise<void> {
     try {
         // checkFriends 内部保留各自开关、经验上限、黑名单和每日捣乱次数判断。
         // 好友农场任务排在自己农场之后，前台操作永远优先于它。
-        await runWithRequestClass('friend', () => checkFriends());
+        await runWithRequestClass('friend', () => checkFriends({ runRegular, runProtectDogHelp }));
     } catch (e: any) {
         log('系统', `好友统一任务执行失败: ${e.message}`, { module: 'system', event: '好友统一任务', result: 'error' });
     } finally {
         if (generation === runtimeGeneration) {
-            nextFriendRunAt = Date.now() + friendMs;
+            const latest = getAutomation();
+            if (runRegular && Number.isFinite(nextFriendRunAt)) nextFriendRunAt = Date.now() + friendMs;
+            if (runProtectDogHelp && protectDogHelpEnabled(latest)) {
+                nextProtectDogRunAt = Date.now() + randomProtectDogHelpIntervalMs();
+            }
             friendTaskRunning = false;
             initialFriendCheckDone = true;
             scheduleUnifiedNextTick();
@@ -560,7 +589,7 @@ async function runUnifiedTick(): Promise<void> {
     const generation = runtimeGeneration;
     const now = Date.now();
     const dueFarm = now >= nextFarmRunAt;
-    const dueFriend = now >= nextFriendRunAt;
+    const dueFriend = now >= nextFriendDeadline();
     if (!dueFarm && !dueFriend && now < ranchNextRunAt()) return;
 
     const auto = getAutomation();
@@ -569,7 +598,7 @@ async function runUnifiedTick(): Promise<void> {
         if (!automationIsPaused()) await runFarmTick(auto);
     });
     if (!unifiedSchedulerRunning || !loginReady || generation !== runtimeGeneration) return;
-    if (dueFriend && !friendTaskRunning) void runFriendTick(auto);
+    if (dueFriend && !friendTaskRunning) void runFriendTick();
     void runRanchRoutine(true).catch((error: any) => logWarn('牧场', `牧场例程失败：${error.message}`));
 }
 
@@ -583,7 +612,7 @@ function scheduleUnifiedNextTick(): void {
     const now = Date.now();
     const nextAt = Math.min(
         farmTaskRunning ? Number.POSITIVE_INFINITY : (Number(nextFarmRunAt) || (now + 1000)),
-        friendTaskRunning ? Number.POSITIVE_INFINITY : (Number(nextFriendRunAt) || (now + 1000)),
+        friendTaskRunning ? Number.POSITIVE_INFINITY : (nextFriendDeadline() || (now + 1000)),
         ranchNextRunAt(),
     );
     if (!Number.isFinite(nextAt)) return;
@@ -1812,7 +1841,8 @@ function syncStatus(force: boolean = false): void {
     const fullStats = require('../services/stats').getStats(statusData, userState, connected, limits);
     const nowMs = Date.now();
     const farmRemainSec = Math.max(0, Math.ceil((Number(nextFarmRunAt || 0) - nowMs) / 1000));
-    const friendRemainSec = Math.max(0, Math.ceil((Number(nextFriendRunAt || 0) - nowMs) / 1000));
+    const friendDeadline = nextFriendDeadline();
+    const friendRemainSec = Number.isFinite(friendDeadline) ? Math.max(0, Math.ceil((friendDeadline - nowMs) / 1000)) : 0;
     const visitStrategy = require('../services/friend/visit-strategy');
     const friendQuiet = !!visitStrategy.inFriendQuietHours();
     const farmQuiet = !!visitStrategy.inFarmQuietHours();

@@ -454,9 +454,6 @@ async function copyToken() {
                     >
                       {{ platform }}
                     </span>
-                    <span class="truncate text-xs text-gray-400">
-                      {{ currentAccount?.uin || currentAccount?.id || '未选择' }}
-                    </span>
                   </div>
                 </div>
               </div>
@@ -469,7 +466,7 @@ async function copyToken() {
           </template>
           <div class="sidebar-tooltip-content">
             <strong>{{ displayName }}</strong>
-            <span>{{ platform || '未选择平台' }} · {{ currentAccount?.uin || currentAccount?.id || '未选择账号' }}</span>
+            <span>{{ platform || '未选择平台' }}</span>
           </div>
         </NTooltip>
 
@@ -510,7 +507,6 @@ async function copyToken() {
                       >
                         {{ getAccountLoginLabel(acc) }}
                       </span>
-                      <span class="text-xs text-gray-400">{{ acc.uin || acc.id }}</span>
                     </div>
                   </div>
                   <div v-if="currentAccount?.id === acc.id" class="i-carbon-checkmark" :style="{ color: 'var(--theme-primary)' }" />
@@ -1445,6 +1441,39 @@ nav a:hover {
     top: auto;
     bottom: 0;
     width: min(280px, calc(100vw - 96px));
+  }
+}
+</style>
+
+<style scoped>
+.sidebar-dropdown span.rounded-lg,
+.sidebar-control span.rounded-lg {
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sidebar-dropdown .min-w-0 > .flex {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.sidebar-user .farm-avatar-ring {
+  padding: 0 !important;
+}
+.admin-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.16);
+}
+@media (min-width: 1024px) {
+  .app-sidebar.is-collapsed .sidebar-brand {
+    height: auto;
+    min-height: 104px;
+    padding-block: 20px 12px;
+    gap: 12px;
+    align-items: center;
   }
 }
 </style>

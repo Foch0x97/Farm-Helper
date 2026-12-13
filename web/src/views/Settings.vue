@@ -352,7 +352,7 @@ const localStrategySettings = ref({
   stealDelaySeconds: 0,
   plantOrderRandom: false,
   plantDelaySeconds: 0,
-  intervals: { farmMin: 2, farmMax: 5, friendMin: 10, friendMax: 15 },
+  intervals: { farmMin: 2, farmMax: 5, friendMin: 10, friendMax: 15, protectDogHelpMin: 30, protectDogHelpMax: 30 },
   friendQuietHours: { enabled: false, start: '23:00', end: '07:00', continueFarm: true },
 })
 
@@ -823,7 +823,11 @@ function syncLocalStrategySettings() {
       stealDelaySeconds: settings.value.stealDelaySeconds ?? 0,
       plantOrderRandom: !!settings.value.plantOrderRandom,
       plantDelaySeconds: settings.value.plantDelaySeconds ?? 0,
-      intervals: settings.value.intervals,
+      intervals: {
+        ...settings.value.intervals,
+        protectDogHelpMin: settings.value.intervals.protectDogHelpMin ?? settings.value.intervals.protectDogHelpSeconds ?? 30,
+        protectDogHelpMax: settings.value.intervals.protectDogHelpMax ?? settings.value.intervals.protectDogHelpSeconds ?? 30,
+      },
       friendQuietHours: {
         enabled: false,
         start: '23:00',
@@ -942,7 +946,6 @@ const localAutomationSettings = ref({
     task: false,
     sell: true,
     sell_gold_fruits: true,
-    friend: false,
     friend_auto_accept: true,
     farm_push: false,
     land_upgrade: true,
@@ -951,6 +954,7 @@ const localAutomationSettings = ref({
     friend_bad: true,
     friend_help_exp_limit: false,
     friend_help_protect_dog_ignore_exp_limit: true,
+    friend_help_protect_dog_only: false,
     fertilizer_gift: false,
     fertilizer_buy_organic: false,
     fertilizer_buy_normal: false,
@@ -1007,8 +1011,7 @@ function syncLocalAutomationSettings() {
         task: false,
         sell: false,
         sell_gold_fruits: true,
-        friend: false,
-        friend_auto_accept: true,
+            friend_auto_accept: true,
         farm_push: false,
         land_upgrade: false,
         friend_steal: false,
@@ -1016,6 +1019,7 @@ function syncLocalAutomationSettings() {
         friend_bad: false,
         friend_help_exp_limit: false,
         friend_help_protect_dog_ignore_exp_limit: true,
+        friend_help_protect_dog_only: false,
         fertilizer_gift: false,
         fertilizer_buy_organic: false,
         fertilizer_buy_normal: false,
@@ -1048,8 +1052,7 @@ function syncLocalAutomationSettings() {
         task: false,
         sell: false,
         sell_gold_fruits: true,
-        friend: false,
-        friend_auto_accept: true,
+            friend_auto_accept: true,
         farm_push: false,
         land_upgrade: false,
         friend_steal: false,
@@ -1057,6 +1060,7 @@ function syncLocalAutomationSettings() {
         friend_bad: false,
         friend_help_exp_limit: false,
         friend_help_protect_dog_ignore_exp_limit: true,
+        friend_help_protect_dog_only: false,
         fertilizer_gift: false,
         fertilizer_buy_organic: false,
         fertilizer_buy_normal: false,
@@ -1792,8 +1796,8 @@ onBeforeUnmount(() => {
                       >
                         {{ getAccountLoginLabel(acc) }}
                       </span>
-                      <span class="truncate text-xs text-gray-500 sm:text-sm">
-                        {{ acc.uin || '未绑定' }}
+                      <span v-if="acc.uin" class="truncate text-xs text-gray-500 sm:text-sm">
+                        {{ acc.uin }}
                       </span>
                     </div>
                   </div>
@@ -2057,6 +2061,18 @@ onBeforeUnmount(() => {
                 <BaseInput
                   v-model.number="localStrategySettings.intervals.friendMax"
                   label="好友巡查最大（秒）"
+                  type="number"
+                  min="1"
+                />
+                <BaseInput
+                  v-model.number="localStrategySettings.intervals.protectDogHelpMin"
+                  label="护主犬好友巡查最小（秒）"
+                  type="number"
+                  min="1"
+                />
+                <BaseInput
+                  v-model.number="localStrategySettings.intervals.protectDogHelpMax"
+                  label="护主犬好友巡查最大（秒）"
                   type="number"
                   min="1"
                 />

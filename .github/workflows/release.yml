@@ -3,12 +3,42 @@ name: 发布可执行文件
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 要更新的现有版本标签
+        required: true
+        type: string
+      expected_tag:
+        description: 现有 Git 标签对象的 SHA
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 核对版本与发布说明
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.version || github.ref_name }}
+          EXPECTED_TAG: ${{ inputs.expected_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -s ".github/release-notes/$RELEASE_TAG.md"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$EXPECTED_TAG" =~ ^[0-9a-f]{40}$ ]]
+            test "$(git ls-remote origin "refs/tags/$RELEASE_TAG" | cut -f1)" = "$EXPECTED_TAG"
+            test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq .immutable)" = false
+          fi
+
   package:
+    needs: validate
     name: 打包 ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -58,7 +88,8 @@ jobs:
     permissions:
       contents: read
     with:
-      version: ${{ github.ref_name }}
+      version: ${{ inputs.version || github.ref_name }}
+      source_ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || '' }}
       publish_latest: true
     secrets:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -80,7 +111,8 @@ jobs:
       - name: 生成校验文件并发布
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.version || github.ref_name }}
+          EXPECTED_TAG: ${{ inputs.expected_tag }}
         run: |
           set -euo pipefail
           notes=".github/release-notes/$RELEASE_TAG.md"
@@ -89,6 +121,15 @@ jobs:
             cd release-assets
             sha256sum -- * > checksums.txt
           )
-          gh release create "$RELEASE_TAG" --verify-tag --latest \
-            --title "经典农场助手 $RELEASE_TAG" --notes-file "$notes" \
-            release-assets/Farm-Helper.exe release-assets/Farm-Helper-* release-assets/checksums.txt
+          assets=(release-assets/Farm-Helper.exe release-assets/Farm-Helper-* release-assets/checksums.txt)
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            test "$(git ls-remote origin "refs/tags/$RELEASE_TAG" | cut -f1)" = "$EXPECTED_TAG"
+            gh release upload "$RELEASE_TAG" --clobber "${assets[@]}"
+            git -c user.name=github-actions -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              tag -fa "$RELEASE_TAG" "$GITHUB_SHA" -m "Farm Helper $RELEASE_TAG"
+            git push --force-with-lease="refs/tags/$RELEASE_TAG:$EXPECTED_TAG" origin "refs/tags/$RELEASE_TAG"
+            gh release edit "$RELEASE_TAG" --notes-file "$notes"
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --latest \
+              --title "经典农场助手 $RELEASE_TAG" --notes-file "$notes" "${assets[@]}"
+          fi

@@ -371,10 +371,7 @@ const ranchFeedStages = [
             </div>
           </div>
 
-          <div class="setting-option">
-            <BaseSwitch v-model="settings.automation.friend" label="自动好友互动" />
-          </div>
-          <div v-if="settings.automation.friend" class="mt-3 rounded-lg bg-blue-50 p-3 dark:bg-blue-900/20">
+          <div class="rounded-lg bg-blue-50 p-3 dark:bg-blue-900/20">
             <div class="mb-2 text-xs text-blue-700 font-medium dark:text-blue-300">
               互动行为
             </div>
@@ -384,6 +381,9 @@ const ranchFeedStages = [
               </div>
               <div class="setting-option">
                 <BaseSwitch v-model="settings.automation.friend_help" label="自动帮忙" />
+              </div>
+              <div class="setting-option">
+                <BaseSwitch v-model="settings.automation.friend_help_protect_dog_only" label="只帮护主犬好友" />
               </div>
               <div class="setting-option">
                 <BaseSwitch v-model="settings.automation.friend_bad" label="自动捣乱" />
@@ -400,8 +400,10 @@ const ranchFeedStages = [
           <div class="mt-3 rounded-lg bg-blue-50 p-3 space-y-3 dark:bg-blue-900/20">
             <BaseSwitch v-model="settings.automation.friend_auto_accept" framed label="自动通过好友申请" />
             <template v-if="settings.automation.friend_auto_accept">
-              <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
-                <BaseInput v-model.number="settings.autoAcceptFriendMinLevel" label="最低等级" type="number" min="0" max="200" />
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div class="setting-option">
+                  <BaseInput v-model.number="settings.autoAcceptFriendMinLevel" class="w-full" label="最低等级" type="number" min="0" max="200" />
+                </div>
                 <BaseSwitch v-model="settings.autoAcceptRequireOwnLevel" framed label="不低于自己等级" />
               </div>
               <p class="text-xs text-gray-500 dark:text-gray-400">
@@ -530,6 +532,19 @@ const ranchFeedStages = [
   flex-direction: column;
   align-items: stretch;
   gap: 0.5rem;
+}
+
+@media (min-width: 1280px) {
+  .automation-card-layout:not(.automation-card-layout--single) > .automation-card-column {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    align-self: stretch;
+  }
+
+  .automation-card-layout:not(.automation-card-layout--single) > .automation-card-column > section + section {
+    align-self: start;
+  }
 }
 
 @media (max-width: 1279px) {

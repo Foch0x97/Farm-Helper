@@ -1,6 +1,7 @@
 import { usePreferredDark, useStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { paletteVariables, resolveThemeAccent } from '@/ui/theme-palette'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 
@@ -13,6 +14,11 @@ export const useAppStore = defineStore('app', () => {
   const sidebarCollapsed = useStorage('sidebar_collapsed', false)
   // 首次使用默认浅色；已保存的选择继续生效。首屏脚本读取同一个键，避免闪烁。
   const themeMode = useStorage<ThemeMode>('theme_mode', 'light')
+  const storedAccent = useStorage('theme_accent', 'green')
+  const themeAccent = computed(() => resolveThemeAccent(storedAccent.value))
+  function setThemeAccent(value: unknown) {
+    storedAccent.value = resolveThemeAccent(value)
+  }
   const preferredDark = usePreferredDark()
   const isDark = computed(() => themeMode.value === 'dark' || (themeMode.value === 'system' && preferredDark.value))
 
@@ -23,6 +29,10 @@ export const useAppStore = defineStore('app', () => {
     const favicon = document.querySelector<HTMLLinkElement>('#app-favicon')
     if (favicon)
       favicon.href = dark ? '/favicon-dark.png?v=radish-20261212' : '/favicon.png?v=radish-20261212'
+  }, { immediate: true })
+
+  watch([themeAccent, isDark], ([accent, dark]) => {
+    for (const [name, value] of Object.entries(paletteVariables(accent, dark))) document.documentElement.style.setProperty(name, value)
   }, { immediate: true })
 
   function setThemeMode(mode: ThemeMode) {
@@ -47,6 +57,8 @@ export const useAppStore = defineStore('app', () => {
 
   return {
     themeMode,
+    themeAccent,
+    setThemeAccent,
     isDark,
     setThemeMode,
     sidebarOpen,

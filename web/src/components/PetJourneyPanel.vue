@@ -20,6 +20,13 @@ function rewardState(tier: any, premium: boolean) {
     return '已领取'
   return (tier.conditions || []).every((condition: any) => condition.reached) ? '可领取' : '未达成'
 }
+function canClaimTier(tier: any) {
+  return !busy.value && !loading.value && pass.value?.claimable?.length === 1 && pass.value.claimable[0] === tier.id
+}
+function claimTier(tier: any) {
+  if (canClaimTier(tier))
+    pending.value = { account: accountId.value, action: 'claim' }
+}
 async function execute() {
   const request = pending.value
   if (!request || request.account !== accountId.value)
@@ -70,15 +77,20 @@ async function execute() {
       </p>
       <div v-else class="journey-table" role="table" aria-label="川蜀纪行等级奖励">
         <div class="journey-row journey-row--head" role="row">
-          <span role="columnheader">免费奖励</span><span role="columnheader">等级</span><span role="columnheader">进阶奖励</span>
+          <span role="columnheader">等级</span><span role="columnheader">免费奖励</span><span role="columnheader">进阶奖励</span><span role="columnheader">领取</span>
         </div>
         <div v-for="tier in pass.tiers" :key="tier.id" class="journey-row" role="row">
+          <strong class="journey-level" role="cell">{{ tier.id }}</strong>
           <div role="cell">
             <JourneyRewards :rewards="tier.freeRewards || []" :state="rewardState(tier, false)" />
           </div>
-          <strong class="journey-level" role="cell">{{ tier.id }}</strong>
           <div role="cell">
             <JourneyRewards :rewards="tier.premiumRewards || []" :state="rewardState(tier, true)" />
+          </div>
+          <div role="cell">
+            <BaseButton size="sm" :disabled="!canClaimTier(tier)" :title="pass.claimable?.length > 1 ? '当前接口会领取全部可领等级，请使用一键领取' : undefined" @click="claimTier(tier)">
+              领取
+            </BaseButton>
           </div>
         </div>
       </div>
@@ -121,7 +133,7 @@ async function execute() {
 }
 .journey-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr);
+  grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr) 64px;
   gap: 12px;
   padding: 14px 18px;
   align-items: center;
@@ -135,7 +147,7 @@ async function execute() {
   font-weight: 600;
 }
 .journey-level {
-  text-align: center;
+  text-align: left;
   color: var(--ui-primary);
   font-variant-numeric: tabular-nums;
 }
@@ -143,7 +155,7 @@ async function execute() {
   .journey-row {
     padding: 12px;
     gap: 8px;
-    grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr);
+    grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr) 56px;
   }
   .journey-title {
     gap: 8px;
