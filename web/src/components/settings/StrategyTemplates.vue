@@ -53,7 +53,7 @@ async function readFile(event: Event) {
     const parsed = JSON.parse(await file.text())
     if (parsed?.kind !== 'qq-farm-strategy' || parsed.version !== 1 || !parsed.settings
       || typeof parsed.settings !== 'object' || Array.isArray(parsed.settings)) {
-      throw new Error('不是支持的 QQ 农场策略模板')
+      throw new Error('不是有效的经典农场助手策略模板')
     }
     template.value = parsed
     sourceLabel.value = file.name

@@ -169,7 +169,7 @@ async function loadPetInfo() {
     return
   if (!realtimeConnected.value)
     await statusStore.fetchStatus(id)
-  if (account.running && isConnected.value)
+  if (isConnected.value)
     await petStore.fetchPetInfo(id)
 }
 
@@ -226,6 +226,11 @@ function setUseCount(food: DogFoodInfo, value: number | null) {
   useCounts[food.id] = Math.max(1, Math.trunc(Number(value) || 1))
 }
 
+// Initial account hydration may complete after mounting; load when the game connection becomes ready.
+watch(isConnected, (connected) => {
+  if (connected && (!snapshot.value || petStore.accountId !== currentAccountId.value))
+    void loadPetInfo()
+})
 onMounted(loadPetInfo)
 watch(currentAccountId, () => {
   showProtectLogs.value = false
@@ -449,6 +454,9 @@ watch(currentAccountId, () => {
 <style scoped>
 .pet-page {
   container: pet-page / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
   color: var(--ui-ink);
 }
 

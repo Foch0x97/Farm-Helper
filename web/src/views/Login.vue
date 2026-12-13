@@ -248,9 +248,9 @@ onMounted(fetchGameVersion)
       <header class="logo-area">
         <BrandMark class="logo-icon" :size="58" />
         <div>
-          <span class="logo-kicker">QQ FARM</span>
+
           <h1 class="logo-title">
-            qq农场助手
+            经典农场助手
           </h1>
           <p class="logo-subtitle">
             {{ registering ? '持卡注册' : '面板登录' }}
@@ -376,20 +376,10 @@ onMounted(fetchGameVersion)
   padding: 28px 18px;
   color: var(--ui-ink);
   background-color: var(--ui-bg);
-  background-image:
-    linear-gradient(rgba(67, 141, 99, 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(67, 141, 99, 0.045) 1px, transparent 1px);
-  background-size: 42px 42px;
+
 }
 
-.login-container::before {
-  position: absolute;
-  inset: 8% 7%;
-  border: 1px solid rgba(67, 141, 99, 0.08);
-  border-radius: 36px;
-  background: color-mix(in srgb, var(--ui-surface-strong) 22%, transparent);
-  content: '';
-}
+
 
 .login-card {
   position: relative;
@@ -398,12 +388,12 @@ onMounted(fetchGameVersion)
   padding: 30px;
   border: 1px solid var(--ui-border);
   border-radius: 18px;
-  background: color-mix(in srgb, var(--ui-bg) 82%, transparent);
+  background: var(--ui-surface-solid);
   box-shadow:
-    0 28px 76px rgba(55, 75, 61, 0.16),
+    0 12px 50px rgba(0, 0, 0, 0.07),
     inset 0 1px 0 var(--glass-highlight);
-  -webkit-backdrop-filter: blur(24px) saturate(135%);
-  backdrop-filter: blur(24px) saturate(135%);
+
+
 }
 
 .logo-area {
@@ -416,7 +406,7 @@ onMounted(fetchGameVersion)
 
 .logo-icon {
   flex: none;
-  filter: drop-shadow(0 8px 18px rgba(45, 122, 83, 0.24));
+
 }
 
 .logo-kicker {

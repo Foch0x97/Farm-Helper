@@ -4,6 +4,7 @@ import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import api from '@/api'
+import PetJourneyEntry from '@/components/PetJourneyEntry.vue'
 import { activityHasGameplay } from '@/components/activity/gameplays'
 import { MAPLE_MARKET_ICON } from '@/constants/maple-market'
 import { useAccountStore } from '@/stores/account'
@@ -75,6 +76,7 @@ const archivedActivities: ArchivedActivity[] = [
   {
     name: '萌宠日记',
     ids: ['2026090100', '2026090101', '2026090102', '2026090103'],
+    icon: '/activity-assets/archive/pet-diary.png',
     startTime: 1789005600000,
     endTime: 1791820799000,
   },
@@ -90,15 +92,16 @@ const archivedActivities: ArchivedActivity[] = [
     ids: ['2026092500', '2026092501'],
     icon: '/activity-assets/autumn/happy.png',
   },
-  { name: '公益小红花', ids: ['2026090900', '2026090901'] },
+  { name: '公益小红花', ids: ['2026090900', '2026090901'], icon: '/activity-assets/archive/red-flower.png' },
   {
     name: '雨落成诗',
     ids: ['2026070300', '2026070301', '2026070302', '2026070303', '2026070304', '2026070305'],
+    icon: '/activity-assets/archive/weather-bottle.png',
     startTime: Date.parse('2026-08-26T00:00:00+08:00'),
     endTime: Date.parse('2026-09-08T23:59:59+08:00'),
   },
-  { name: '鹊桥寄情', ids: ['2026081800', '2026081801', '2026081802'] },
-  { name: '青酿换万金', ids: ['2026081200', '2026081201', '2026081202'] },
+  { name: '鹊桥寄情', ids: ['2026081800', '2026081801', '2026081802'], icon: '/activity-assets/archive/qixi.png' },
+  { name: '青酿换万金', ids: ['2026081200', '2026081201', '2026081202'], icon: '/activity-assets/archive/liqueur.png' },
 ]
 
 function archivedActivity(id: string) {
@@ -164,7 +167,9 @@ const displayActivities = computed<ActivityDirectoryItemDto[]>(() => {
     return leftStatus === 'active' ? rightStart - leftStart : leftStart - rightStart
   })
 })
-const hasActivities = computed(() => displayActivities.value.length > 0)
+const journeyAvailable = ref(false)
+watch(currentAccountId, () => { journeyAvailable.value = false })
+const hasActivities = computed(() => displayActivities.value.length > 0 || journeyAvailable.value)
 
 function accountId() {
   return String(currentAccountId.value || '')
@@ -329,6 +334,8 @@ const pickerSummary = computed(() => {
   const upcomingCount = currentActivities.value.length - activeCount
   const undatedCount = standingActivities.value.filter(isUndatedStellar).length
   const parts = [`${activeCount} 个进行中`]
+  if (journeyAvailable.value)
+    parts.push('1 项宠物主题活动')
   if (upcomingCount)
     parts.push(`${upcomingCount} 个未开始`)
   if (standingActivities.value.length > undatedCount)
@@ -340,7 +347,7 @@ const pickerSummary = computed(() => {
   return parts.join(' · ')
 })
 function activityIconSrc(activity: ActivityDirectoryItemDto) {
-  return activity.gameplayKey === 'maple' ? MAPLE_MARKET_ICON : archivedActivity(activity.id)?.icon ?? ''
+  return activity.gameplayKey === 'maple' ? MAPLE_MARKET_ICON : archivedActivities.find(entry => entry.ids.some(id => [activity.id, ...(activity.activityIds || [])].includes(id)) || entry.name === activity.name)?.icon ?? ''
 }
 const shortDateFormatter = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit' })
 function formatShortPeriod(activity: ActivityDirectoryItemDto) {
@@ -400,6 +407,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
         刷新
       </NButton>
     </div>
+    <PetJourneyEntry v-if="space === 'farm' && currentAccountId" @available="journeyAvailable = $event" />
     <div v-if="!currentAccountId" class="picker-state">
       <div class="i-carbon-user-avatar" />
       <strong>请先选择账号</strong>
@@ -428,7 +436,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
     <div v-else class="picker-sections">
       <section class="picker-section" aria-labelledby="current-activities-title">
         <h3 id="current-activities-title" class="picker-section__title">
-          进行中<small>{{ currentActivities.length }}</small>
+          {{ journeyAvailable ? '其他当前活动' : '当前活动' }}<small>{{ currentActivities.length }}</small>
         </h3>
         <div v-if="currentActivities.length" class="picker-list">
           <button
@@ -455,7 +463,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
           </button>
         </div>
         <p v-else class="picker-section__empty">
-          当前没有进行中的限时活动
+          {{ journeyAvailable ? '暂无其他进行中的限时活动' : '当前没有进行中的限时活动' }}
         </p>
 
         <!-- 常驻条目不是限时活动：用一条窄提示带挂在进行中下方，按内容宽度排列。 -->

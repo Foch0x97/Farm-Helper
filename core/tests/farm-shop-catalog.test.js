@@ -53,7 +53,7 @@ function load({ brokenShop = 0 } = {}) {
     };
     const module = { exports: {} };
     vm.runInNewContext(readFileSync(filepath, 'utf8'), {
-        exports: module.exports, module,
+        exports: module.exports, module, process: { env: {} },
         require: name => Object.hasOwn(overrides, name) ? overrides[name] : localRequire(name),
     });
     return { service: module.exports, reads, orders, get bagReads() { return bagReads; } };

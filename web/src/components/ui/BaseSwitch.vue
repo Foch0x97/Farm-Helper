@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { NSwitch } from 'naive-ui/es/switch'
 
+import { useId } from 'vue'
+const labelId = useId()
 const props = defineProps<{
   label?: string
   disabled?: boolean
@@ -17,12 +19,13 @@ function toggleFromLabel() {
 
 <template>
   <div class="base-switch" :class="{ 'setting-option': framed }">
-    <NSwitch v-model:value="model" :disabled="disabled" size="small" />
+    <NSwitch v-model:value="model" :disabled="disabled" :aria-labelledby="label ? labelId : undefined" />
     <button
       v-if="label"
+      :id="labelId"
       type="button"
-      class="base-switch__label"
       :disabled="disabled"
+      class="base-switch__label"
       @click="toggleFromLabel"
     >
       {{ label }}

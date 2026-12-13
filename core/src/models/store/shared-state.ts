@@ -56,6 +56,11 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         farm_activity_seed_deadline: false,
         farm_growth_task_planting: false,
         farm_auto_illustrated: false,
+        solar_auto_claim: false,
+        solar_auto_answer: false,
+        activity_deadline_notify: false,
+        daily_report: false,
+        daily_report_hour: 21,
         farm_auto_collection_rewards: false,
         pet_maturity_guard: false,
         pet_guard_dog_id: 0,
@@ -408,7 +413,9 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
         }
         for (const [k, v] of Object.entries(migrateRanchAutomation(src.automation))) {
             if (!ALLOWED_AUTOMATION_KEYS.has(k)) continue;
-            if (k === 'fertilizer') {
+            if (k === 'daily_report_hour') {
+                (cfg.automation as any)[k] = Math.min(23, Math.max(0, Math.floor(Number(v) || 0)));
+            } else if (k === 'fertilizer') {
                 cfg.automation.fertilizer = normalizeFertilizerMode(v, cfg.automation.fertilizer);
             } else if (k === 'fertilizer_land_types') {
                 cfg.automation.fertilizer_land_types = normalizeFertilizerLandTypes(v, cfg.automation.fertilizer_land_types);

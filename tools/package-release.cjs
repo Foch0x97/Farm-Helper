@@ -39,8 +39,8 @@ async function packageWindows(target, output) {
     const editorPath = join(temp, 'rcedit.exe');
     const iconPath = resolve(__dirname, '../web/public/icon.ico');
     await writeFile(editorPath, editor);
-    const options = [bundledRuntime, '--set-icon', iconPath, '--set-version-string', 'ProductName', 'QQ农场助手',
-      '--set-version-string', 'FileDescription', 'QQ农场助手', '--set-version-string', 'OriginalFilename', targets[target]];
+    const options = [bundledRuntime, '--set-icon', iconPath, '--set-version-string', 'ProductName', '经典农场助手',
+      '--set-version-string', 'FileDescription', '经典农场助手', '--set-version-string', 'OriginalFilename', targets[target]];
     if (process.platform === 'win32') {
       execFileSync(editorPath, options, { stdio: 'inherit' });
     } else {

@@ -10,7 +10,7 @@ export interface Account {
   uin?: number
   avatar?: string
   platform?: string
-  loginSource?: 'code' | 'yyb' | 'pcmgr'
+  loginSource?: 'code' | 'yyb' | 'pcmgr' | 'gameassist'
   running?: boolean
   yybScan?: { pending?: boolean, [key: string]: any }
   // Add other fields as discovered
@@ -36,7 +36,8 @@ export function getAccountLoginLabel(account?: Account) {
   switch (account?.loginSource) {
     case 'code': return '微信 · Code'
     case 'yyb': return '微信 · 应用宝'
-    case 'pcmgr': return '微信 · PCMgr'
+    case 'pcmgr': return '微信 · 腾讯电脑管家'
+    case 'gameassist': return '微信 · 手游助手'
     default: return platform
   }
 }

@@ -1,7 +1,10 @@
-<h1 align="center">Farm-Helper</h1>
+<p align="center">
+  <img src="web/public/icon.png" width="112" height="112" alt="经典农场助手图标">
+</p>
 
-<p align="center"><strong>QQ 农场助手</strong></p>
-<p align="center">用应用宝或 PCMgr 扫码登录微信账号，掉线后可自动重连。农牧场按账号配置，作物成熟前可派宠物守护，牧场可按顺序轮养。</p>
+<h1 align="center">经典农场助手</h1>
+
+<p align="center">支持应用宝、腾讯电脑管家和手游助手扫码登录微信账号，掉线后可自动重连。农牧场按账号配置，作物成熟前可派宠物守护，牧场可按顺序轮养。</p>
 
 <p align="center">
   <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载最新版本</strong></a>
@@ -27,7 +30,9 @@
 
 ## 快速开始
 
-### 环境要求
+#最新版本 **v1.1.0**：新增宠物旅行、密友互动、稀有商店、独立任务中心和多渠道通知，并优化农牧场与手机界面。详细变更见[更新日志](CHANGELOG.md)。
+
+## 环境要求
 
 | 运行方式 | 需要准备 |
 | --- | --- |
@@ -106,7 +111,7 @@ docker compose ps
 
 <h2 align="center">支持项目</h2>
 
-<p align="center"><strong>谢谢你使用 Farm-Helper！</strong></p>
+<p align="center"><strong>谢谢你使用经典农场助手！</strong></p>
 
 <p align="center">
   如果它帮你省下了打理农场和牧场的时间，欢迎请我喝杯咖啡。<br>

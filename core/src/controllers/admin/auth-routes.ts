@@ -3,7 +3,7 @@ import type { AdminContext } from './context';
 import { ADMIN_OWNER_ID, panelUsers } from '../../models/panel-users';
 import { findRenewalNoticeAccount, panelNotifications } from '../../models/panel-notifications';
 import { verifyAdminTotp } from '../../models/admin-totp';
-import { listPanelAudit } from '../../models/panel-database';
+import { listPanelAudit, insertAudit, withPanelDatabase } from '../../models/panel-database';
 import { addPanelUserSession, getPanelUserSession, removePanelUserSession } from './panel-user-sessions';
 export {};
 
@@ -37,6 +37,16 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
     }
 
     app.post('/api/login', (req: Request, res: Response) => {
+        let auditActor = 'anonymous';
+        const auditAt = Date.now();
+        res.once('finish', () => {
+            try {
+                withPanelDatabase(require('../../config/runtime-paths').getDataFile('panel-users.json'), db => insertAudit(db, {
+                    actor: auditActor, action: 'panel.login', at: auditAt,
+                    details: JSON.stringify({ ip: getClientIp(req), status: res.statusCode, outcome: res.statusCode < 400 ? 'accepted' : 'rejected' }),
+                }));
+            } catch { /* Authentication responses must not disclose audit storage failures. */ }
+        });
         const { username, password, renewalCode, totp } = req.body || {};
         if (typeof username !== 'string' || typeof password !== 'string'
             || !username || !password || username.length > 64 || password.length > 256) {
@@ -63,6 +73,7 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
                 if (result.renewal) return res.json({ ok: true, data: { renewal: result.renewal } });
                 if (renewalCode) return res.status(409).json({ ok: false, error: '账号当前有效，请返回后重新登录' });
                 const token = issueToken();
+                auditActor = result.user.id;
                 addPanelUserSession(token, result.user.id, result.sessionRevision);
                 return res.json({ ok: true, data: { token, role: 'user', user: result.user } });
             } catch (error) {
@@ -100,6 +111,7 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
         }
 
         const token = issueToken();
+        auditActor = ADMIN_OWNER_ID;
         if (result.mustChangePassword) {
             const now = Date.now();
             for (const [key, expiresAt] of setupTokens) if (expiresAt <= now) setupTokens.delete(key);

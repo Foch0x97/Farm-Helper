@@ -35,6 +35,7 @@ test('worker defers automation at login, resumes on the deadline, and clears the
     const noop = () => {};
     const setTimer = (name, delay, run) => timers.set(name, { delay, run });
     const modules = {
+        '../models/task-journal': { recoverInterruptedTasks: () => {} },
         '../config/config': { CONFIG: {} },
         '../models/store': { getAutomation: () => ({}), applyConfigSnapshot: value => value },
         '../services/email': { configureEmailClaim: noop, checkAndClaimEmails: noop },

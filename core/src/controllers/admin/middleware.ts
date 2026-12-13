@@ -46,6 +46,16 @@ function userOwnsAccount(ctx: AdminContext, userId: string, accountId: string): 
 }
 
 const userAccountReads = new Set([
+    '/friends/rankings',
+    '/friends/management',
+    '/task-center',
+    '/activity-center/travel',
+    '/activity-center/travel/map',
+    '/activity-center/travel/diaries',
+    '/activity-center/travel/pass',
+    '/activity-center/travel/card/holders',
+    '/close-friend',
+    '/rare-shop',
     '/account-ledger', '/status', '/diamond', '/lands', '/bag', '/bag/seeds', '/seeds', '/daily-gifts', '/analytics', '/settings', '/settings/strategy-template',
     '/pets', '/pets/protect-logs', '/dog/skill-gifts', '/collections', '/illustrated', '/farm/interaction-items',
     '/friends', '/friends/cache', '/interact-records', '/friend-interaction-items', '/friend-blacklist', '/friend-known-gids',
@@ -54,6 +64,26 @@ const userAccountReads = new Set([
     '/activity-center/maple-market', '/activity-center/maple-market/purchase-records',
 ]);
 const userAccountWrites = new Set([
+    '/friends/rankings/careers',
+    '/friends/management',
+    '/task-center/review',
+    '/activity-center/travel/pass/claim',
+    '/activity-center/travel/place',
+    '/activity-center/travel/invite/send',
+    '/activity-center/travel/initial/claim',
+    '/activity-center/travel/letter/claim',
+    '/activity-center/travel/settle/claim',
+    '/activity-center/travel/food/buy',
+    '/activity-center/travel/dog/withdraw',
+    '/activity-center/travel/dog/deploy',
+    '/activity-center/travel/card/unlock',
+    '/close-friend/apply',
+    '/close-friend/accept',
+    '/close-friend/reject',
+    '/close-friend/dissolve',
+    '/close-friend/remark',
+    '/close-friend/claim',
+    '/rare-shop/purchase',
     '/settings/save', '/automation', '/farm/operate', '/farm/fertilize', '/farm/fertilize-all', '/farm/interaction-items/use-batch',
     '/fertilizer/buy', '/fertilizer/check-and-buy', '/bag/use', '/bag/sell', '/bag/lock', '/seeds/purchase',
     '/pets/deploy', '/pets/withdraw', '/pets/activate', '/pets/food/use', '/pets/auto-feed/run',
@@ -67,6 +97,9 @@ const userAccountWrites = new Set([
     '/activity-center/maple-market/share', '/activity-center/maple-market/exchange',
 ]);
 const userGeneralReads = new Set([
+    '/game-reference',
+    '/user/notifications/channels',
+    '/close-friend/options',
     '/accounts', '/account-logs', '/settings/login-config', '/yyb-scan/config', '/auth/validate', '/user/me', '/user/vouchers', '/user/vouchers/free', '/user/notifications', '/ping',
     '/config/seeds', '/config/fruits', '/config/items', '/ranch/automation-options', '/pets/skills', '/illustrated/mutations',
 ]);
@@ -95,7 +128,7 @@ function createPanelAuth(ctx: AdminContext) {
                     || req.path === '/yyb-scan/retry' || req.path === '/account/remark' || req.path === '/accounts/batch'
                     || req.path === '/settings/strategy-template/apply'
                     || /^\/user\/vouchers\/free\/[0-9a-f-]{36}\/claim$/.test(req.path)))) return next();
-            if (req.method === 'PATCH' && (req.path === '/user/notifications/preferences' || req.path === '/user/notifications/pushplus')) return next();
+            if (req.method === 'PATCH' && (req.path === '/user/notifications/channels' || req.path === '/user/notifications/preferences' || req.path === '/user/notifications/pushplus')) return next();
             if (req.method === 'GET' && /^\/user\/notifications\/[a-f0-9-]{36}\/renewal$/.test(req.path)) return next();
             if ((req.method === 'POST' && req.path === '/yyb-scan/tasks')
                 || (req.method === 'GET' && /^\/yyb-scan\/tasks\/[a-f0-9]{64}\/(?:qr|status)$/.test(req.path))

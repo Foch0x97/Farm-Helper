@@ -4,8 +4,10 @@ import type { ActivityDirectoryItemDto, ActivityGameplayKey } from '@/stores/act
 import { useNotification } from 'naive-ui/es/notification'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { resolveActivityGameplay } from '@/components/activity/gameplays'
+import PetJourneyPanel from '@/components/PetJourneyPanel.vue'
+import BaseButton from '@/components/ui/BaseButton.vue'
 import { useAccountStore } from '@/stores/account'
 import { useActivityCenterStore } from '@/stores/activity-center'
 import { useAppStore } from '@/stores/app'
@@ -15,6 +17,12 @@ import StellarActivityPage from './activity-center/StellarActivityPage.vue'
 
 const props = withDefaults(defineProps<{ space?: 'farm' | 'ranch' }>(), { space: 'farm' })
 const router = useRouter()
+const route = useRoute()
+const journeyOpen = computed(() => props.space === 'farm' && route.query.activity === 'pet-journey')
+function closeJourney() {
+  const { activity: _activity, ...query } = route.query
+  void router.replace({ query, hash: route.hash })
+}
 const notification = useNotification()
 const accountStore = useAccountStore()
 const activityStore = useActivityCenterStore()
@@ -102,8 +110,14 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <section v-if="journeyOpen" class="page-stack">
+    <BaseButton variant="text" @click="closeJourney">
+      返回农场活动
+    </BaseButton>
+    <PetJourneyPanel />
+  </section>
   <ActivityDirectoryPage
-    v-if="!selectedActivity"
+    v-else-if="!selectedActivity"
     :space="space"
     @back="goBack"
     @open="openActivity"

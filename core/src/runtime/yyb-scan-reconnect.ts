@@ -118,7 +118,9 @@ export class YybScanReconnect {
         try {
             {
                 if (!auth.credentials) throw new WxAuthorizationExpired();
-                const credentials = await (this.options.refresh || refreshWxCredentials)(auth.credentials);
+                const credentials = await (this.options.refresh || refreshWxCredentials)(auth.credentials, rotated => {
+                    if (!this.vault.update(id, auth.session, { credentials: rotated, needsScan: false })) throw new Error('授权记录已变化');
+                });
                 if (!this.vault.update(id, auth.session, { credentials, needsScan: false })) return;
                 await (this.options.loginBuffer || fetchWxLoginBuffer)(credentials);
             }
@@ -223,7 +225,9 @@ export class YybScanReconnect {
             try {
                 {
                     if (!auth.credentials) throw new WxAuthorizationExpired();
-                    const credentials = await (this.options.refresh || refreshWxCredentials)(auth.credentials);
+                    const credentials = await (this.options.refresh || refreshWxCredentials)(auth.credentials, rotated => {
+                        if (!current() || !this.vault.update(id, sessionId, { credentials: rotated, needsScan: false })) throw new Error('授权记录已变化');
+                    });
                     if (!this.vault.update(id, sessionId, { credentials, needsScan: false })) return;
                     if (!current()) return;
                     stage = '获取登录票据';
@@ -239,7 +243,7 @@ export class YybScanReconnect {
                     this.vault.update(id, sessionId, { needsScan: true });
                     if (!wasExpired) this.options.notify(id, 'wx_authorization_expired');
                 }
-                const channel = auth.credentials?.provider === 'pcmgr' ? 'PCMgr' : '应用宝';
+                const channel = auth.credentials?.provider === 'pcmgr' ? 'PCMgr' : auth.credentials?.provider === 'gameassist' ? '手游助手' : '应用宝';
                 const reason = error instanceof WxAuthorizationExpired ? '授权已失效' : `${stage}失败`;
                 this.options.log(id, `${channel} ${reason}，尝试已保存的 Code`);
             }

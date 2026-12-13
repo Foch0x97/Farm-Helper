@@ -1208,4 +1208,9 @@ onUnmounted(() => {
     width: auto;
   }
 }
+.farm-head { background:var(--ui-surface-solid); padding:24px; }
+.farm-heading h3 { font-size:17px; letter-spacing:-.3px; }
+.farm-summary { padding:16px 24px; }
+.farm-state { background:transparent; padding-left:0; margin-right:12px; }
+@media(max-width:639px) { .farm-head { padding:18px 16px; } .farm-summary { padding:12px 16px; } }
 </style>

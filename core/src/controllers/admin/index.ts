@@ -1,3 +1,5 @@
+import { mountOperationsRoutes, installOperationAudit } from './operations-routes';
+import { mountSocialCommerceRoutes } from './social-commerce-routes';
 import type { AdminContext } from './context';
 import { mountYybScanRoutes } from './yyb-scan-routes';
 export {};
@@ -135,11 +137,14 @@ function startAdminServer(dataProvider: any): void {
     mountAuthRoutes(app, ctx);
     const closeWechatLogin = mountYybScanRoutes(app, ctx);
     mountQqLoginRoutes(app, ctx);
+    installOperationAudit(app, ctx);
     mountFarmRoutes(app, ctx);
     mountFriendRoutes(app, ctx);
     mountAccountRoutes(app, ctx);
     mountActivityCenterRoutes(app, ctx);
     mountCommerceRoutes(app, ctx);
+    mountSocialCommerceRoutes(app, ctx);
+    mountOperationsRoutes(app, ctx);
     mountSystemUpdateRoutes(app, ctx);
 
     // SPA fallback

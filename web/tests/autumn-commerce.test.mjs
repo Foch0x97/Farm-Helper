@@ -18,11 +18,12 @@ function store(t, name, api, account = 'a') {
   new Function('require', 'module', 'exports', outputText)(id => id === '@/api' ? { __esModule: true, default: api, getApiErrorMessage: value => value?.message || 'error' } : require(id), module, module.exports)
   return { value: module.exports[name === 'commerce' ? 'useCommerceStore' : 'useActivityCenterStore'](pinia), select: id => current = id }
 }
-test('ended gameplay metadata is stripped while active detail bindings survive normalization', async (t) => {
+test('ended bindings are stripped and pet features stay out of regular activity directories', async (t) => {
   const activities = [
     { id: '2026092400', name: '秋祈良愿', gameplayKey: 'wish', detailTarget: 'wish', gameplayTargets: ['wish'] },
     { id: '2026111707', name: '以薯换福', gameplayKey: 'maple', detailTarget: 'maple', gameplayTargets: ['maple'] },
     { id: '2026072700', name: '千星游记', gameplayKey: 'stellar', detailTarget: 'travel', gameplayTargets: ['travel', 'solar'] },
+    { id: '2026122500', name: '川蜀纪行', gameplayKey: 'pet-travel', detailTarget: 'pet-travel', gameplayTargets: ['pet-travel'] },
   ]
   const { value } = store(t, 'activity-center', { get: async () => ({ data: { ok: true, data: { activities } } }) })
   await value.refresh('a')

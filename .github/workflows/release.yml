@@ -91,5 +91,5 @@ jobs:
             sha256sum -- * > checksums.txt
           )
           gh release create "$RELEASE_TAG" --verify-tag --latest \
-            --title "QQ 农场助手 $RELEASE_TAG" --notes-file "$notes" \
+            --title "经典农场助手 $RELEASE_TAG" --notes-file "$notes" \
             release-assets/Farm-Helper.exe release-assets/Farm-Helper-* release-assets/checksums.txt

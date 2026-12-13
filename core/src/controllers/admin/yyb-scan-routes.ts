@@ -303,7 +303,56 @@ export function mountYybScanRoutes(app: Application, ctx: AdminContext, service:
         }
         catch (e) { handleApiError(res, e); }
     });
+    const qrRenewals=new Set<string>();
+    const unregisterQr=require('../../services/renewal-qr').registerRenewalQrFactory(async (accountId:string,ownerId:string,createdAt:number)=>{
+        const qrPush=require('../../services/renewal-qr');
+        if(closed || qrRenewals.has(accountId) || !qrPush.hasQrPush(ownerId))return;
+        const checkOwner=()=>{
+            const account=store.getAccounts().accounts.find((a:Account)=>a.id===accountId && a.createdAt===createdAt && (a.ownerId||ADMIN_OWNER_ID)===ownerId);
+            if(!account || account.platform!=='wx')throw new Error('账号归属已变化');
+            if(ownerId!==ADMIN_OWNER_ID){const owner=require('../../models/panel-users').panelUsers.list().find((u:any)=>u.id===ownerId);if(!owner?.enabled || owner.expiresAt!==null && owner.expiresAt<=Date.now())throw new Error('用户已失效');}
+            return account;
+        };
+        qrRenewals.add(accountId);
+        let session:WxLoginSession|undefined;
+        try {
+            const account=checkOwner(),saved=vault.get(accountId);
+            if(!saved)return;
+            const channel=normalizeLoginChannel(saved.credentials.provider);
+            const created=await (service as MultiChannelLoginService).createQrSession(channel);
+            session=created.session;
+            const expires=Date.now()+ttl;
+            if(!await qrPush.pushRenewalQr(ownerId,created.qr,account.name+' · 重新授权'))return;
+            created.qr.fill(0);
+            while(!closed && Date.now()<expires){
+                checkOwner();
+                if(vault.get(accountId)?.session!==saved.session)return;
+                const status=await service.poll(session);
+                if(status==='cancelled'||status==='expired')return;
+                if(status!=='authorized'){await new Promise(r=>setTimeout(r,1500));continue;}
+                await service.confirm(session);
+                const credentials=session.credentials;
+                if(!hasSavedAuthorization(credentials)||credentials!.openid!==saved.credentials.openid||normalizeLoginChannel(credentials!.provider)!==channel)throw new Error('扫码身份不匹配，原授权保留');
+                const code=await service.issueCode(session,'wx5306c5978fdb76e4');
+                checkOwner();
+                if(closed || Date.now()>=expires || vault.get(accountId)?.session!==saved.session)return;
+                vault.set(accountId,normalizeScanConfig(saved),code,credentials!);
+                try {store.addOrUpdateAccount({id:accountId,code});}
+                catch(error){const replacement=vault.get(accountId);if(replacement)vault.update(accountId,replacement.session,saved);throw error;}
+                const replacement=vault.get(accountId)?.session;
+                let started=false;
+                try {started=await ctx.provider.restartAccount(accountId);}catch{/* Stored authorization can be started manually. */}
+                const identity=started && await ctx.provider.waitForWxIdentity?.(accountId);
+                if(identity==='rejected' && replacement && vault.get(accountId)?.session===replacement && store.getAccounts().accounts.some((a:Account)=>a.id===accountId && a.code===code)){
+                    store.addOrUpdateAccount({id:accountId,code:account.code});vault.update(accountId,replacement,saved);
+                    throw new Error('扫码身份核对失败，已恢复原授权');
+                }
+                return;
+            }
+        } finally {qrRenewals.delete(accountId);if(session)service.destroy(session);}
+    });
     return () => {
+        unregisterQr();
         closed = true;
         clearInterval(cleanup);
         for (const task of tasks.values()) destroy(task);

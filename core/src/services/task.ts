@@ -10,6 +10,7 @@ const { types } = require('../utils/proto');
 const { toLong, toNum, log, logWarn, sleep, getSystemDateKey } = require('../utils/utils');
 const { createScheduler } = require('./scheduler');
 const { recordOperation } = require('./stats');
+const { getItemById, getItemImageById } = require('../config/gameConfig');
 
 let checking: boolean = false;
 let taskClaimDoneDateKey: string = '';
@@ -69,7 +70,7 @@ function formatTask(t: any, category: string = 'main'): any {
         isClaimed: t.is_claimed,
         isUnlocked: t.is_unlocked,
         shareMultiple: toNum(t.share_multiple),
-        rewards: (t.rewards || []).map((r: any) => ({ id: toNum(r.id), count: toNum(r.count) })),
+        rewards: (t.rewards || []).map((r: any) => ({ id: toNum(r.id), count: toNum(r.count), name: getItemById(toNum(r.id))?.name || `道具${toNum(r.id)}`, image: getItemImageById(toNum(r.id)) })),
         canClaim: t.is_unlocked && !t.is_claimed && toNum(t.progress) >= toNum(t.total_progress) && toNum(t.total_progress) > 0
     };
 }
@@ -409,6 +410,7 @@ module.exports = {
                 pendingCount: pendingDaily.length,
                 completedCount,
                 totalCount: 3,
+                tasks: [...dailyAll, ...normalizeTaskInfo(ti).otherTasks].map(task => formatTask(task, 'daily')),
             };
         } catch (error) {
             if (propagateErrors) throw error;
@@ -435,6 +437,7 @@ module.exports = {
                 const isUnlocked: boolean = !!(t && t.is_unlocked);
                 const isCompleted: boolean = totalProgress > 0 && progress >= totalProgress;
                 return {
+                    ...formatTask(t, 'growth'),
                     id: toNum(t && t.id),
                     desc: (t && t.desc) || `成长任务#${toNum(t && t.id)}`,
                     progress,

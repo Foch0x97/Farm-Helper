@@ -343,6 +343,9 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
         const stopWhenExpLimit: boolean = !!isAutomationOn('friend_help_exp_limit') && !ignoreExpLimit;
         const protectDogBypassEnabled: boolean = !!isAutomationOn('friend_help_protect_dog_ignore_exp_limit');
         const helpAllowedForAll: boolean = !stopWhenExpLimit || canGetHelpExp;
+        const policy = require('../../models/friend-management');
+        const management = accountId ? policy.getFriendManagement(accountId) : null;
+        const clockMinutes = require('../../utils/utils').getSystemClockMinutes();
 
         // 一次算清每位好友这轮要做哪几件事，然后每位好友只进一次农场把三件事一起做完。
         const plan: any = buildFriendVisitPlan({
@@ -350,6 +353,7 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
             myGid: state.gid,
             blacklist,
             stealEnabled: effectiveStealEnabled,
+            stealAllowed: (gid: number) => !management || !policy.isStealBlocked(management, String(gid), clockMinutes),
             helpEnabled: effectiveHelpEnabled,
             badEnabled: effectiveBadEnabled && !isBadOperationLimitReached(),
             helpAllowedForAll,

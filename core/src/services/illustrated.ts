@@ -49,18 +49,19 @@ function attributeDto(input: any): any | null {
 }
 
 function itemDto(input: any): any {
-    const seedId = toNum(input && input.fruit_id);
-    const plant = getPlantBySeedId(seedId);
-    const item = getItemById(seedId);
+    const fruitId = toNum(input && input.fruit_id);
+    const plant = getPlantByFruitId(fruitId) || getPlantBySeedId(fruitId);
+    const seedId = toNum(plant && plant.seed_id) || fruitId;
+    const item = getItemById(fruitId);
     const name = String(item && item.name || plant && plant.name || getPlantNameBySeedId(seedId));
     return {
         seedId,
-        fruitId: toNum(input && input.fruit_id),
+        fruitId,
         name,
-        image: getItemImageById(seedId),
+        image: getItemImageById(fruitId) || getItemImageById(seedId),
         rewardCategory: toNum(input && input.rarity),
-        group: getMutantGroup(seedId),
-        sort: getIllustratedSortByParam(seedId),
+        group: getMutantGroup(fruitId),
+        sort: getIllustratedSortByParam(fruitId),
         cropCategory: toNum(input && input.layer),
         unlocked: input && input.unlocked === true,
         progress: Math.max(0, toNum(input && input.progress)),

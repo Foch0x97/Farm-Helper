@@ -222,6 +222,10 @@ const ranchFeedStages = [
             <div class="setting-option">
               <BaseSwitch v-model="settings.automation.task" label="自动做任务" />
             </div>
+            <div class="setting-option"><BaseSwitch v-model="settings.automation.activity_deadline_notify" label="活动截止前一天提醒" /></div>
+            <div class="setting-option"><BaseSwitch v-model="settings.automation.daily_report" label="发送运行日报" /><BaseInput v-if="settings.automation.daily_report" v-model="settings.automation.daily_report_hour" type="number" :min="0" :max="23" label="日报发送时间（时）" /></div>
+            <div class="setting-option"><BaseSwitch v-model="settings.automation.solar_auto_claim" label="自动领取节令与季度奖励" /></div>
+            <div class="setting-option"><BaseSwitch v-model="settings.automation.solar_auto_answer" label="节令自动答题" /></div>
             <div class="setting-option">
               <BaseSwitch v-model="settings.automation.farm_auto_illustrated" label="自动领取图鉴奖励" />
             </div>
@@ -505,15 +509,22 @@ const ranchFeedStages = [
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: 1rem;
+  gap: 24px;
 }
 
 .automation-card-column {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 1rem;
+  gap: 24px;
 }
+
+.automation-card-column > section { padding:24px; }
+.automation-card-layout :deep(.base-switch) { width:100%; flex-direction:row-reverse; justify-content:space-between; }
+.automation-card-layout :deep(.base-switch__label) { margin-right:auto; text-align:left; }
+.automation-card-layout :deep(.setting-option) { min-height:54px; }
+.automation-card-layout :deep(.setting-option:has(.base-field)) { align-items:stretch; }
+@media (max-width:639px) { .automation-card-column > section { padding:18px; } }
 
 .ranch-feed-setting {
   flex-direction: column;

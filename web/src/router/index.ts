@@ -3,7 +3,7 @@ import axios from 'axios'
 import NProgress from 'nprogress'
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAppUpdateStore } from '@/stores/app-update'
-import { allMenuRoutes } from './menu'
+import { allMenuRoutes, legacyManagementRoutes } from './menu'
 import { legacyConfigurationRoute } from './settings-tabs'
 import 'nprogress/nprogress.css'
 
@@ -56,12 +56,16 @@ const router = createRouter({
     {
       path: '/',
       component: () => import('@/layouts/DefaultLayout.vue'),
-      children: allMenuRoutes.map(route => ({
+      children: [...allMenuRoutes.map(route => ({
         path: route.path,
         name: route.name,
         component: route.component,
         meta: route.meta,
-      })),
+      })), ...legacyManagementRoutes.map(route => ({
+        path: route.path,
+        name: route.name,
+        redirect: (to: any) => ({ name: route.target, query: { ...to.query, tab: route.tab }, hash: to.hash }),
+      }))],
     },
     {
       path: '/ranch/strategy',
@@ -116,6 +120,14 @@ router.beforeEach(async (to, _from) => {
     return { name: 'login', query: renewalQuery }
   }
 
+  if (to.meta.adminOnly) {
+    try {
+      const response = await axios.get('/api/user/me', { headers: { 'x-admin-token': adminToken.value } })
+      if (!response.data.ok || response.data.data?.role !== 'admin')
+        return { name: 'dashboard' }
+    }
+    catch { return { name: 'dashboard' } }
+  }
   return true
 })
 

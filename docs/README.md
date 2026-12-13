@@ -5,6 +5,7 @@
 | 场景 | 推荐阅读 |
 | --- | --- |
 | 使用面板 | [功能与截图](features.md) · [面板配置](settings.md) |
+| 新功能联调 | [新增功能、入口与验证范围](feature-expansion.md) |
 | 运行、更新和迁移 | [部署与升级](deployment.md) · [数据与备份](../README.md#数据与备份) |
 | 开发和验证 | [开发参考](development.md) · [工具脚本](tools.md) |
 

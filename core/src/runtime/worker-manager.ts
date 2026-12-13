@@ -10,6 +10,7 @@ const DEFAULT_API_CALL_TIMEOUT_MS = 10000;
 // 好友现场天气需要逐个 Enter/Leave，单批最多 5 位好友；
 // 好友列表只读缓存或拉一次名单，给的余量少一些。
 const API_CALL_TIMEOUTS_MS: Record<string, number> = {
+    getTravelActivity: 90000, getTravelPass: 60000, placeTravelItem: 60000, purchaseRareShop: 60000, readNextRankingCareers: 60000, getCloseFriendOverview: 60000,
     getPetDiary: 90000,
     operatePetDiary: 180000,
     getPetDiaryRecords: 30000,
@@ -409,9 +410,10 @@ function createWorkerManager(options: WorkerManagerOptions) {
             };
             logEntry._searchText = `${logEntry.msg || ''} ${logEntry.tag || ''} ${JSON.stringify(logEntry.meta || {})}`.toLowerCase();
             worker.logs.push(logEntry);
-            if (worker.logs.length > 1000) worker.logs.shift();
+            const logLimit=require('../models/runtime-preferences').readRuntimePreferences().lowMemory?200:1000;
+            if(worker.logs.length>logLimit)worker.logs.splice(0,worker.logs.length-logLimit);
             globalLogs.push(logEntry);
-            if (globalLogs.length > 1000) globalLogs.shift();
+            if(globalLogs.length>logLimit)globalLogs.splice(0,globalLogs.length-logLimit);
             if (typeof onWorkerLog === 'function') {
                 onWorkerLog(logEntry, accountId, worker.name);
             }

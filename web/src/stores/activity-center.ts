@@ -2,8 +2,8 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import api from '@/api'
 
-export type ActivityTabKey = 'maple' | 'travel' | 'constellation' | 'shop' | 'solar'
-export type ActivityGameplayKey = 'maple' | 'stellar'
+export type ActivityTabKey = 'pet-travel' | 'maple' | 'travel' | 'constellation' | 'shop' | 'solar'
+export type ActivityGameplayKey = 'pet-travel' | 'maple' | 'stellar'
 export type ActivityVariant = 'blue' | 'violet' | 'gold' | 'green'
 export type ActivityRecord = Record<string, unknown>
 
@@ -619,7 +619,7 @@ function normalizeSolarTerms(value: unknown): SolarTermsDto | null {
 }
 
 export function normalizeActivityDirectory(value: unknown): ActivityDirectoryItemDto[] {
-  const detailTargets = ['maple', 'travel', 'constellation', 'shop', 'solar']
+  const detailTargets = ['pet-travel', 'maple', 'travel', 'constellation', 'shop', 'solar']
   return records(value).map((entry) => {
     const detailTarget = text(entry.detailTarget, entry.detail_target)
     const normalizedDetailTarget = detailTargets.includes(detailTarget)
@@ -641,13 +641,15 @@ export function normalizeActivityDirectory(value: unknown): ActivityDirectoryIte
       name: text(entry.name, entry.title),
       startTime: toMilliseconds(first(entry.startTime, entry.start_time, entry.beginTime, entry.begin_time)),
       endTime: toMilliseconds(first(entry.endTime, entry.end_time)),
-      gameplayKey: gameplayKey === 'maple' || normalizedDetailTarget === 'maple'
-        ? 'maple' as const
-        : gameplayKey === 'stellar' || normalizedDetailTarget ? 'stellar' as const : null,
+      gameplayKey: gameplayKey === 'pet-travel' || normalizedDetailTarget === 'pet-travel'
+        ? 'pet-travel' as const
+        : gameplayKey === 'maple' || normalizedDetailTarget === 'maple'
+          ? 'maple' as const
+          : gameplayKey === 'stellar' || normalizedDetailTarget ? 'stellar' as const : null,
       gameplayTargets: gameplayTargets.length > 0 ? gameplayTargets : normalizedDetailTarget ? [normalizedDetailTarget] : [],
       detailTarget: normalizedDetailTarget,
     }
-  }).filter(entry => entry.id)
+  }).filter(entry => entry.id && entry.gameplayKey !== 'pet-travel' && !entry.activityIds.some(id => ['2026122500', '2026122501'].includes(id)))
 }
 
 function findAction(source: ActivityRecord, aliases: string[]): unknown {

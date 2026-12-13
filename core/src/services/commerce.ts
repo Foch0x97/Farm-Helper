@@ -160,7 +160,10 @@ async function getMallCatalog(slotTypeInput: unknown = 1, subSlotTypeInput: unkn
 }
 
 function serializePurchase<T>(operation: () => Promise<T>): Promise<T> {
-    const result = purchaseTail.then(operation, operation);
+    const execute = () => process.env.FARM_ACCOUNT_ID
+        ? require('../utils/operation-receipt').runTrackedTask(process.env.FARM_ACCOUNT_ID, 'commerce:purchase', operation)
+        : operation();
+    const result = purchaseTail.then(execute, execute);
     purchaseTail = result.then(() => undefined, () => undefined);
     return result;
 }

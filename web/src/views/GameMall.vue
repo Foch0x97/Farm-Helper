@@ -5,16 +5,18 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MallCatalogPanel from '@/components/commerce/MallCatalogPanel.vue'
 import MysteryShopPanel from '@/components/commerce/MysteryShopPanel.vue'
+import RareShopPanel from '@/components/commerce/RareShopPanel.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import { useCommerceStore } from '@/stores/commerce'
 
-type MallTab = 'mall' | 'svip' | 'mystery' | 'limited' | 'props' | 'shops'
+type MallTab = 'mall' | 'svip' | 'mystery' | 'limited' | 'props' | 'shops' | 'rare'
 
 const route = useRoute()
 const router = useRouter()
 const { purchasingGoodsId, mysteryPurchasing } = storeToRefs(useCommerceStore())
 const tabs: Array<{ key: MallTab, label: string, icon: string }> = [
   { key: 'mall', label: '商城', icon: 'i-carbon-shopping-bag' },
+  { key: 'rare', label: '稀有商店', icon: 'i-carbon-gem' },
   { key: 'shops', label: '商店', icon: 'i-carbon-store' },
   { key: 'limited', label: '限时商店', icon: 'i-carbon-timer' },
   { key: 'props', label: '道具商店', icon: 'i-carbon-store' },
@@ -42,7 +44,8 @@ function selectTab(tab: MallTab) {
       </NTab>
     </PageTabs>
 
-    <MysteryShopPanel v-if="activeTab === 'mystery'" />
+    <RareShopPanel v-if="activeTab === 'rare'" />
+    <MysteryShopPanel v-else-if="activeTab === 'mystery'" />
     <MallCatalogPanel v-else :slot-type="activeTab === 'svip' ? 4 : activeTab === 'limited' ? 5 : 1" :shop="activeTab === 'shops' ? 'shops' : activeTab === 'props' ? 'props' : undefined" />
   </div>
 </template>

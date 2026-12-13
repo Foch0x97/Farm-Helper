@@ -59,6 +59,11 @@ export interface AutomationConfig {
   farm_activity_seed_deadline?: boolean
   farm_growth_task_planting?: boolean
   farm_auto_illustrated?: boolean
+  solar_auto_claim?: boolean;
+  solar_auto_answer?: boolean;
+  activity_deadline_notify?: boolean;
+  daily_report?: boolean;
+  daily_report_hour?: number;
   farm_auto_collection_rewards?: boolean
   pet_maturity_guard?: boolean
   pet_guard_dog_id?: number

@@ -255,7 +255,9 @@ async function getState(view = 'animals', shopId?: number, hostGid?: string): Pr
     if (!isUnlocked()) return { unlocked: false, sceneId: 2, reason: '牧场尚未解锁，请先在游戏中完成开启条件' };
     return inScene(async (cells: any) => {
         const raw = await loadRaw(cells);
+        const reconciledCount = require('./operation-state').forCurrentAccount().reconcile(raw);
         const state = snapshot(raw);
+        state.reconciledOperations = reconciledCount;
         state.pendingOperations = require('./operation-state').forCurrentAccount().pending().map(pendingOperationView);
         if (view === 'overview') {
             const animals = raw.cells.facilities.flatMap((facility: any) => facility.ranch?.animals || []);

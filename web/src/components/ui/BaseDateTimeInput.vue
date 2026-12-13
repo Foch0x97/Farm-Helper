@@ -3,6 +3,7 @@ import { NDatePicker } from 'naive-ui/es/date-picker'
 
 defineProps<{
   label: string
+  hideLabel?: boolean
   placeholder?: string
   disabled?: boolean
 }>()
@@ -12,7 +13,7 @@ const value = defineModel<number | null>({ required: true })
 
 <template>
   <label class="base-field">
-    <span class="base-field__label">{{ label }}</span>
+    <span :class="hideLabel ? 'sr-only' : 'base-field__label'">{{ label }}</span>
     <NDatePicker
       v-model:value="value"
       type="datetime"

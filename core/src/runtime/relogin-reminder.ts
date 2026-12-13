@@ -52,6 +52,16 @@ function createReloginReminderService(options: ReloginReminderOptions) {
 
     async function pushToOwner(ownerId: string, expected: Account, title: string, content: string): Promise<void> {
         try {
+            if (!matchesDeliveryAccount(findAccount(expected.id), expected)) return;
+            const personalChannels = require('../models/personal-channels');
+            const channels = personalChannels.readPersonalChannels(ownerId).filter((c:any)=>c.enabled);
+            if (channels.length) {
+                const results = await sendPushChannels(channels, {title,content},sendPushooMessage);
+                for(const result of results) logDelivery(expected.id,'notification_push', '个人通知'+(result.ok?'发送成功':'发送失败')+'（'+result.channel+'）',!result.ok);
+                return;
+            }
+            // An intentionally empty or disabled configuration must not resurrect legacy delivery.
+            if (personalChannels.hasPersonalChannelConfiguration(ownerId)) return;
             const token = inbox.getPushplusToken(ownerId);
             if (!token || !matchesDeliveryAccount(findAccount(expected.id), expected)) return;
             if (await personalPush(token, title, content)) {
@@ -80,7 +90,7 @@ function createReloginReminderService(options: ReloginReminderOptions) {
         if (ownerId !== ADMIN_OWNER_ID) {
             const candidate = payload.candidates ? payload.candidates[0] : payload;
             if (candidate?.title && candidate.content) {
-                const id = addInbox(ownerId, { accountId, type: 'event', title: candidate.title, text: candidate.content });
+                const id = addInbox(ownerId, { accountId, accountCreatedAt: account?.createdAt, type: 'event', title: candidate.title, text: candidate.content, dedupeKey: 'dedupeKey' in candidate ? candidate.dedupeKey : undefined });
                 if (id) await pushToOwner(ownerId, account, candidate.title, candidate.content);
             }
             return;
@@ -95,7 +105,7 @@ function createReloginReminderService(options: ReloginReminderOptions) {
         const content = String(notification.content || '').trim();
         const title = accountName ? `${baseTitle} ${accountName}` : baseTitle;
         if (payload.candidates && title && content) {
-            const id = addInbox(ownerId, { accountId, type: 'event', title, text: content });
+            const id = addInbox(ownerId, { accountId, accountCreatedAt: account?.createdAt, type: 'event', title, text: content, dedupeKey: 'dedupeKey' in notification ? notification.dedupeKey : undefined });
             if (id && account) await pushToOwner(ownerId, account, title, content);
         }
         if (account && !matchesDeliveryAccount(findAccount(accountId), account)) return;
@@ -135,6 +145,9 @@ function createReloginReminderService(options: ReloginReminderOptions) {
             const title = `${accountName || `账号 ${accountId}`} · ${renewal ? '微信重新授权' : '下线提醒'}`;
             const noticeId = addInbox(ownerId, { accountId, accountCreatedAt: account.createdAt, type: renewal ? 'renewal' : 'offline', text, title });
             const link = renewal && noticeId ? renewalNoticeUrl(noticeId) : null;
+            if (noticeId && renewal) {
+                void require('../services/renewal-qr').requestRenewalQr(accountId,ownerId,account.createdAt).catch(()=>logDelivery(accountId,'notification_qr','重新授权二维码发送或验证未完成',true));
+            }
             if (noticeId) {
                 await pushToOwner(ownerId, account, title, link ? `${text}\n${link}` : text);
             }

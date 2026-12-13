@@ -13,7 +13,7 @@ const { getItemById, getItemImageById, getEffectiveSellInfo, getMutantEffectsByI
 const { getServerTimeSec, getSystemDateKey, log } = require('../utils/utils');
 const { getBag, getBagItems, isItemLocked } = require('./warehouse');
 const { getActivityWindows, getSellConditionContext } = require('./activity-windows');
-const { buildActivityGameplayBindings, resolveActivityGameplays } = require('./activity-gameplay-registry');
+const { buildActivityGameplayBindings, resolveActivityGameplays, isPetTravelActivity } = require('./activity-gameplay-registry');
 const { reportActivityShare } = require('./share');
 const weatherActivityService = require('./weather-activity');
 const { createStellarActivityService } = require('./activity-center/stellar');
@@ -387,7 +387,7 @@ function buildActivityDirectory(windows: any[], season: any, shop: any, solarTer
     const groups: any[] = [];
     for (const window of windows) {
         const id = String(window?.id || '').trim();
-        if (!id) continue;
+        if (!id || isPetTravelActivity(window)) continue;
         const shareInstance = shareRewardInstances.find(entry => entry.activityId === id);
         const placeholder = pendingContent.activities.find(entry => entry.activityIds.includes(id));
         const name = shareInstance?.title || String(window?.name || '').trim() || placeholder?.name || `活动 ${id}`;
@@ -533,7 +533,8 @@ async function getActivityDirectorySnapshot() {
     const activityWindows = await getActivityWindows();
     return {
         serverTime: getServerTimeSec(),
-        activities: buildActivityDirectory(activityWindows, null, null, null, null, null, null, null),
+        activities: buildActivityDirectory(activityWindows, null, null, null, null, null, null, null)
+            .filter((entry: any) => !isPetTravelActivity(entry)),
     };
 }
 
@@ -990,7 +991,14 @@ function serializeMutation<T>(operation: () => Promise<T>): Promise<T> {
     return result;
 }
 
+
+const travelService = require('./activity-center/travel').createTravelService({
+    types, sendMsgAsync, getBag, getBagItems, getServerTimeSec, getActivityWindows,
+    int64String, int64Number, itemDto, businessError, serializeMutation,
+});
+
 module.exports = {
+    ...travelService,
     getPetDiary: petDiaryService.getPetDiary,
     operatePetDiary: petDiaryService.operatePetDiary,
     getPetDiaryRecords: petDiaryService.getPetDiaryRecords,

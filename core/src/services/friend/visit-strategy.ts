@@ -32,6 +32,7 @@ const {
     leaveFriendFarm,
     helpFarming,
     stealHarvest,
+    canStealFromFriend,
     putInsects,
     putWeeds,
     putInsectsDetailed,
@@ -379,6 +380,7 @@ export function cacheFriendsListFromReply(reply: any): any[] {
             avatarUrl: String(f.avatar_url || '').trim(),
             level: toNum(f.level),
             gold: toNum(f.gold),
+            goldKnown: Object.hasOwn(f, 'gold'),
             plant: f.plant ? {
                 stealNum: toNum(f.plant.steal_plant_num),
                 dryNum: toNum(f.plant.dry_num),
@@ -605,6 +607,9 @@ async function runFarmingWithFallback(
 export async function doFriendOperation(friendGid: any, opType: string, propagateErrors: boolean = false): Promise<any> {
     const gid: number = toNum(friendGid);
     if (!gid) return { ok: false, message: '无效好友ID', opType };
+    if (opType === 'steal' && !canStealFromFriend(gid)) {
+        return { ok: false, opType, count: 0, reason: 'FRIEND_STEAL_BLOCKED', message: '该好友已禁止偷取或处于偷取静默时段' };
+    }
     if (opType === 'bad' && schedulerRef().isBadOperationLimitReached()) {
         return {
             ok: true,
@@ -770,7 +775,7 @@ export async function visitFriend(
     const allowBad: boolean = options.allowBad !== false;
     const ignoreExpLimit: boolean = !!options.ignoreExpLimit;
 
-    const stealEnabled: boolean = allowSteal && !!isAutomationOn('friend_steal');
+    const stealEnabled: boolean = allowSteal && !!isAutomationOn('friend_steal') && canStealFromFriend(gid);
     const badEnabled: boolean = allowBad && !!isAutomationOn('friend_bad');
     const stopWhenExpLimit: boolean = !!isAutomationOn('friend_help_exp_limit') && !ignoreExpLimit;
     if (!stopWhenExpLimit) schedulerRef().setCanGetHelpExp(true);

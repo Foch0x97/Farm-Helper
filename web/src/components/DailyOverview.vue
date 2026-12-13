@@ -3,8 +3,9 @@ import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{
   dailyGifts: any
+  title?: string
   emptyText?: string
-}>(), { emptyText: '暂无每日奖励数据' })
+}>(), { emptyText: '暂无每日奖励数据', title: '每日礼包' })
 
 const GIFT_ICONS: Record<string, string> = {
   task_claim: 'i-carbon-task-complete',
@@ -137,11 +138,11 @@ function formatGiftProgress(gift: any) {
 
 <template>
   <section class="personal-panel__card farm-card rounded-xl p-4">
-    <h3 class="mb-3 flex shrink-0 items-center gap-2 font-medium" style="color: var(--theme-primary, #ec4899)">
+    <h2 class="mb-3 flex shrink-0 items-center gap-2 text-base font-semibold" style="color: var(--theme-primary, #ec4899)">
       <span class="i-carbon-gift" />
-      <span>每日礼包 & 任务</span>
-    </h3>
-    <div class="personal-panel__scroll custom-scrollbar" role="region" aria-label="每日礼包与任务列表" tabindex="0">
+      <span>{{ title }}</span>
+    </h2>
+    <div class="personal-panel__scroll custom-scrollbar" role="region" :aria-label="`${title}列表`" tabindex="0">
       <div
         v-if="!hasDailyData"
         class="rounded-xl p-6 text-center text-sm"

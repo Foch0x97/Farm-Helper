@@ -29,6 +29,7 @@ test('automatic reward worker respects each switch, skips duplicate ticks and st
     const auto = { farm_auto_illustrated: true, farm_auto_collection_rewards: true };
     const noOp = () => {};
     const modules = {
+        '../models/task-journal': { recoverInterruptedTasks: () => {} },
         '../config/config': { CONFIG: {} },
         '../models/store': { getAutomation: () => auto },
         '../services/status': { setRecordGoldExpHook: noOp },

@@ -85,8 +85,8 @@ function mountMaplePage(t, overview, post = () => { throw new Error('Unexpected 
 
 test('general settings and configuration have independent tabs and legacy links keep their space', () => {
   const { resolveSettingsTab, legacyConfigurationRoute } = loadSource('../src/router/settings-tabs.ts', {})
-  assert.equal(resolveSettingsTab('general', 'strategy', 'automation'), 'account')
-  assert.equal(resolveSettingsTab('general', 'system', 'account'), 'system')
+  assert.equal(resolveSettingsTab('general', 'strategy', 'automation', true), 'account')
+  assert.equal(resolveSettingsTab('general', 'system', 'account', true), 'system')
   assert.equal(resolveSettingsTab('configuration', 'account', 'system'), 'strategy')
   assert.equal(resolveSettingsTab('configuration', undefined, 'automation'), 'automation')
   assert.equal(legacyConfigurationRoute('Settings', 'strategy'), 'Configuration')

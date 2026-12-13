@@ -14,8 +14,8 @@ const emit = defineEmits<{ close: [] }>()
 const accountStore = useAccountStore()
 const authorizationSaved = ref(false)
 const accountId = ref(props.accountId || '')
-const channels = [{ id: 'yyb', name: '应用宝', description: '应用宝微信授权' }, { id: 'pcmgr', name: 'PCMgr', description: '腾讯电脑管家微信授权' }] as const
-const channel = ref<'yyb' | 'pcmgr'>('yyb')
+const channels = [{ id: 'gameassist', name: '手游助手', description: '腾讯手游助手微信授权' }, { id: 'yyb', name: '应用宝', description: '应用宝微信授权' }, { id: 'pcmgr', name: '腾讯电脑管家', description: '腾讯电脑管家微信授权' }] as const
+const channel = ref<'yyb' | 'pcmgr' | 'gameassist'>('yyb')
 const channelDescription = computed(() => channels.find(item => item.id === channel.value)?.description)
 const config = reactive({ enabled: true, reconnectDelayMin: 3, reconnectMaxAttempts: 3 })
 const state = ref<any>(null)

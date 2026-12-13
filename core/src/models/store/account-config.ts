@@ -145,7 +145,9 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
     if (cfg.automation && typeof cfg.automation === 'object') {
         for (const [k, v] of Object.entries(migrateRanchAutomation(cfg.automation))) {
             if (!Object.hasOwn(next.automation, k)) continue;
-            if (k === 'fertilizer') {
+            if (k === 'daily_report_hour') {
+                (next.automation as any)[k] = Math.min(23, Math.max(0, Math.floor(Number(v) || 0)));
+            } else if (k === 'fertilizer') {
                 next.automation.fertilizer = normalizeFertilizerMode(v, next.automation.fertilizer);
             } else if (k === 'fertilizer_land_types') {
                 (next.automation as any)[k] = normalizeFertilizerLandTypes(v, next.automation.fertilizer_land_types);
