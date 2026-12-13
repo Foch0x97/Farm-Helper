@@ -1,22 +1,21 @@
 # 项目文档
 
-[返回首页](../README.md) · [完整更新日志](../CHANGELOG.md)
+[项目首页](../README.md) · [更新日志](../CHANGELOG.md)
 
-| 场景 | 推荐阅读 |
-| --- | --- |
-| 使用面板 | [功能与截图](features.md) · [面板配置](settings.md) |
-| 新功能联调 | [新增功能、入口与验证范围](feature-expansion.md) |
-| 运行、更新和迁移 | [部署与升级](deployment.md) · [数据与备份](../README.md#数据与备份) |
-| 开发和验证 | [开发参考](development.md) · [工具脚本](tools.md) |
+## 从这里开始
+
+| 了解功能 | 安装与日常使用 | 开发与维护 |
+| --- | --- | --- |
+| [功能与新版截图](features.md) | [部署、升级与迁移](deployment.md) | [技术栈与项目结构](development.md) |
+| [使用限制与验证范围](feature-expansion.md) | [面板配置与开关](settings.md) | [工具与备份命令](tools.md) |
 
 ## 专题资料
 
-| 主题 | 文档 |
-| --- | --- |
-| 游戏内容 | [版本与资源对齐](game-update-20261022.md) · [图鉴、变异宝典与藏品](collections-20261101.md) |
-| 运行与交互 | [网络并发模型](network-concurrency.md) · [好友宠物缓存与每日同步](friend-pet-cache.md) |
-| 商城与宠物 | [神秘商人、游戏商城与购买](shop-protocols.md) · [个人页宠物](pet-protocols.md) |
+专题文档记录对应玩法或日期的资料，当前入口及使用范围以功能指南为准。
 
-## 维护约定
+| 游戏资料 | 运行与交互 | 商店与宠物 |
+| --- | --- | --- |
+| [版本与资源对齐](game-update-20261022.md) | [网络并发模型](network-concurrency.md) | [商城与购买](shop-protocols.md) |
+| [图鉴、变异与藏品](collections-20261101.md) | [好友宠物缓存](friend-pet-cache.md) | [宠物协议资料](pet-protocols.md) |
 
-功能、界面入口、默认值和部署命令变化时，同步对应文档及更新日志。版本记录写明适用版本，历史验证注明日期。文档使用相对链接，示例命令默认从仓库根目录执行。
+功能、页面入口、默认值和部署命令变化时，更新对应指南；版本新增内容集中记录在更新日志。示例命令默认从仓库根目录执行。

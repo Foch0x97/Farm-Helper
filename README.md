@@ -1,62 +1,50 @@
 <p align="center">
-  <img src="web/public/icon.png" width="112" height="112" alt="经典农场助手图标">
+  <img src="web/public/icon.png" width="112" height="112" alt="经典农场助手">
 </p>
 
 <h1 align="center">经典农场助手</h1>
 
-<p align="center">支持应用宝、腾讯电脑管家和手游助手扫码登录微信账号，掉线后可自动重连。农牧场按账号配置，作物成熟前可派宠物守护，牧场可按顺序轮养。</p>
-
 <p align="center">
-  <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载最新版本</strong></a>
-  &nbsp;·&nbsp; <a href="#docker-compose">Docker 部署</a>
-  &nbsp;·&nbsp; <a href="#源码运行">源码运行</a>
+  多账号打理农场与牧场，按自己的节奏巡查、种养和照顾好友。<br>
+  成熟前派宠物看护，空闲时准备旅行，把日常任务、库存与通知放到同一个面板。
 </p>
 
 <p align="center">
-  <a href="#功能概览">功能概览</a>
-  &nbsp;·&nbsp; <a href="#项目文档">项目文档</a>
+  <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载 v1.1.0</strong></a>
+  &nbsp;·&nbsp; <a href="#docker-compose">Docker 部署</a>
+  &nbsp;·&nbsp; <a href="docs/features.md">完整功能</a>
   &nbsp;·&nbsp; <a href="CHANGELOG.md">更新日志</a>
 </p>
 
----
+![经典农场助手新版农场概览，账号名为测试](docs/images/current/farm-overview.jpg)
 
 ## 功能概览
 
-| 农场与牧场 | 游戏账号 | 日常功能 |
+| 打理农场与牧场 | 好友与宠物 | 查看与管理 |
 | --- | --- | --- |
-| 种养、巡查、好友互动与批量操作 | QQ 与微信账号、卡密注册、个人通知 | 背包、图鉴、收支记录、商城与活动 |
+| 按账号设置种植、养殖和施肥策略 | 偷取、帮忙、密友、分组与禁偷名单 | 背包、图鉴、收藏与收益计算 |
+| 批量操作、静默时段、暂停与恢复 | 护主犬好友专属帮忙和独立巡查间隔 | 任务进度、操作记录与每日礼包 |
+| 背包优先、第二优先策略、顺序轮养 | 成熟前看护、喂食、狗粮购买和宠物旅行 | 商城、稀有商店、节令与限时活动 |
 
-[查看详细功能和界面截图 →](docs/features.md)
+微信扫码提供应用宝、腾讯电脑管家和手游助手渠道，保存授权后支持掉线重连。面板同时提供用户与卡密管理、个人多渠道通知、运行日报，以及浅色、深色和六种主题色。
 
-## 快速开始
+详细操作、页面截图和开放条件放在[功能指南](docs/features.md)。消费、领奖与旅行等功能的实际验证范围见[使用限制](docs/feature-expansion.md)。
 
-最新版本 **v1.1.0**：新增宠物旅行、密友互动、稀有商店、独立任务中心和多渠道通知，并加入护主犬好友专属帮忙巡查与主题配色。详细变更见[更新日志](CHANGELOG.md)。
+## 开始使用
 
-### 环境要求
-
-| 运行方式 | 需要准备 |
+| 运行方式 | 环境要求 |
 | --- | --- |
-| 源码运行 | Node.js 20.19.x 或 22.12 及以上版本、pnpm 10.30.2。通过 Git 获取和更新源码时需要 Git，使用 Linux 管理脚本时需要 Bash。 |
-| Docker Compose | Docker 和 Docker Compose v2。需要自己构建镜像时启用 BuildKit。 |
-| 下载后运行 | 从 [Releases](https://github.com/Foch0x97/Farm-Helper/releases) 下载与系统和架构匹配的可执行文件，无需解压。Windows x64 下载 `Farm-Helper.exe`。运行机器无需另装 Node.js 或 pnpm。 |
+| 独立可执行文件 | Windows x64、Linux x64、macOS Intel 或 Apple 芯片，运行机器无需另装 Node.js。 |
+| Docker | Docker 与 Docker Compose v2，镜像支持 Linux amd64、arm64。 |
+| 源码 | Node.js 20.19.x 或 22.12 及以上版本、pnpm 10.30.2；Git 用于获取与更新源码，Linux 管理脚本需要 Bash。 |
 
-面板默认使用 `3007` 端口。启动前确认端口可用、数据目录可写，运行环境能够访问游戏服务。
+面板默认端口为 `3007`。首次登录、扫码、后台运行及升级步骤见[部署指南](docs/deployment.md)。
 
-### 源码运行
+### 下载运行
 
-从源码目录执行：
-
-```bash
-corepack enable
-pnpm install --frozen-lockfile
-pnpm dev
-```
-
-打开 `http://localhost:3007`。
+从 [Releases](https://github.com/Foch0x97/Farm-Helper/releases/latest) 选择对应系统文件。Windows 下载 `Farm-Helper.exe`，双击运行后打开 `http://localhost:3007`。其他平台的启动命令见[部署指南](docs/deployment.md)。
 
 ### Docker Compose
-
-Compose 默认从 [Docker Hub](https://hub.docker.com/r/foch0x97/farm-helper) 拉取 `foch0x97/farm-helper:latest`，支持 Linux amd64 和 arm64。首次部署执行：
 
 ```bash
 git clone https://github.com/Foch0x97/Farm-Helper.git
@@ -66,46 +54,56 @@ docker compose up -d --no-build
 docker compose ps
 ```
 
-访问 `http://服务器IP:3007`。通过项目根目录 `.env` 中的 `PORT` 修改宿主机端口。
+打开 `http://服务器IP:3007`。默认镜像为 `foch0x97/farm-helper:latest`，面板与会话宿主使用同一镜像。修改 `.env` 中的 `PORT` 可调整宿主机端口。
 
-已有部署请按 [Docker 更新与镜像迁移](docs/deployment.md#docker-更新与镜像迁移) 保留数据卷并切换镜像。
+升级沿用原 Compose 项目名、挂载目录和数据卷。固定版本、群晖迁移及从源码构建镜像见[部署与升级](docs/deployment.md#docker-更新与镜像迁移)。
 
-[首次登录与 Linux 后台运行 →](docs/deployment.md)
+### 源码运行
 
-## 配置说明
+```bash
+git clone https://github.com/Foch0x97/Farm-Helper.git
+cd Farm-Helper
+corepack enable
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+打开 `http://localhost:3007`。前后端分开开发、类型检查和构建命令见[开发参考](docs/development.md)。
+
+## 环境变量
 
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| `ADMIN_PORT` | `3007` | 源码或可执行文件启动时的面板监听端口。默认 Compose 配置把容器内端口设为 `3007`。 |
-| `PORT` | `3007` | Compose 宿主机映射端口，在项目根目录的 `.env` 设置。 |
-| `FARM_IMAGE` | `foch0x97/farm-helper:latest` | Compose 的面板和会话宿主共用的镜像名。可指定 Docker Hub 版本或本地构建的镜像。 |
-| `TZ` | `Asia/Shanghai` | Compose 容器时区，在根目录的 `.env` 设置。游戏任务使用面板里的「系统时区」。 |
-| `NODE_ENV` | Compose 固定为 `production` | 在 Compose 中启用生产运行环境。 |
-| `LOG_LEVEL` | `info` | 后端日志级别。Compose 中如需覆盖，将变量加入对应服务的 `environment`。 |
-| `FARM_DATA_DIR` | 见下方数据位置 | 指定后端数据目录。 |
-| `FARM_ADMIN_INITIAL_PASSWORD` | 由部署者设置 | 初始化管理员密码。通过 Compose 部署时可在 `.env` 设置。 |
-| `FARM_PANEL_PUBLIC_URL` | 空 | 供重新授权通知使用的面板访问地址，例如 `https://farm.example.com`。 |
-| `NODE_IMAGE` / `PNPM_VERSION` / `NPM_REGISTRY` | `node:20.19.6-alpine3.21` / `10.30.2` / `https://registry.npmjs.org/` | 使用 `docker-compose.build.yml` 源码构建时的基础镜像、pnpm 版本和依赖源，可通过根目录的 `.env` 覆盖。 |
+| `ADMIN_PORT` | `3007` | 源码与独立文件的面板端口，通过进程环境变量设置。 |
+| `PORT` | `3007` | Compose 宿主机映射端口。 |
+| `FARM_IMAGE` | `foch0x97/farm-helper:latest` | 两个 Compose 服务共用的镜像，可固定发布版本。 |
+| `TZ` | `Asia/Shanghai` | Compose 容器时区。游戏任务时区在面板系统设置中调整。 |
+| `FARM_DATA_DIR` | 见下表 | 自定义后端数据目录。 |
+| `FARM_RUNTIME_DIR` | 源码默认根目录 `runtime/` | 会话与部署运行目录，迁移时和数据一起保留。 |
+| `FARM_ADMIN_INITIAL_PASSWORD` | 由部署者设置 | 初始化管理员密码。 |
+| `FARM_PANEL_PUBLIC_URL` | 空 | 重新登录通知使用的面板访问地址。 |
+| `LOG_LEVEL` | `info` | 后端日志级别。Compose 覆盖时加入服务的 `environment`。 |
 
-例如，Docker Compose 要把面板映射到宿主机的 `3008`，在 `.env` 设置 `PORT=3008`。源码运行时，可在 Windows CMD 执行 `set ADMIN_PORT=3008`，再在同一窗口执行 `pnpm dev`。
+根目录 `.env` 用于 Compose 插值，本地覆盖可使用 `docker compose --env-file .env.local …`。源码与独立文件使用进程环境变量，例如 Windows CMD 的 `set ADMIN_PORT=3008`。
 
-[登录、通知与农牧场策略 →](docs/settings.md)
+账号策略、静默时段、通知渠道和宠物设置见[面板配置](docs/settings.md)。镜像源码构建变量见[部署指南](docs/deployment.md#从源码构建镜像)。
 
 ## 数据与备份
 
-| 运行方式 | 默认数据位置 |
+| 运行方式 | 默认位置 |
 | --- | --- |
-| 源码运行 | `core/data/` |
-| Docker Compose | 容器的 `/app/core/data` 对应 `qq-farm-data` 命名卷，日志和会话运行目录另有独立卷。 |
-| 下载后运行 | 可执行文件同级的 `data/`。 |
+| 源码 | 数据在 `core/data/`，运行状态在根目录 `runtime/`。 |
+| Docker Compose | 数据、日志和运行状态分别保存在 `qq-farm-data`、`qq-farm-logs`、`qq-farm-runtime` 卷。 |
+| 独立可执行文件 | 程序同级的 `data/` 与 `runtime/`。 |
 
-升级或迁移前，停止面板和会话宿主，成套备份数据目录及运行目录。加密备份可校验并恢复到新目录，备份密钥需单独保存。详见[备份与恢复命令](docs/tools.md#备份与恢复)。
+迁移前停止面板与会话宿主，成套保存数据和运行目录。使用加密备份时单独保存备份密钥。具体命令见[备份与恢复](docs/tools.md#备份与恢复)。
 
 ## 项目文档
 
-| 使用 | 开发与维护 |
+| 了解与使用 | 部署与维护 |
 | --- | --- |
-| [功能与截图](docs/features.md) · [面板配置](docs/settings.md) · [部署与升级](docs/deployment.md) | [技术栈与项目结构](docs/development.md) · [工具与专题索引](docs/README.md) · [更新日志](CHANGELOG.md) |
+| [完整功能与截图](docs/features.md) · [配置指南](docs/settings.md) | [部署与升级](docs/deployment.md) · [开发参考](docs/development.md) |
+| [使用限制与验证范围](docs/feature-expansion.md) | [工具与专题索引](docs/README.md) · [更新日志](CHANGELOG.md) |
 
 ---
 

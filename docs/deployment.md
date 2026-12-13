@@ -1,11 +1,11 @@
 # 部署与升级
 
-[环境要求和启动命令](../README.md#快速开始) · [面板配置](settings.md) · [数据与备份](../README.md#数据与备份)
+[环境要求和启动命令](../README.md#开始使用) · [面板配置](settings.md) · [数据与备份](../README.md#数据与备份)
 
 ## 首次使用
 
 1. 在运行助手的机器上打开面板，以 `admin` / `admin` 进入密码设置。保存新密码后重新登录。远程或 Docker 部署可以用 `FARM_ADMIN_INITIAL_PASSWORD` 初始化。
-2. 从左侧账号菜单选择「添加账号」，按游戏账号所属平台登录。微信选择「微信登录」，可切换应用宝或 腾讯电脑管家。QQ 扫码需先配置兼容的 [qq-miniapp-auth 服务](https://github.com/liyangpengs/qq-miniapp-auth)及签名。已取得 Code 的账号也可手动输入 Code。
+2. 从左侧账号菜单选择「添加账号」，按游戏账号所属平台登录。微信选择「微信登录」，可切换应用宝、腾讯电脑管家或手游助手。QQ 扫码需先配置兼容的 [qq-miniapp-auth 服务](https://github.com/liyangpengs/qq-miniapp-auth)及签名。已取得 Code 的账号也可手动输入 Code。
 3. 微信扫码时备注可留空。新增账号默认用微信昵称，编辑账号留空时保留原备注。扫码确认后看弹窗里的授权保存结果和连接状态，确认在线后再开启所需的农场、牧场和好友策略。
 4. 已保存授权的微信账号可开启掉线自动重连。默认离线 3 分钟后尝试，每次掉线最多重试 3 次。授权失效时可能需要重新扫码。
 
@@ -38,6 +38,8 @@ docker compose ps
 
 如需固定版本，在 `.env` 设置 `FARM_IMAGE=foch0x97/farm-helper:v1.1.0`。两个服务使用同一个镜像，面板会等待会话宿主就绪。
 
+### 从源码构建镜像
+
 默认 Compose 只拉取镜像。需要从当前源码构建时执行：
 
 ```bash
@@ -52,3 +54,24 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --no-buil
 | `qq-farm-data` | 面板数据、账号配置与授权 |
 | `qq-farm-logs` | 运行日志 |
 | `qq-farm-runtime` | 会话宿主使用的数据与运行目录 |
+
+### 镜像构建变量
+
+| 变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| `NODE_IMAGE` | `node:20.19.6-alpine3.21` | 构建与运行的基础镜像。 |
+| `PNPM_VERSION` | `10.30.2` | 构建时安装的包管理器版本。 |
+| `NPM_REGISTRY` | `https://registry.npmjs.org/` | 构建依赖下载源。 |
+
+以上变量在使用 `docker-compose.build.yml` 时生效，通过根目录 `.env` 或指定的环境文件覆盖。
+
+## 独立文件启动
+
+Windows 双击运行 `Farm-Helper.exe`。Linux/macOS 在终端进入文件所在目录，添加执行权限后启动。Linux x64 示例：
+
+```bash
+chmod +x ./Farm-Helper-linux-x64
+./Farm-Helper-linux-x64
+```
+
+macOS 对应使用 `Farm-Helper-macos-x64` 或 `Farm-Helper-macos-arm64`。面板默认地址为 `http://localhost:3007`，运行数据保存在程序同级目录。
