@@ -36,7 +36,16 @@ docker compose up -d --no-build
 docker compose ps
 ```
 
-如需固定版本，在 `.env` 设置 `FARM_IMAGE=foch0x97/farm-helper:v1.0.7`。两个服务使用同一个镜像，面板会等待会话宿主就绪。
+如需固定版本，在 `.env` 设置 `FARM_IMAGE=foch0x97/farm-helper:v1.1.0`。两个服务使用同一个镜像，面板会等待会话宿主就绪。
+
+默认 Compose 只拉取镜像。需要从当前源码构建时执行：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml build
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --no-build
+```
+
+本地覆盖变量可写入未跟踪的 `.env.local`，并给每条 Compose 命令添加 `--env-file .env.local`。
 
 | Compose 数据卷 | 用途 |
 | --- | --- |

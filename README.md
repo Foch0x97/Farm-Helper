@@ -85,7 +85,7 @@ docker compose ps
 | `FARM_DATA_DIR` | 见下方数据位置 | 指定后端数据目录。 |
 | `FARM_ADMIN_INITIAL_PASSWORD` | 由部署者设置 | 初始化管理员密码。通过 Compose 部署时可在 `.env` 设置。 |
 | `FARM_PANEL_PUBLIC_URL` | 空 | 供重新授权通知使用的面板访问地址，例如 `https://farm.example.com`。 |
-| `NODE_IMAGE` / `PNPM_VERSION` / `NPM_REGISTRY` | `node:20.19.6-alpine3.21` / `10.30.2` / `https://registry.npmjs.org/` | Compose 构建时使用的基础镜像、pnpm 版本和依赖源，可通过根目录的 `.env` 覆盖。 |
+| `NODE_IMAGE` / `PNPM_VERSION` / `NPM_REGISTRY` | `node:20.19.6-alpine3.21` / `10.30.2` / `https://registry.npmjs.org/` | 使用 `docker-compose.build.yml` 源码构建时的基础镜像、pnpm 版本和依赖源，可通过根目录的 `.env` 覆盖。 |
 
 例如，Docker Compose 要把面板映射到宿主机的 `3008`，在 `.env` 设置 `PORT=3008`。源码运行时，可在 Windows CMD 执行 `set ADMIN_PORT=3008`，再在同一窗口执行 `pnpm dev`。
 

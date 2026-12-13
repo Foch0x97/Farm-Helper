@@ -41,7 +41,7 @@ Docker 发布任务先等待 Compose 两个服务通过健康检查，再用 `no
 ```cmd
 node tools/state-backup.cjs keygen D:\Keys\farm-backup.key
 set "FARM_BACKUP_KEY_FILE=D:\Keys\farm-backup.key"
-node tools/state-backup.cjs create backup core/data core/runtime
+node tools/state-backup.cjs create backup core/data runtime
 node tools/state-backup.cjs check backup
 node tools/state-backup.cjs restore backup restored-data restored-runtime
 ```

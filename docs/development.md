@@ -71,7 +71,7 @@ pnpm build
 
 ### 清理工作区
 
-Windows 打包清理脚本为 `clean-for-pack.bat`，默认清理依赖、构建产物及运行数据。要保留 `core/data`，使用 `clean-for-pack.bat --keep-data`。Linux/macOS 的 `clean.sh` 会在停服后删除项目根目录中除 `.git` 之外的全部内容，包含源码与运行数据，仅用于准备重新检出的工作区。
+停服后执行 `clean-for-pack.bat`（Windows）或 `bash clean.sh`（Linux/macOS），清理依赖和构建产物。两者默认保留源码、运行数据、运行目录与历史版本。Windows 显式传入 `--remove-data` 才删除 `core/data`；Linux/macOS 显式传入 `--yes-destroy-workspace` 会删除除 `.git` 之外的整个工作区。
 
 ## 更新图鉴数据
 
