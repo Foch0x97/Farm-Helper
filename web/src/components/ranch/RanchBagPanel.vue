@@ -15,10 +15,10 @@ import { useRanchStore } from '@/stores/ranch'
 type Category = 'all' | 'product' | 'coop' | 'shed' | 'can' | 'other'
 const CATEGORIES: Array<{ value: Category, label: string, icon: string }> = [
   { value: 'all', label: '全部', icon: 'i-carbon-list-boxes' },
-  { value: 'product', label: '产物', icon: 'i-fa-solid-egg' },
+  { value: 'product', label: '产物', icon: 'i-farm-egg' },
   { value: 'coop', label: '窝幼崽', icon: 'i-carbon-home' },
-  { value: 'shed', label: '棚幼崽', icon: 'i-carbon-building' },
-  { value: 'can', label: '罐头', icon: 'i-carbon-flash' },
+  { value: 'shed', label: '棚幼崽', icon: 'i-farm-barn' },
+  { value: 'can', label: '罐头', icon: 'i-farm-can' },
   { value: 'other', label: '其他', icon: 'i-carbon-box' },
 ]
 const SHORT: Record<Exclude<Category, 'all'>, string> = { product: '产物', coop: '窝', shed: '棚', can: '罐头', other: '道具' }

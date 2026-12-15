@@ -24,7 +24,7 @@ const operationsRoutes: MenuItem[] = [
 ]
 export const menuRoutes: MenuItem[] = [
   ...operationsRoutes.filter(route => route.name === 'task-center'),
-  { path: 'pets', name: 'pets', label: '宠物中心', icon: 'i-carbon-dog-walker', component: () => import('@/components/PetWorkspace.vue') },
+  { path: 'pets', name: 'pets', label: '宠物中心', icon: 'i-farm-paw', component: () => import('@/components/PetWorkspace.vue') },
   {
     path: '',
     name: 'dashboard',
@@ -64,7 +64,7 @@ export const menuRoutes: MenuItem[] = [
     path: 'activity',
     name: 'activity-center',
     label: '农场活动',
-    icon: 'i-carbon-events',
+    icon: 'i-carbon-gift',
     component: () => import('@/views/ActivityCenter.vue'),
   },
   {
@@ -102,7 +102,7 @@ export const menuRoutes: MenuItem[] = [
 export const ranchMenuRoutes: MenuItem[] = [
   ...operationsRoutes.filter(route => route.name === 'task-center').map(route => ({ ...route, path: `ranch/${route.path}`, name: `ranch-${route.name}`, meta: { ...route.meta, gameSpace: 'ranch' as const } })),
   { path: 'ranch', name: 'ranch-dashboard', label: '牧场概览', icon: 'i-carbon-dashboard', component: () => import('@/views/RanchOverview.vue'), meta: { gameSpace: 'ranch' } },
-  { path: 'ranch/personal', name: 'ranch-personal', label: '我的牧场', icon: 'i-carbon-sprout', component: () => import('@/views/Ranch.vue'), meta: { gameSpace: 'ranch', ranchSection: 'personal' } },
+  { path: 'ranch/personal', name: 'ranch-personal', label: '我的牧场', icon: 'i-farm-barn', component: () => import('@/views/Ranch.vue'), meta: { gameSpace: 'ranch', ranchSection: 'personal' } },
   { path: 'ranch/illustrated', name: 'ranch-illustrated', label: '动物图鉴', icon: 'i-carbon-book', component: () => import('@/views/Ranch.vue'), meta: { gameSpace: 'ranch', ranchSection: 'illustrated' } },
   { path: 'ranch/activity', name: 'ranch-activity-center', label: '牧场活动', icon: 'i-carbon-gift', component: () => import('@/views/Ranch.vue'), meta: { gameSpace: 'ranch', ranchSection: 'activity' } },
   { path: 'ranch/friends', name: 'ranch-friends', label: '好友互动', icon: 'i-carbon-user-multiple', component: () => import('@/views/Ranch.vue'), meta: { gameSpace: 'ranch', ranchSection: 'friends' } },

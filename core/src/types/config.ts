@@ -68,6 +68,27 @@ export interface AutomationConfig extends RanchAutomationConfig {
   fertilizer_smart_seconds: number;
   skip_own_weed_bug: boolean;
   show_manual_fertilizer: boolean;
+  travel_auto_enabled?: boolean;
+  travel_auto_claim_initial?: boolean;
+  travel_auto_claim_letter?: boolean;
+  travel_auto_claim_settle?: boolean;
+  travel_auto_claim_pass?: boolean;
+  journey_auto_claim_pass?: boolean;
+  travel_auto_claim_album?: boolean;
+  travel_auto_activate_collection?: boolean;
+  travel_auto_claim_card?: boolean;
+  travel_auto_guard_swap?: boolean;
+  travel_auto_buy_food?: boolean;
+  travel_auto_buy_allow_gold?: boolean;
+  travel_auto_buy_allow_coupon?: boolean;
+  travel_auto_buy_allow_diamond?: boolean;
+  travel_auto_invite?: boolean;
+  travel_auto_invite_uids?: string[];
+  close_friend_auto_enabled?: boolean;
+  close_friend_auto_interval_minutes?: number;
+  close_friend_auto_place_item?: boolean;
+  close_friend_auto_claim_reward?: boolean;
+  close_friend_auto_gids?: string[];
 }
 
 export interface IntervalConfig {
@@ -92,16 +113,24 @@ export interface QuietHoursConfig {
   continueFarm: boolean;
 }
 
+export interface StealQuietHoursConfig {
+  enabled: boolean;
+  start: string;
+  end: string;
+}
+
 export interface AccountConfig {
   automation: AutomationConfig;
   plantingStrategy: PlantingStrategy;
   preferredSeedId: number;
   intervals: IntervalConfig;
   friendQuietHours: QuietHoursConfig;
+  friendStealQuietHours?: StealQuietHoursConfig;
   knownFriendGids: number[];
   knownFriendGidSyncCooldownSec: number;
   friendsListCacheTtlSec: number;
   friendBlacklist: number[];
+  stealBlacklist?: number[];
   ranchFriendBlacklist: number[];
   plantBlacklist: number[];
   stealDelaySeconds: number;

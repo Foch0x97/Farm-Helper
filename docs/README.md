@@ -6,8 +6,8 @@
 
 | 了解功能 | 安装与日常使用 | 开发与维护 |
 | --- | --- | --- |
-| [功能与新版截图](features.md) | [部署、升级与迁移](deployment.md) | [技术栈与项目结构](development.md) |
-| [使用限制与验证范围](feature-expansion.md) | [面板配置与开关](settings.md) | [工具与备份命令](tools.md) |
+| [功能与新版截图](features.md) | [部署、Windows 图形化启动器与升级](deployment.md) | [技术栈、版本规则与项目结构](development.md) |
+| [使用限制与验证范围](feature-expansion.md) | [面板配置与开关](settings.md) | [工具、打包与备份命令](tools.md) |
 
 ## 专题资料
 

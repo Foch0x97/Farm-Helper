@@ -3,6 +3,7 @@ import { NButton } from 'naive-ui/es/button'
 import { NInputNumber } from 'naive-ui/es/input-number'
 import { NModal } from 'naive-ui/es/modal'
 import { computed, ref, useId, watch } from 'vue'
+import { useToastStore } from '@/stores/toast'
 
 /** 牧场操作共用的数量弹窗，可在数量下展示结算信息。 */
 const props = withDefaults(defineProps<{
@@ -12,16 +13,30 @@ const props = withDefaults(defineProps<{
   image?: string
   caption?: string
   max: number
+  affordableMax?: number
+  shortageMessage?: (count: number) => string
   submitText?: string
   /** 额外条件未满足时（如未选设施）禁止下一步。 */
   ready?: boolean
 }>(), { image: '', caption: '', submitText: '下一步', ready: true })
 
 const emit = defineEmits<{ submit: [count: number], close: [] }>()
+const toast = useToastStore()
 const quantityId = useId()
 const count = ref<number | null>(1)
 const limit = computed(() => Math.max(0, Math.min(2147483647, Math.floor(props.max))))
+const affordableLimit = computed(() => {
+  if (props.affordableMax === undefined)
+    return limit.value
+  return Math.max(0, Math.min(limit.value, Math.floor(props.affordableMax)))
+})
 const quantity = computed(() => count.value !== null && Number.isSafeInteger(count.value) && count.value >= 1 && count.value <= limit.value ? count.value : null)
+const insufficient = computed(() => {
+  if (props.affordableMax === undefined)
+    return false
+  const current = count.value ?? 1
+  return affordableLimit.value < 1 || current > affordableLimit.value
+})
 
 watch(() => props.show, (show) => {
   if (show)
@@ -31,6 +46,16 @@ watch(limit, (maximum) => {
   if (count.value !== null && count.value > maximum)
     count.value = Math.max(1, maximum)
 })
+
+function handleSubmit() {
+  if (!props.ready || quantity.value === null)
+    return
+  if (insufficient.value) {
+    toast.error(props.shortageMessage?.(quantity.value) || '当前账号资源不足')
+    return
+  }
+  emit('submit', quantity.value)
+}
 </script>
 
 <template>
@@ -55,9 +80,18 @@ watch(limit, (maximum) => {
       <slot />
       <div class="amount__row">
         <label :for="quantityId">数量</label>
-        <div class="amount__stepper">
-          <NInputNumber v-model:value="count" :min="1" :max="limit || 1" :precision="0" :disabled="limit < 1" :input-props="{ id: quantityId, inputmode: 'numeric' }" class="w-32" />
-          <NButton size="small" secondary :disabled="limit < 1 || count === limit" @click="count = limit">
+        <div class="amount__stepper" :class="{ 'is-invalid': insufficient }">
+          <NInputNumber
+            v-model:value="count"
+            :min="1"
+            :max="limit || 1"
+            :precision="0"
+            :status="insufficient ? 'error' : undefined"
+            :disabled="limit < 1"
+            :input-props="{ id: quantityId, inputmode: 'numeric' }"
+            class="w-32"
+          />
+          <NButton size="small" secondary :disabled="affordableLimit < 1 || count === affordableLimit" @click="count = affordableLimit">
             最大
           </NButton>
         </div>
@@ -69,7 +103,14 @@ watch(limit, (maximum) => {
         <NButton secondary @click="emit('close')">
           取消
         </NButton>
-        <NButton type="primary" :disabled="!ready || quantity === null" @click="quantity !== null && emit('submit', quantity)">
+        <NButton
+          :type="insufficient ? 'default' : 'primary'"
+          :secondary="insufficient"
+          :class="{ 'amount-submit--muted': insufficient }"
+          :disabled="!ready || quantity === null"
+          :aria-disabled="insufficient ? 'true' : undefined"
+          @click="handleSubmit"
+        >
           {{ submitText }}
         </NButton>
       </div>
@@ -137,5 +178,20 @@ watch(limit, (maximum) => {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.amount__stepper.is-invalid :deep(.n-input) {
+  background: color-mix(in srgb, var(--ui-danger, #dc2626) 6%, var(--glass-input, var(--ui-surface-solid)));
+}
+
+.amount__stepper.is-invalid :deep(.n-input__input-el) {
+  color: var(--ui-danger, #dc2626);
+  font-weight: 600;
+}
+
+.amount-submit--muted {
+  color: var(--ui-muted) !important;
+  background-color: var(--ui-bg-soft) !important;
+  opacity: 0.8;
 }
 </style>

@@ -3,13 +3,15 @@ import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import DecorShopPanel from '@/components/commerce/DecorShopPanel.vue'
 import MallCatalogPanel from '@/components/commerce/MallCatalogPanel.vue'
 import MysteryShopPanel from '@/components/commerce/MysteryShopPanel.vue'
+import PetDecorPanel from '@/components/commerce/PetDecorPanel.vue'
 import RareShopPanel from '@/components/commerce/RareShopPanel.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import { useCommerceStore } from '@/stores/commerce'
 
-type MallTab = 'mall' | 'svip' | 'mystery' | 'limited' | 'props' | 'shops' | 'rare'
+type MallTab = 'mall' | 'svip' | 'mystery' | 'limited' | 'props' | 'shops' | 'rare' | 'decor' | 'pet-decor'
 
 const route = useRoute()
 const router = useRouter()
@@ -20,6 +22,8 @@ const tabs: Array<{ key: MallTab, label: string, icon: string }> = [
   { key: 'shops', label: '商店', icon: 'i-carbon-store' },
   { key: 'limited', label: '限时商店', icon: 'i-carbon-timer' },
   { key: 'props', label: '道具商店', icon: 'i-carbon-store' },
+  { key: 'decor', label: '场景装扮', icon: 'i-carbon-paint-brush' },
+  { key: 'pet-decor', label: '宠物装扮', icon: 'i-carbon-favorite' },
   { key: 'svip', label: 'SVIP 专属商城', icon: 'i-carbon-diamond-outline' },
   { key: 'mystery', label: '神秘商人', icon: 'i-carbon-store' },
 ]
@@ -38,7 +42,7 @@ function selectTab(tab: MallTab) {
     <PageTabs :value="activeTab" @update:value="selectTab">
       <NTab v-for="tab in tabs" :key="tab.key" :name="tab.key" :disabled="purchasing && activeTab !== tab.key">
         <span class="inline-flex items-center gap-2">
-          <span :class="tab.icon" />
+          <span :class="tab.icon" aria-hidden="true" />
           {{ tab.label }}
         </span>
       </NTab>
@@ -46,6 +50,8 @@ function selectTab(tab: MallTab) {
 
     <RareShopPanel v-if="activeTab === 'rare'" />
     <MysteryShopPanel v-else-if="activeTab === 'mystery'" />
+    <DecorShopPanel v-else-if="activeTab === 'decor'" />
+    <PetDecorPanel v-else-if="activeTab === 'pet-decor'" />
     <MallCatalogPanel v-else :slot-type="activeTab === 'svip' ? 4 : activeTab === 'limited' ? 5 : 1" :shop="activeTab === 'shops' ? 'shops' : activeTab === 'props' ? 'props' : undefined" />
   </div>
 </template>

@@ -18,13 +18,13 @@ const activeTab = computed({
   get: () => route.query.tab === 'records' ? 'records' : 'tasks',
   set: (tab: string) => { void router.replace({ query: { ...route.query, tab }, hash: route.hash }) },
 })
-const history = computed(() => (data.value?.history || []).filter((row: any) => row.task.startsWith('ranch:') ? space.value === 'ranch' : space.value === 'farm'))
+const history = computed(() => (data.value?.history || []).filter((row: any) => (row.space ? row.space === space.value : (row.task.startsWith('ranch:') ? space.value === 'ranch' : space.value === 'farm'))))
 const schedules = computed<any[]>(() => (data.value?.schedules?.worker?.schedulers || []).filter((s: any) => !['network', 'ace'].includes(s.namespace)).flatMap((s: any) => s.tasks.map((t: any) => ({ ...t, namespace: s.namespace, ...describeScheduledTask(s.namespace, t.name) }))).filter((task: any) => taskMatchesSpace(task.namespace, task.name, space.value)))
 const scheduleGroups = computed(() => [
   { key: 'game', label: '巡查与自动处理' },
   { key: 'maintenance', label: '面板运行' },
 ].map(group => ({ ...group, tasks: schedules.value.filter(task => task.category === group.key) })).filter(group => group.tasks.length))
-const taskNames: Record<string, string> = { 'commerce:purchase': '商城与商店购买', 'placeTravelItem': '派遣宠物旅行', 'sendTravelInvite': '邀请好友同游', 'unlockTravelPass': '解锁川蜀纪行进阶奖励', 'claimTravelPass': '领取川蜀纪行奖励', 'claimTravelInitialItem': '领取旅行初始道具', 'claimTravelLetter': '领取旅行信件', 'claimTravelSettle': '领取旅行结算', 'buyTravelFood': '购买旅行食物', 'unlockTravelCard': '解锁旅行明信片', 'withdrawTravelDog': '收回守护宠物', 'deployTravelDog': '派遣守护宠物', 'purchaseRareShop': '稀有商店购买', 'applyCloseFriend': '申请密友', 'acceptCloseFriend': '接受密友申请', 'rejectCloseFriend': '拒绝密友申请', 'dissolveCloseFriend': '解除密友', 'setCloseFriendRemark': '修改密友称谓', 'claimCloseFriendReward': '领取密友奖励' }
+const taskNames: Record<string, string> = { 'commerce:purchase': '商城与商店购买', 'placeTravelItem': '派遣宠物旅行', 'sendTravelInvite': '邀请好友同游', 'unlockTravelPass': '解锁川蜀纪行进阶奖励', 'claimTravelPass': '领取川蜀纪行奖励', 'claimTravelInitialItem': '领取旅行初始道具', 'claimTravelLetter': '领取旅行信件', 'claimTravelSettle': '领取旅行结算', 'buyTravelFood': '购买旅行食物', 'unlockTravelCard': '解锁旅行明信片', 'claimTravelAlbumReward': '领取旅行集卡进度奖励', 'giftTravelCard': '赠送旅行明信片', 'requestTravelCard': '索要旅行明信片', 'claimTravelCardGift': '收取好友赠卡', 'agreeTravelCardRequest': '同意好友求卡', 'declineTravelCardRequest': '谢绝好友求卡', 'withdrawTravelDog': '收回守护宠物', 'deployTravelDog': '派遣守护宠物', 'purchaseRareShop': '稀有商店购买', 'equipSkin': '切换场景装扮', 'buyShopGoods': '购买装扮或宠物商品', 'applyCloseFriend': '申请密友', 'acceptCloseFriend': '接受密友申请', 'rejectCloseFriend': '拒绝密友申请', 'dissolveCloseFriend': '解除密友', 'setCloseFriendRemark': '修改密友称谓', 'claimCloseFriendReward': '领取密友奖励' }
 const reviewing = ref<any>(null)
 watch(accountId, () => {
   reviewing.value = null
@@ -53,7 +53,7 @@ async function review() {
       <RanchTaskPanel v-if="space === 'ranch'" mode="tasks" />
       <TaskPanel v-else mode="tasks" />
       <section class="min-w-0 farm-card rounded-xl p-4">
-        <header class="mb-4 flex items-center justify-between gap-3">
+        <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 class="text-base font-semibold">
             自动任务
           </h2><BaseButton variant="secondary" :loading="loading" @click="load">
@@ -100,8 +100,8 @@ async function review() {
         暂无操作记录。账号离线时也能查看已保存的记录。
       </p>
       <article v-for="task in history" :key="task.id" class="feature-row">
-        <div class="flex-1">
-          <strong>{{ taskNames[task.task] || (task.task.startsWith('solar:') ? '节令自动任务' : '其他游戏操作') }}</strong><p class="feature-muted">
+        <div class="min-w-0 flex-1">
+          <strong>{{ task.label || taskNames[task.task] || (task.task.startsWith('solar:') ? '节令自动任务' : '其他游戏操作') }}</strong><p class="feature-muted">
             {{ new Date(task.started).toLocaleString() }} · {{ labels[task.state] || task.state }}
           </p><p v-if="task.note">
             {{ task.note }}

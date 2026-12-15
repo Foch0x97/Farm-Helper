@@ -8,7 +8,13 @@ const { getDataFile, ensureDataDir } = require('../../config/runtime-paths');
 const { createConfigStorage } = require('./config-storage');
 const { storageError } = require('../../services/json-db');
 const { parseHourOfDay } = require('../../utils/hour-of-day');
-const { RANCH_AUTOMATION_DEFAULTS, normalizeRanchSetting, migrateRanchAutomation } = require('../../config/ranch-automation');
+const { RANCH_AUTOMATION_DEFAULTS, normalizeRanchSetting, migrateRanchAutomation, assertRanchPatrolIntervals } = require('../../config/ranch-automation');
+const {
+    ALL_FERTILIZER_LAND_TYPES,
+    DEFAULT_FERTILIZER_LAND_TYPES,
+    FERTILIZER_LAND_TYPE_SET,
+    normalizeFertilizerLandTypes: normalizeSharedFertilizerLandTypes,
+} = require('../../config/fertilizer-land-types');
 
 const STORE_FILE: string = getDataFile('store.json');
 const ACCOUNTS_FILE: string = getDataFile('accounts.json');
@@ -17,10 +23,7 @@ const KNOWN_FRIEND_GIDS_DIR: string = getDataFile('known_friend_gids');
 
 const ALLOWED_PLANTING_STRATEGIES: PlantingStrategy[] = ['preferred', 'level', 'max_exp', 'max_fert_exp', 'max_profit', 'max_fert_profit', 'bag_priority'];
 const ALLOWED_BAG_SEED_FALLBACK_STRATEGIES: BagSeedFallbackStrategy[] = ALLOWED_PLANTING_STRATEGIES.filter((s): s is BagSeedFallbackStrategy => s !== 'bag_priority');
-const DEFAULT_FERTILIZER_LAND_TYPES: FertilizerLandType[] = ['purple-gold', 'gold', 'black', 'red', 'normal'];
 const FERTILIZER_MODES = new Set<FertilizerMode>(['both', 'normal', 'organic', 'smart', 'none', 'normal_ripen', 'organic_ripen']);
-const ALL_FERTILIZER_LAND_TYPES: FertilizerLandType[] = ['blue-crystal', ...DEFAULT_FERTILIZER_LAND_TYPES];
-const FERTILIZER_LAND_TYPE_SET: Set<string> = new Set(ALL_FERTILIZER_LAND_TYPES);
 const INTERVAL_MAX_SEC: number = 86400;
 const DEFAULT_KNOWN_FRIEND_GID_SYNC_COOLDOWN_SEC: number = 300;
 const DEFAULT_FRIENDS_LIST_CACHE_TTL_SEC: number = 60;
@@ -103,6 +106,27 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         fertilizer_smart_seconds: 300,
         skip_own_weed_bug: true,
         show_manual_fertilizer: true,
+        travel_auto_enabled: false,
+        travel_auto_claim_initial: true,
+        travel_auto_claim_letter: true,
+        travel_auto_claim_settle: true,
+        travel_auto_claim_pass: false,
+        journey_auto_claim_pass: false,
+        travel_auto_claim_album: true,
+        travel_auto_activate_collection: true,
+        travel_auto_claim_card: false,
+        travel_auto_guard_swap: false,
+        travel_auto_buy_food: false,
+        travel_auto_buy_allow_gold: true,
+        travel_auto_buy_allow_coupon: false,
+        travel_auto_buy_allow_diamond: false,
+        travel_auto_invite: false,
+        travel_auto_invite_uids: [],
+        close_friend_auto_enabled: false,
+        close_friend_auto_interval_minutes: 30,
+        close_friend_auto_place_item: false,
+        close_friend_auto_claim_reward: true,
+        close_friend_auto_gids: [],
     },
     plantingStrategy: 'max_exp',
     preferredSeedId: 0,
@@ -125,10 +149,16 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         end: '07:30',
         continueFarm: true,
     },
+    friendStealQuietHours: {
+        enabled: false,
+        start: '23:00',
+        end: '07:00',
+    },
     knownFriendGids: [],
     knownFriendGidSyncCooldownSec: DEFAULT_KNOWN_FRIEND_GID_SYNC_COOLDOWN_SEC,
     friendsListCacheTtlSec: DEFAULT_FRIENDS_LIST_CACHE_TTL_SEC,
     friendBlacklist: [],
+    stealBlacklist: [],
     ranchFriendBlacklist: [],
     plantBlacklist: [
         20002,
@@ -252,15 +282,44 @@ function normalizeBagSeedFallbackStrategy(input: unknown, fallback: BagSeedFallb
 }
 
 function normalizeFertilizerLandTypes(input: unknown, fallback: FertilizerLandType[] = DEFAULT_FERTILIZER_LAND_TYPES): FertilizerLandType[] {
-    const source: unknown[] = Array.isArray(input) ? input : fallback;
-    const normalized: FertilizerLandType[] = [];
-    for (const item of source) {
-        const value = String(item || '').trim().toLowerCase();
-        if (!FERTILIZER_LAND_TYPE_SET.has(value)) continue;
-        if (normalized.includes(value as FertilizerLandType)) continue;
-        normalized.push(value as FertilizerLandType);
-    }
-    return normalized;
+    return normalizeSharedFertilizerLandTypes(input, fallback);
+}
+
+function normalizeIntervalRangeSec(minSec: unknown, maxSec: unknown, fallbackSec: unknown): { min: number; max: number } {
+    const fallback = Math.max(1, Number.parseInt(String(fallbackSec), 10) || 1);
+    let min = Math.max(1, Number.parseInt(String(minSec), 10) || fallback);
+    let max = Math.max(1, Number.parseInt(String(maxSec), 10) || fallback);
+    if (min > max) [min, max] = [max, min];
+    return { min, max };
+}
+
+function intervalsToRuntimeMs(intervals: Record<string, any> | undefined) {
+    const data = (intervals && typeof intervals === 'object') ? intervals : {};
+    const farmLegacy = Math.max(1, Number.parseInt(data.farm, 10) || 2);
+    const farmRange = normalizeIntervalRangeSec(data.farmMin, data.farmMax, farmLegacy);
+
+    const helpMin = Number.parseInt(data.helpMin, 10) || 12;
+    const helpMax = Number.parseInt(data.helpMax, 10) || 15;
+    const stealMin = Number.parseInt(data.stealMin, 10) || 12;
+    const stealMax = Number.parseInt(data.stealMax, 10) || 15;
+    const friendMin = data.friendMin ?? Math.min(helpMin, stealMin);
+    const friendMax = data.friendMax ?? Math.min(helpMax, stealMax);
+    const friendRange = normalizeIntervalRangeSec(friendMin, friendMax, 12);
+    const protectDogRange = normalizeIntervalRangeSec(
+        data.protectDogHelpMin,
+        data.protectDogHelpMax,
+        data.protectDogHelpSeconds || 30,
+    );
+
+    return {
+        farmCheckIntervalMin: farmRange.min * 1000,
+        farmCheckIntervalMax: farmRange.max * 1000,
+        farmCheckInterval: farmRange.min * 1000,
+        friendCheckIntervalMin: friendRange.min * 1000,
+        friendCheckIntervalMax: friendRange.max * 1000,
+        protectDogHelpIntervalMin: protectDogRange.min * 1000,
+        protectDogHelpIntervalMax: protectDogRange.max * 1000,
+    };
 }
 
 function normalizeTimeString(v: unknown, fallback: string): string {
@@ -273,43 +332,34 @@ function normalizeTimeString(v: unknown, fallback: string): string {
 }
 
 function normalizeIntervals(intervals: Partial<IntervalConfig> | undefined): IntervalConfig {
-    const src = (intervals && typeof intervals === 'object') ? intervals : {} as Partial<IntervalConfig>;
+    const src = (intervals && typeof intervals === 'object') ? intervals as Record<string, any> : {};
     const toSec = (v: unknown, d: number): number => Math.max(1, Number.parseInt(v as string, 10) || d);
     const farm = toSec(src.farm, 2);
-
-    let farmMin = toSec(src.farmMin, farm);
-    let farmMax = toSec(src.farmMax, farm);
-    if (farmMin > farmMax) [farmMin, farmMax] = [farmMax, farmMin];
-
-    let helpMin = toSec(src.helpMin, 10);
-    let helpMax = toSec(src.helpMax, 10);
-    if (helpMin > helpMax) [helpMin, helpMax] = [helpMax, helpMin];
-
-    let stealMin = toSec(src.stealMin, 10);
-    let stealMax = toSec(src.stealMax, 10);
-    if (stealMin > stealMax) [stealMin, stealMax] = [stealMax, stealMin];
+    const farmRange = normalizeIntervalRangeSec(src.farmMin, src.farmMax, farm);
+    const helpRange = normalizeIntervalRangeSec(src.helpMin, src.helpMax, 10);
+    const stealRange = normalizeIntervalRangeSec(src.stealMin, src.stealMax, 10);
 
     // 新配置使用统一好友任务间隔；旧账号自动取帮助/偷菜两组间隔中较快的一组。
-    let friendMin = toSec(src.friendMin, Math.min(helpMin, stealMin));
-    let friendMax = toSec(src.friendMax, Math.min(helpMax, stealMax));
+    let friendMin = toSec(src.friendMin, Math.min(helpRange.min, stealRange.min));
+    let friendMax = toSec(src.friendMax, Math.min(helpRange.max, stealRange.max));
     if (friendMin > friendMax) [friendMin, friendMax] = [friendMax, friendMin];
 
-    const protectDogHelpMin = toSec(src.protectDogHelpMin, 30);
-    const protectDogHelpMax = toSec(src.protectDogHelpMax, 30);
+    const legacyProtectDogFallback = src.protectDogHelpSeconds !== undefined ? toSec(src.protectDogHelpSeconds, 30) : 30;
+    const protectDogRange = normalizeIntervalRangeSec(src.protectDogHelpMin, src.protectDogHelpMax, legacyProtectDogFallback);
 
     return {
         ...src,
         farm,
-        farmMin,
-        farmMax,
+        farmMin: farmRange.min,
+        farmMax: farmRange.max,
         friendMin,
         friendMax,
-        protectDogHelpMin: Math.min(protectDogHelpMin, protectDogHelpMax),
-        protectDogHelpMax: Math.max(protectDogHelpMin, protectDogHelpMax),
-        helpMin,
-        helpMax,
-        stealMin,
-        stealMax,
+        protectDogHelpMin: protectDogRange.min,
+        protectDogHelpMax: protectDogRange.max,
+        helpMin: helpRange.min,
+        helpMax: helpRange.max,
+        stealMin: stealRange.min,
+        stealMax: stealRange.max,
     } as IntervalConfig;
 }
 
@@ -328,10 +378,23 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation[key] = [...(srcAutomation[key] ?? automation[key])];
             continue;
         }
+        if (key === 'travel_auto_invite_uids') {
+            automation[key] = normalizeTravelInviteUids(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'close_friend_auto_gids') {
+            automation[key] = normalizeCloseFriendAutoGids(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'close_friend_auto_interval_minutes') {
+            automation[key] = normalizeCloseFriendAutoInterval(srcAutomation[key]);
+            continue;
+        }
         if (srcAutomation[key] !== undefined) (automation as any)[key] = (srcAutomation as any)[key];
     }
 
     const rawBlacklist: number[] = Array.isArray(base.friendBlacklist) ? base.friendBlacklist : [];
+    const rawStealBlacklist: number[] = Array.isArray(base.stealBlacklist) ? base.stealBlacklist : [];
     const rawRanchFriendBlacklist: number[] = Array.isArray(base.ranchFriendBlacklist) ? base.ranchFriendBlacklist : [];
 
     const knownFriendGids = normalizeKnownFriendGids(base.knownFriendGids);
@@ -346,10 +409,12 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
         automation,
         intervals: { ...(base.intervals || DEFAULT_ACCOUNT_CONFIG.intervals) },
         friendQuietHours: { ...DEFAULT_ACCOUNT_CONFIG.friendQuietHours, ...(base.friendQuietHours || {}) },
+        friendStealQuietHours: { ...DEFAULT_ACCOUNT_CONFIG.friendStealQuietHours!, ...(base.friendStealQuietHours || {}) },
         knownFriendGids,
         knownFriendGidSyncCooldownSec,
         friendsListCacheTtlSec,
         friendBlacklist: rawBlacklist.map(Number).filter(n => Number.isFinite(n) && n > 0),
+        stealBlacklist: [...new Set(rawStealBlacklist.map(Number).filter(n => Number.isFinite(n) && n > 0))],
         ranchFriendBlacklist: rawRanchFriendBlacklist.map(Number).filter(n => Number.isFinite(n) && n > 0),
         plantingStrategy: ALLOWED_PLANTING_STRATEGIES.includes(String(base.plantingStrategy || '') as PlantingStrategy)
             ? String(base.plantingStrategy) as PlantingStrategy
@@ -397,6 +462,34 @@ const PET_AUTOMATION_RANGES = {
     pet_buy_food_count: [1, 100],
 } as const;
 
+function normalizeTravelInviteUids(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    const out: string[] = [];
+    for (const item of value) {
+        const uid = String(item ?? '').trim();
+        if (!/^[1-9]\d{4,19}$/.test(uid) || out.includes(uid)) continue;
+        out.push(uid);
+    }
+    return out;
+}
+
+function normalizeCloseFriendAutoGids(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    const out: string[] = [];
+    for (const item of value) {
+        const gid = String(item ?? '').trim();
+        if (!/^[1-9]\d*$/.test(gid) || out.includes(gid)) continue;
+        out.push(gid);
+    }
+    return out;
+}
+
+function normalizeCloseFriendAutoInterval(value: unknown): number {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) return 30;
+    return Math.max(5, Math.min(1440, Math.floor(n)));
+}
+
 function normalizePetAutomationSetting(key: string, value: unknown): boolean | number {
     if (key === 'pet_maturity_guard' || key === 'pet_auto_feed' || key === 'pet_auto_buy_food') return value === true;
     const amount = Number(value);
@@ -409,40 +502,55 @@ function normalizePetAutomationSetting(key: string, value: unknown): boolean | n
     return Math.max(min, Math.min(max, Math.trunc(amount)));
 }
 
-function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accountFallbackConfig): AccountConfig {
-    const src: Record<string, any> = (input && typeof input === 'object') ? input as Record<string, any> : {};
-    const cfg = cloneAccountConfig(fallback || DEFAULT_ACCOUNT_CONFIG);
+interface AccountConfigMergeOptions {
+    strict?: boolean;
+    migrateLegacyMasterSwitches?: boolean;
+}
 
-    if (src.automation && typeof src.automation === 'object') {
-        // 旧账号同时关闭补栏与金券升级时保留手动解锁。
-        if (src.automation.ranch_activate_shed === undefined && src.automation.ranch_upgrade === false && src.automation.ranch_buy === false) {
-            cfg.automation.ranch_activate_shed = false;
-        }
-        for (const [k, v] of Object.entries(migrateRanchAutomation(src.automation))) {
-            if (!ALLOWED_AUTOMATION_KEYS.has(k)) continue;
-            if (k === 'daily_report_hour') {
-                (cfg.automation as any)[k] = Math.min(23, Math.max(0, Math.floor(Number(v) || 0)));
-            } else if (k === 'fertilizer') {
-                cfg.automation.fertilizer = normalizeFertilizerMode(v, cfg.automation.fertilizer);
-            } else if (k === 'fertilizer_land_types') {
-                cfg.automation.fertilizer_land_types = normalizeFertilizerLandTypes(v, cfg.automation.fertilizer_land_types);
-            } else if (k.startsWith('ranch_')) {
-                (cfg.automation as any)[k] = normalizeRanchSetting(k, v);
-            } else if (k.startsWith('pet_')) {
-                (cfg.automation as any)[k] = normalizePetAutomationSetting(k, v);
-            } else if (k === 'fertilizer_smart_seconds') {
-                cfg.automation.fertilizer_smart_seconds = Math.max(30, Math.min(3600, Number(v) || 300));
-            } else {
-                (cfg.automation as any)[k] = !!v;
-            }
+function applyAutomationPatch(target: AutomationConfig, rawAutomation: Record<string, any>, options: AccountConfigMergeOptions = {}): void {
+    if (options.migrateLegacyMasterSwitches
+        && rawAutomation.ranch_activate_shed === undefined
+        && rawAutomation.ranch_upgrade === false
+        && rawAutomation.ranch_buy === false) {
+        target.ranch_activate_shed = false;
+    }
+    for (const [k, v] of Object.entries(migrateRanchAutomation(rawAutomation))) {
+        if (!ALLOWED_AUTOMATION_KEYS.has(k)) continue;
+        if (k === 'daily_report_hour') {
+            (target as any)[k] = Math.min(23, Math.max(0, Math.floor(Number(v) || 0)));
+        } else if (k === 'fertilizer') {
+            target.fertilizer = normalizeFertilizerMode(v, target.fertilizer);
+        } else if (k === 'fertilizer_land_types') {
+            target.fertilizer_land_types = normalizeFertilizerLandTypes(v, target.fertilizer_land_types);
+        } else if (k.startsWith('ranch_')) {
+            (target as any)[k] = normalizeRanchSetting(k, v);
+        } else if (k.startsWith('pet_')) {
+            (target as any)[k] = normalizePetAutomationSetting(k, v);
+        } else if (k === 'fertilizer_smart_seconds') {
+            target.fertilizer_smart_seconds = Math.max(30, Math.min(3600, Number(v) || 300));
+        } else if (k === 'travel_auto_invite_uids') {
+            target.travel_auto_invite_uids = normalizeTravelInviteUids(v);
+        } else if (k === 'close_friend_auto_gids') {
+            target.close_friend_auto_gids = normalizeCloseFriendAutoGids(v);
+        } else if (k === 'close_friend_auto_interval_minutes') {
+            target.close_friend_auto_interval_minutes = normalizeCloseFriendAutoInterval(v);
+        } else {
+            (target as any)[k] = !!v;
         }
     }
+    if (options.migrateLegacyMasterSwitches && rawAutomation.friend === false) {
+        target.friend_steal = false;
+        target.friend_help = false;
+        target.friend_bad = false;
+    }
+    if (options.strict) {
+        assertRanchPatrolIntervals(target);
+    }
+}
 
-    // 旧总开关关闭时，把实际停用状态迁移到三个执行开关。
-    if (src.automation?.friend === false) {
-        cfg.automation.friend_steal = false;
-        cfg.automation.friend_help = false;
-        cfg.automation.friend_bad = false;
+function mergeAccountConfigPatch(cfg: AccountConfig, src: Record<string, any>, options: AccountConfigMergeOptions = {}): AccountConfig {
+    if (src.automation && typeof src.automation === 'object') {
+        applyAutomationPatch(cfg.automation, src.automation, options);
     }
 
     if (src.plantingStrategy && ALLOWED_PLANTING_STRATEGIES.includes(src.plantingStrategy)) {
@@ -462,7 +570,7 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
             cfg.intervals.protectDogHelpMax = legacySeconds;
         }
         for (const [type, sec] of Object.entries(src.intervals)) {
-            if (cfg.intervals[type] === undefined) continue;
+            if (!Object.hasOwn(cfg.intervals, type) || cfg.intervals[type] === undefined) continue;
             cfg.intervals[type] = Math.max(1, Number.parseInt(sec as string, 10) || cfg.intervals[type] || 1);
         }
         cfg.intervals = normalizeIntervals(cfg.intervals);
@@ -482,8 +590,21 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
         };
     }
 
+    if (src.friendStealQuietHours && typeof src.friendStealQuietHours === 'object') {
+        const old = cfg.friendStealQuietHours || { enabled: false, start: '23:00', end: '07:00' };
+        cfg.friendStealQuietHours = {
+            enabled: src.friendStealQuietHours.enabled !== undefined ? !!src.friendStealQuietHours.enabled : !!old.enabled,
+            start: normalizeTimeString(src.friendStealQuietHours.start, old.start || '23:00'),
+            end: normalizeTimeString(src.friendStealQuietHours.end, old.end || '07:00'),
+        };
+    }
+
     if (Array.isArray(src.friendBlacklist)) {
         cfg.friendBlacklist = src.friendBlacklist.map(Number).filter((n: number) => Number.isFinite(n) && n > 0);
+    }
+
+    if (Array.isArray(src.stealBlacklist)) {
+        cfg.stealBlacklist = [...new Set(src.stealBlacklist.map(Number).filter((n: number) => Number.isFinite(n) && n > 0))];
     }
 
     if (Array.isArray(src.ranchFriendBlacklist)) {
@@ -547,8 +668,16 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
     if (src.emailClaimHour !== undefined && src.emailClaimHour !== null) {
         cfg.emailClaimHour = normalizeEmailClaimHour(src.emailClaimHour, cfg.emailClaimHour);
     }
-    if (typeof src.automationPausedUntil === 'number') {
-        cfg.automationPausedUntil = src.automationPausedUntil;
+    if (src.automationPausedUntil !== undefined) {
+        if (options.strict) {
+            if (!Number.isSafeInteger(src.automationPausedUntil) || src.automationPausedUntil < 0
+                || src.automationPausedUntil > 8_640_000_000_000_000) {
+                throw Object.assign(new Error('自动任务暂停时间无效'), { code: 'INVALID_CONFIG' });
+            }
+            cfg.automationPausedUntil = src.automationPausedUntil;
+        } else if (typeof src.automationPausedUntil === 'number') {
+            cfg.automationPausedUntil = src.automationPausedUntil;
+        }
     }
 
     if (src.bagSeedPriority !== undefined && src.bagSeedPriority !== null) {
@@ -588,6 +717,12 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
     }
 
     return cfg;
+}
+
+function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accountFallbackConfig): AccountConfig {
+    const src: Record<string, any> = (input && typeof input === 'object') ? input as Record<string, any> : {};
+    const cfg = cloneAccountConfig(fallback || DEFAULT_ACCOUNT_CONFIG);
+    return mergeAccountConfigPatch(cfg, src, { migrateLegacyMasterSwitches: true, strict: false });
 }
 
 // ============ Global Config (mutable shared state) ============
@@ -747,9 +882,12 @@ module.exports = {
     normalizeFertilizerLandTypes,
     normalizeTimeString,
     normalizeIntervals,
+    normalizeIntervalRangeSec,
+    intervalsToRuntimeMs,
     normalizeAutoAcceptFriendMinLevel,
     normalizeAutoAcceptHarvestStealHarvest,
     normalizeAutoAcceptHarvestStealSteal,
+    mergeAccountConfigPatch,
     normalizeAccountConfig,
     normalizePetAutomationSetting,
     cloneAccountConfig,

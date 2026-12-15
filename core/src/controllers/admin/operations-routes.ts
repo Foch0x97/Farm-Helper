@@ -1,6 +1,6 @@
 import type { Application, Request, Response } from 'express';
 import type { AdminContext } from './context';
-import { listTasks, reviewTask } from '../../models/task-journal';
+import { mountTaskCenterRoutes } from './task-center-routes';
 import { insertAudit, withPanelDatabase } from '../../models/panel-database';
 const { getAccId, handleApiError, panelActorId, getClientIp } = require('./middleware');
 const { getDataFile } = require('../../config/runtime-paths');
@@ -29,27 +29,7 @@ export function mountOperationsRoutes(app: Application, ctx: AdminContext) {
  app.patch('/api/user/notifications/channels',(req,res)=>{
  try {res.json({ok:true,data:require('../../models/personal-channels').savePersonalChannels(panelActorId(req),req.body?.channels)});}catch(error){res.status(400).json({ok:false,error:(error as Error).message});}
  });
- app.get('/api/task-center', async (req: Request, res: Response) => {
-        const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ok:false,error:'请选择账号'});
-        try {
-            let schedules: any = null;
-            try {
-                const status = await ctx.provider.getSchedulerStatus(id);
-                schedules = { worker: status?.worker ?? null, workerError: status?.workerError ?? null };
-            } catch { /* Offline history remains available. */ }
-            const routines = require('../../models/routine-snapshots').readRoutineSnapshot(id);
-            const ranchPending = require('../../services/ranch/operation-state').readPendingOperations(id).map((row: any) => ({ id: row.id, label: row.label, createdAt: row.createdAt, message: row.message }));
-            return res.json({ok:true,data:{ history:listTasks(id), schedules, routines, ranchPending }});
-        } catch(error) { handleApiError(res,error); }
-    });
-    app.post('/api/task-center/review', (req: Request, res: Response) => {
-        const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ok:false,error:'请选择账号'});
-        try { reviewTask(id,req.body?.id); return res.json({ok:true}); }
-        catch(error) { handleApiError(res,error); }
-    });
-    // This middleware is mounted after authentication and before all business routes.
+    mountTaskCenterRoutes(app, ctx);
 }
 export function installOperationAudit(app: Application, ctx: AdminContext) {
     app.use('/api', (req: Request, res: Response, next: () => void) => {

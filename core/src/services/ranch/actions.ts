@@ -188,7 +188,7 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
         const strategy = feedStage ?? (bucketType === 2 && input.normalStage === 'longest' ? 'longest' : 'any');
         const nowSeconds = getServerTimeSec();
         const animals = unused.filter(animal => matchesFeedStage(animal, strategy, nowSeconds * 1000));
-        if (!animals.length) plan.message = feedable.length ? '普通罐头本轮已使用' : '当前没有可喂养的动物';
+        if (!animals.length) plan.message = feedable.length ? '所选动物均已使用过普通罐头，请改用有机罐头' : '当前没有可喂养的动物';
         if (unused.length && !animals.length) {
             plan.message = strategy === 'longest' ? '当前没有处于最长生长阶段的可喂养动物' : '当前没有符合罐头使用时机的动物';
         }
@@ -519,7 +519,20 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
                     rewards = result.rewards;
                 } else if (reply.op_results) {
                     rewards = reply.op_results.flatMap((result: any) => result.rewards);
-                    if (action === 'place' && reply.op_results.length !== plan.count) unknown(action, '放养数量不匹配');
+                    if (action === 'place') {
+                        if (reply.op_results.length !== plan.count) unknown(action, '放养数量不匹配');
+                        const placedItems = Array.isArray(plan.payload?.items) ? plan.payload.items : [];
+                        for (let i = 0; i < reply.op_results.length; i++) {
+                            const row = reply.op_results[i];
+                            const target = placedItems[i];
+                            if (!target?.giant_cub_item_id) continue;
+                            const ranch = (reply.ranches || []).find((entry: any) => quantity(entry.ranch_inst_id) === quantity(row.facility_inst_id));
+                            const animal = ranch?.animals?.find((entry: any) => String(entry.animal_inst_id) === String(row.target_id));
+                            if (animal && animal.mutation?.mutation_type !== 1) {
+                                unknown(action, '新增动物的巨大化状态未确认，请核对栏舍与幼崽库存');
+                            }
+                        }
+                    }
                     if (plan.resultKeys) {
                         const keys = reply.op_results.map((row: any) => `${quantity(row.facility_inst_id)}:${row.kind}:${quantity(row.target_id)}`);
                         if (new Set(keys).size !== keys.length) unknown(action, '回包包含重复目标');
@@ -592,12 +605,22 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
             if (!skipped && completed > 0 && (action === 'harvest' || action === 'produce')) {
                 recordOperation(action, completed, 'ranch');
             }
+            const summedRewards = sumItems(rewards);
+            const rewardSummary = summedRewards.map((item: any) => `${item.name} ×${item.count}`).join('、');
             const notice = before.recipient ? `已向${before.recipient.name}赠送 ${completed} 份牧草`
-                : action === 'release' || action === 'sell' && input.all !== true ? `${plan.label}完成${rewards.length ? `，获得 ${sumItems(rewards).map((item: any) => `${item.name} ×${item.count}`).join('、')}` : ''}`
-                : plan.resultKeys && completed < plan.count ? `已完成 ${completed} / ${plan.count} 项，其余状态已变化，请刷新核对` : undefined;
+                : plan.resultKeys && completed < plan.count ? `已完成 ${completed} / ${plan.count} 项，其余状态已变化，请刷新核对${rewardSummary ? `；获得 ${rewardSummary}` : ''}`
+                : action === 'buy' || action === 'buyMall' || action === 'buyCan'
+                    ? (rewardSummary && !plan.autoPlaceAnimalId ? `购买成功：获得 ${rewardSummary}` : `购买成功：${plan.label}${rewardSummary ? `（获得 ${rewardSummary}）` : ''}`)
+                : action === 'exchange'
+                    ? (rewardSummary ? `兑换成功：获得 ${rewardSummary}` : `${plan.label}完成`)
+                : action === 'claimTasks' || action === 'claimDailyShare' || action === 'claimIllustrated'
+                    ? (rewardSummary ? `领取成功：获得 ${rewardSummary}` : `${plan.label}完成`)
+                : action === 'harvest' || action === 'release' || action === 'sell'
+                    ? `${plan.label}完成${rewardSummary ? `，获得 ${rewardSummary}` : ''}`
+                : undefined;
             return { status: skipped ? 'skipped' : 'confirmed', snapshot: after && !before.recipient ? snapshot(after) : null,
                 refreshRequired: !after || !!before.recipient, costs: actualCosts, notice,
-                rewards: sumItems(rewards), completed,
+                rewards: summedRewards, completed,
                 bucketRemainingSeconds: action === 'feed' ? quantity(reply.bucket_remain_secs) : undefined,
                 harvestedAnimals: action === 'harvest' ? reply.op_results.filter((entry: any) => entry.kind === 1).length : 0,
                 harvestedGiant: action === 'harvest' && animalsInResults(before.cells.facilities.flatMap((f: any) => f.ranch ? [f.ranch] : []), reply.op_results)

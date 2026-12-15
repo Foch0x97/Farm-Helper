@@ -1,6 +1,6 @@
  {
   "name": "qq-farm-bot-ui",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "packageManager": "pnpm@10.30.2",
   "scripts": {
     "dev:core": "pnpm build:contract && pnpm -C core dev",
@@ -15,6 +15,7 @@
     "build:core": "turbo run build --filter=./core --cache=local:rw",
     "build": "turbo run build --cache=local:rw",
     "package:win": "pnpm build && pnpm -C core build:win",
+    "package:win-gui": "pnpm build && node tools/build-win-gui.cjs",
     "package:linux": "pnpm build && pnpm -C core build:linux",
     "package:mac": "pnpm build && pnpm -C core build:mac",
     "package:release": "pnpm build && pnpm -C core build:release",

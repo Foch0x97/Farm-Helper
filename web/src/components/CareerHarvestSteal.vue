@@ -39,32 +39,32 @@ const ranchMetrics = computed(() => [
   {
     label: '累计产物',
     value: harvest.value.toLocaleString('zh-CN'),
-    icon: 'i-fa-solid-egg text-amber-500',
+    icon: 'i-farm-egg',
     title: '牧场生涯累计收获产物',
   },
   {
     label: '累计成熟',
     value: mature.value.toLocaleString('zh-CN'),
-    icon: 'i-fa-solid-paw text-emerald-500',
+    icon: 'i-farm-paw',
     title: '牧场生涯累计成熟次数',
   },
   {
     label: '收取好友产物',
     value: steal.value.toLocaleString('zh-CN'),
-    icon: 'i-fa-solid-shopping-basket text-orange-500',
+    icon: 'i-carbon-shopping-bag',
     title: '牧场生涯收取好友产物',
   },
   {
     label: '收偷比',
     value: ratioText.value,
-    icon: 'i-carbon-chart-relationship text-sky-500',
+    icon: 'i-carbon-chart-relationship',
     title: '收取好友产物 / 累计产物',
   },
 ])
 const farmMetrics = computed(() => [
-  { label: '生涯收获', value: harvestText.value, icon: 'i-carbon-wheat text-green-500', title: '农场生涯累计收获' },
-  { label: '生涯偷菜', value: stealText.value, icon: 'i-carbon-run text-orange-500', title: '农场生涯累计偷菜' },
-  { label: '收偷比', value: ratioText.value, icon: 'i-carbon-chart-relationship text-sky-500', title: '生涯偷菜 / 生涯收获' },
+  { label: '生涯收获', value: harvestText.value, icon: 'i-carbon-wheat', title: '农场生涯累计收获' },
+  { label: '生涯偷菜', value: stealText.value, icon: 'i-carbon-run', title: '农场生涯累计偷菜' },
+  { label: '收偷比', value: ratioText.value, icon: 'i-carbon-chart-relationship', title: '生涯偷菜 / 生涯收获' },
 ])
 const isRanch = computed(() => props.career?.mature !== undefined)
 </script>

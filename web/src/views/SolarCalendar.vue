@@ -9,6 +9,7 @@ import api, { getApiErrorMessage } from '@/api'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import { useAccountStore } from '@/stores/account'
 import { useToastStore } from '@/stores/toast'
+import { formatClaimToast } from '@/utils/reward-toast'
 
 const { currentAccountId, currentAccount } = storeToRefs(useAccountStore())
 const connected = computed(() => !!currentAccount.value?.running)
@@ -113,7 +114,9 @@ async function request(action = '', input: any = {}) {
     const result = response.data.data
     if (action) {
       questionId.value = 0
-      const text = result.rewards?.map((v: any) => `${v.name} ×${v.count}`).join('、') || (action === 'answer' && !result.correct ? '明日再来' : '领取成功')
+      const text = action === 'answer' && !result.correct
+        ? '明日再来'
+        : formatClaimToast(result.rewards)
       if (result.refreshRequired)
         toast.warning(`${text}。请刷新确认最新进度`)
       else toast.success(text)

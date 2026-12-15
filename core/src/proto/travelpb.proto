@@ -77,9 +77,27 @@ message TravelFoodEntry {
     TravelFoodCondition condition = 14;
 }
 
-message TravelField10 {
-    int64 field_1 = 1;
-    int64 field_2 = 2;
+// TravelData.field 10：初始行囊（「见面礼」）。
+message TravelStarter {
+    int64 pending = 1;
+    repeated corepb.Item items = 2;
+}
+
+// TravelData.field 5：归家待结算的奖励与城市内容。
+message TravelPending {
+    bytes events = 3;
+    repeated TravelPendingReward rewards = 4;
+    bytes cities = 6;
+    bytes hidden = 7;
+}
+
+message TravelPendingReward {
+    int64 kind = 1;
+    repeated TravelPendingPart parts = 2;
+}
+
+message TravelPendingPart {
+    corepb.Item item = 1;
 }
 
 // 本次已结伴的好友（TravelData.field 11，repeated）。
@@ -136,11 +154,12 @@ message TravelData {
     // 判断「结算待领」看 settle 的 cities / field_1。
     int64 status = 3;
     TravelPlacement placement = 4;
+    TravelPending pending = 5;
     TravelSettle settle = 6;
     repeated corepb.Item remaining = 7;  // 投入后剩余库存
     repeated TravelFoodEntry foods = 8;
     repeated TravelLetter letters = 9;   // 宠物寄回来的信
-    TravelField10 field_10 = 10;
+    TravelStarter field_10 = 10;
     repeated TravelCompanion companions = 11;
     string invite_code = 12;             // 与 SendInviteReply.invite_code 相同
 }
@@ -186,10 +205,20 @@ message ClaimInitialItemReply {
     TravelData data = 1;
 }
 
-// 请求体字段号未知：抓包里的 GetMap 是空请求、空回包。
+// 游历地图：实测回包带已到访城市、首次到访时刻、到访次数与 packed 卡牌 id。
 message GetMapRequest {}
 
-message GetMapReply {}
+message GetMapReply {
+    repeated TravelVisited cities = 1;
+}
+
+message TravelVisited {
+    int64 city_id = 1;
+    int64 arrive_at = 2;
+    int64 visits = 3;
+    int64 field_4 = 4;
+    bytes cards = 5;
+}
 
 // 抓包实际发送 {1: 0}，回包空（当时没有明信片）。
 message GetDiariesRequest {
@@ -243,6 +272,8 @@ message TravelFriend {
 
 message TravelInvite {
     TravelFriend friend = 1;
+    // 待响应邀请标记：我向该好友发出邀请、对方还没处理时下发 1。
+    int64 pending = 2;
     // 仅 state=3（好友在旅行中）时下发：好友本次出发时刻 / 预计归家时刻。
     // 2026-12-11 15:04 实测：1796962642 → 1796975890，界面显示「旅行中 2时44分」= now - begin_time。
     int64 begin_time = 3;

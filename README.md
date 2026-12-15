@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载 v1.1.0</strong></a>
+  <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载 v1.2.0</strong></a>
   &nbsp;·&nbsp; <a href="#docker-compose">Docker 部署</a>
   &nbsp;·&nbsp; <a href="docs/features.md">完整功能</a>
   &nbsp;·&nbsp; <a href="CHANGELOG.md">更新日志</a>
@@ -42,7 +42,11 @@
 
 ### 下载运行
 
-从 [Releases](https://github.com/Foch0x97/Farm-Helper/releases/latest) 选择对应系统文件。Windows 下载 `Farm-Helper.exe`，双击运行后打开 `http://localhost:3007`。其他平台的启动命令见[部署指南](docs/deployment.md)。
+从 [Releases](https://github.com/Foch0x97/Farm-Helper/releases/latest) 选择对应系统文件。Windows 下载单文件图形化版 `Farm-Helper.exe`，无需解压、无需安装 Node.js，直接双击运行（无命令行黑框，支持修改端口、开关局域网共享、一键启动/停止，并将面板通知同步推送至 Windows 原生通知中心），默认地址 `http://127.0.0.1:3007`。
+
+> **提示**：Windows 单文件版**首次启动需解压内置运行环境，耗时约 3～10 秒**，界面会显示初始化进度；之后再次启动将直接秒开，无需重复等待。
+
+其他平台的启动命令见[部署指南](docs/deployment.md)。
 
 ### Docker Compose
 
@@ -74,7 +78,8 @@ pnpm dev
 
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| `ADMIN_PORT` | `3007` | 源码与独立文件的面板端口，通过进程环境变量设置。 |
+| `ADMIN_PORT` | `3007` | 源码与独立文件的面板端口，通过进程环境变量或 Windows 启动器界面设置。 |
+| `ADMIN_HOST` | `0.0.0.0` | 面板监听地址（`127.0.0.1` 仅本机，`0.0.0.0` 允许局域网访问）；Windows 启动器默认仅本机，可一键切换局域网共享。 |
 | `PORT` | `3007` | Compose 宿主机映射端口。 |
 | `FARM_IMAGE` | `foch0x97/farm-helper:latest` | 两个 Compose 服务共用的镜像，可固定发布版本。 |
 | `TZ` | `Asia/Shanghai` | Compose 容器时区。游戏任务时区在面板系统设置中调整。 |
@@ -84,7 +89,7 @@ pnpm dev
 | `FARM_PANEL_PUBLIC_URL` | 空 | 重新登录通知使用的面板访问地址。 |
 | `LOG_LEVEL` | `info` | 后端日志级别。Compose 覆盖时加入服务的 `environment`。 |
 
-根目录 `.env` 用于 Compose 插值，本地覆盖可使用 `docker compose --env-file .env.local …`。源码与独立文件使用进程环境变量，例如 Windows CMD 的 `set ADMIN_PORT=3008`。
+根目录 `.env` 用于 Compose 插值。可从 [环境变量示例](.env.example) 复制一份 `.env.local`，通过 `docker compose --env-file .env.local …` 加载本地配置。源码与独立文件使用进程环境变量，例如 Windows CMD 的 `set ADMIN_PORT=3008`。
 
 账号策略、静默时段、通知渠道和宠物设置见[面板配置](docs/settings.md)。镜像源码构建变量见[部署指南](docs/deployment.md#从源码构建镜像)。
 

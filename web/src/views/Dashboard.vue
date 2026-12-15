@@ -215,7 +215,7 @@ function formatDuration(seconds: number) {
 
 const OP_META: Record<string, { label: string, icon: string, color: string }> = {
   harvest: { label: '收获', icon: 'i-carbon-wheat', color: 'text-green-500' },
-  farming: { label: '一键务农', icon: 'i-carbon-agriculture-analytics', color: 'text-yellow-500' },
+  farming: { label: '一键务农', icon: 'i-carbon-crop-growth', color: 'text-yellow-500' },
   fertilize: { label: '施肥', icon: 'i-carbon-chemistry', color: 'text-emerald-500' },
   plant: { label: '种植', icon: 'i-carbon-sprout', color: 'text-lime-500' },
   steal: { label: '偷菜', icon: 'i-carbon-run', color: 'text-orange-500' },

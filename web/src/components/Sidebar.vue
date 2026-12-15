@@ -45,7 +45,6 @@ const sidebarTooltipTheme = {
 }
 
 const showAccountDropdown = ref(false)
-const showUserDropdown = ref(false)
 const showTokenDropdown = ref(false)
 const showAccountModal = ref(false)
 const showAccountBatchModal = ref(false)
@@ -141,32 +140,19 @@ function getAccountAvatar(account: any) {
   return liveAvatar || String(account.avatar || '').trim()
 }
 
-function toggleUserDropdown() {
-  showUserDropdown.value = !showUserDropdown.value
-  if (showUserDropdown.value) {
-    showAccountDropdown.value = false
-    showTokenDropdown.value = false
-  }
-}
-
 function toggleAccountDropdown() {
   showAccountDropdown.value = !showAccountDropdown.value
-  if (showAccountDropdown.value) {
-    showUserDropdown.value = false
+  if (showAccountDropdown.value)
     showTokenDropdown.value = false
-  }
 }
 
 function toggleTokenDropdown() {
   showTokenDropdown.value = !showTokenDropdown.value
-  if (showTokenDropdown.value) {
-    showUserDropdown.value = false
+  if (showTokenDropdown.value)
     showAccountDropdown.value = false
-  }
 }
 
 function closeFlyouts() {
-  showUserDropdown.value = false
   showAccountDropdown.value = false
   showTokenDropdown.value = false
 }
@@ -398,9 +384,14 @@ async function copyToken() {
         </template>
         经典农场助手项目主页
       </NTooltip>
-      <NButton v-if="isDesktop" class="sidebar-collapse" quaternary circle aria-controls="app-sidebar" :aria-expanded="!isSidebarCollapsed" :aria-label="isSidebarCollapsed ? '展开侧栏' : '收起侧栏'" :title="isSidebarCollapsed ? '展开侧栏' : '收起侧栏'" @click="appStore.toggleSidebarCollapsed()">
-        <span :class="isSidebarCollapsed ? 'i-carbon-side-panel-open' : 'i-carbon-side-panel-close'" aria-hidden="true" />
-      </NButton>
+      <NTooltip v-if="isDesktop" :disabled="!isSidebarCollapsed" placement="right" :show-arrow="false" :theme-overrides="sidebarTooltipTheme">
+        <template #trigger>
+          <NButton class="sidebar-collapse" quaternary circle aria-controls="app-sidebar" :aria-expanded="!isSidebarCollapsed" :aria-label="isSidebarCollapsed ? '展开侧栏' : '收起侧栏'" :title="isSidebarCollapsed ? '展开侧栏' : '收起侧栏'" @click="appStore.toggleSidebarCollapsed()">
+            <span :class="isSidebarCollapsed ? 'i-carbon-side-panel-open' : 'i-carbon-side-panel-close'" aria-hidden="true" />
+          </NButton>
+        </template>
+        展开侧栏
+      </NTooltip>
       <!-- Mobile Close Button -->
       <NButton
         class="lg:hidden"
@@ -554,15 +545,26 @@ async function copyToken() {
       </div>
 
       <!-- Re-login prompt when account is stopped/disconnected -->
-      <button
+      <NTooltip
         v-if="currentAccount && connectionStatus.text === '未连接' && (userStore.userInfo?.role !== 'user' || currentAccount.platform === 'wx')"
-        type="button"
-        class="sidebar-relogin-btn mt-2 w-full flex items-center gap-2 rounded-xl px-3 py-2 text-sm transition-colors font-medium"
-        @click="accountToEdit = currentAccount; showAccountModal = true; showAccountDropdown = false"
+        :disabled="!isSidebarCollapsed"
+        placement="right"
+        :show-arrow="false"
+        :theme-overrides="sidebarTooltipTheme"
       >
-        <div class="i-carbon-renew shrink-0 text-base" />
-        <span v-show="!isSidebarCollapsed">重新登录</span>
-      </button>
+        <template #trigger>
+          <button
+            type="button"
+            class="sidebar-relogin-btn mt-2 w-full flex items-center gap-2 rounded-xl px-3 py-2 text-sm transition-colors font-medium"
+            :aria-label="isSidebarCollapsed ? '重新登录当前账号' : undefined"
+            @click="accountToEdit = currentAccount; showAccountModal = true; showAccountDropdown = false"
+          >
+            <span class="i-carbon-renew shrink-0 text-base" aria-hidden="true" />
+            <span v-show="!isSidebarCollapsed">重新登录</span>
+          </button>
+        </template>
+        重新登录当前账号
+      </NTooltip>
     </div>
 
     <!-- Navigation -->
@@ -600,114 +602,109 @@ async function copyToken() {
       </section>
     </nav>
 
-    <!-- User Info -->
-    <div class="sidebar-user sidebar-section border-b border-gray-200/40 p-4 dark:border-gray-700/40">
-      <div class="group relative">
+    <!-- User Info & Direct Logout -->
+    <div class="sidebar-user sidebar-section">
+      <div class="sidebar-user__row">
         <NTooltip
-          :disabled="!isSidebarCollapsed || showUserDropdown"
+          :disabled="!isSidebarCollapsed"
           placement="right"
           :show-arrow="false"
           :theme-overrides="sidebarTooltipTheme"
         >
           <template #trigger>
-            <button
-              type="button"
-              class="sidebar-control w-full flex items-center justify-between px-3 py-2.5 outline-none transition-colors duration-150"
-              style="--focus-ring: var(--theme-primary)"
-              aria-haspopup="true"
-              :aria-expanded="showUserDropdown"
-              :aria-label="isSidebarCollapsed ? `管理员：${userStore.username || '未登录'}` : undefined"
-              @click="toggleUserDropdown"
+            <div
+              class="sidebar-user__identity"
+              :tabindex="isSidebarCollapsed ? 0 : undefined"
+              :aria-label="isSidebarCollapsed ? `${userStore.username || '未登录'} · ${userRoleLabel} · ${connectionStatus.text}` : undefined"
             >
-              <div class="flex items-center gap-3 overflow-hidden">
-                <div class="farm-avatar-ring relative h-9 w-9 shrink-0 overflow-hidden rounded-full shadow-md" style="background: var(--ui-primary-fill); padding: 2px;">
-                  <div class="admin-avatar h-full w-full flex items-center justify-center overflow-hidden rounded-full bg-gray-200 dark:bg-gray-600">
-                    <img
-                      v-if="userAvatar && userAvatar !== failedUserAvatar"
-                      :key="userAvatar"
-                      :src="userAvatar"
-                      alt=""
-                      class="h-full w-full object-cover"
-                      @error="handleUserAvatarError"
-                    >
-                    <span v-else class="i-carbon-user-avatar text-xl text-gray-500 dark:text-gray-300" aria-hidden="true" />
-                  </div>
-                  <div v-if="userStore.userInfo?.role === 'admin'" class="admin-star absolute z-10 h-4 w-4 flex items-center justify-center rounded-full text-[8px] shadow-sm -right-1 -top-1">
-                    <span>&#9733;</span>
-                  </div>
+              <div class="farm-avatar-ring relative h-9 w-9 shrink-0 overflow-hidden rounded-full">
+                <div
+                  class="admin-avatar h-full w-full flex items-center justify-center overflow-hidden rounded-full bg-gray-200 dark:bg-gray-600"
+                  :class="{ 'is-admin-brand': userStore.userInfo?.role === 'admin' }"
+                >
+                  <img
+                    v-if="userAvatar && userAvatar !== failedUserAvatar"
+                    :key="userAvatar"
+                    :src="userAvatar"
+                    alt=""
+                    class="h-full w-full object-cover"
+                    :class="{ 'is-admin-brand': userStore.userInfo?.role === 'admin' }"
+                    @error="handleUserAvatarError"
+                  >
+                  <span v-else class="i-carbon-user-avatar text-xl text-gray-500 dark:text-gray-300" aria-hidden="true" />
                 </div>
-                <div v-show="!isSidebarCollapsed" class="min-w-0 flex flex-col items-start">
-                  <span class="font-body w-full truncate text-left text-sm font-medium">
-                    {{ userStore.username || '未登录' }}
+                <span
+                  v-if="isSidebarCollapsed"
+                  class="sidebar-user__status-dot"
+                  :class="[connectionStatus.color, { 'animate-pulse': connectionStatus.pulse }]"
+                  aria-hidden="true"
+                />
+              </div>
+              <div v-show="!isSidebarCollapsed" class="min-w-0 flex flex-col items-start">
+                <span class="font-body w-full truncate text-left text-sm font-medium">
+                  {{ userStore.username || '未登录' }}
+                </span>
+                <div class="mt-0.5 flex items-center gap-1.5">
+                  <span class="admin-badge text-[10px] leading-tight font-medium">
+                    {{ userRoleLabel }}
                   </span>
-                  <div class="mt-0.5 flex items-center gap-1.5">
-                    <span
-                      class="admin-badge rounded-lg px-1.5 py-0.2 text-[10px] leading-tight font-medium"
-                    >
-                      {{ userRoleLabel }}
-                    </span>
-                  </div>
                 </div>
               </div>
-              <div
-                v-show="!isSidebarCollapsed"
-                class="i-carbon-chevron-down text-gray-400 transition-transform duration-200"
-                :class="{ 'rotate-180': showUserDropdown }"
-              />
-            </button>
+            </div>
           </template>
           <div class="sidebar-tooltip-content">
-            <strong>{{ userStore.username || '未登录' }}</strong>
-            <span>{{ userRoleLabel }} · 点击查看账户菜单</span>
+            <strong>{{ userStore.username || '未登录' }} · {{ userRoleLabel }}</strong>
+            <span>{{ connectionStatus.text }} · 运行 {{ uptime }}</span>
+            <span>Web v{{ version }}<template v-if="serverVersion"> · Core v{{ serverVersion }}</template></span>
           </div>
         </NTooltip>
 
-        <!-- User Dropdown Menu -->
-        <div
-          v-if="showUserDropdown"
-          class="sidebar-user-menu sidebar-dropdown absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden py-1"
-        >
-          <div class="border-b border-gray-100/60 px-4 py-2 dark:border-gray-700/60">
-            <div class="text-sm text-gray-900 font-medium dark:text-white">
-              {{ userStore.username }}
-            </div>
-            <div class="text-xs text-gray-500 dark:text-gray-400">
-              {{ userRoleLabel }}
-            </div>
-          </div>
-          <div class="py-1">
-            <NButton class="sidebar-menu-button" quaternary block @click="showUserDropdown = false; appStore.notificationsOpen = true">
-              <div class="i-carbon-notification" />
-              <span>通知中心</span>
-            </NButton>
-            <RouterLink
-              v-if="userStore.userInfo?.role === 'admin'"
-              :to="{ path: '/settings', query: { tab: 'system' }, hash: '#admin-credentials' }"
-              @click="showUserDropdown = false"
-            >
-              <NButton class="sidebar-menu-button" quaternary block>
-                <div class="i-carbon-password" />
-                <span>管理员登录设置</span>
+        <div class="sidebar-user__actions">
+          <NTooltip
+            v-if="userStore.userInfo?.role === 'user'"
+            :disabled="!isSidebarCollapsed"
+            placement="right"
+            :show-arrow="false"
+            :theme-overrides="sidebarTooltipTheme"
+          >
+            <template #trigger>
+              <NButton
+                class="sidebar-user__action"
+                quaternary
+                circle
+                aria-label="兑换卡密"
+                title="兑换卡密"
+                @click="showVoucherRedeem = true"
+              >
+                <span class="i-carbon-ticket" aria-hidden="true" />
               </NButton>
-            </RouterLink>
-            <NButton v-if="userStore.userInfo?.role === 'user'" class="sidebar-menu-button" quaternary block @click="showUserDropdown = false; showVoucherRedeem = true">
-              <div class="i-carbon-ticket" />
-              <span>兑换卡密</span>
-            </NButton>
-            <NButton
-              class="sidebar-menu-button"
+            </template>
+            兑换卡密
+          </NTooltip>
 
-              quaternary block
-              type="error"
-              @click="handleLogout"
-            >
-              <div class="i-carbon-logout" />
-              <span>退出登录</span>
-            </NButton>
-          </div>
+          <NTooltip
+            :disabled="!isSidebarCollapsed"
+            placement="right"
+            :show-arrow="false"
+            :theme-overrides="sidebarTooltipTheme"
+          >
+            <template #trigger>
+              <NButton
+                class="sidebar-user__logout"
+                quaternary
+                circle
+                aria-label="退出登录"
+                title="退出登录"
+                @click="handleLogout"
+              >
+                <span class="i-carbon-logout" aria-hidden="true" />
+              </NButton>
+            </template>
+            退出登录
+          </NTooltip>
         </div>
-        <PanelVoucherRedeem v-if="userStore.userInfo?.role === 'user'" v-model="showVoucherRedeem" />
       </div>
+      <PanelVoucherRedeem v-if="userStore.userInfo?.role === 'user'" v-model="showVoucherRedeem" />
     </div>
 
     <!-- Token Display (All Users) -->
@@ -742,7 +739,7 @@ async function copyToken() {
       </NTooltip>
       <div
         v-show="showTokenDropdown"
-        class="sidebar-token__details px-1 pt-2 transition-all"
+        class="sidebar-token__details px-1 pt-2"
       >
         <div class="token-field" :class="{ 'is-revealed': tokenVisible }">
           <code class="token-field__value">
@@ -771,80 +768,41 @@ async function copyToken() {
       </div>
     </div>
 
-    <!-- Footer Status -->
-    <div class="sidebar-footer relative p-4">
-      <template v-if="!isSidebarCollapsed">
-        <div class="mb-2 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-          <div class="flex items-center gap-1.5">
-            <div
-              class="h-2 w-2 rounded-full"
-              :class="[connectionStatus.color, { 'animate-pulse': connectionStatus.pulse }]"
-            />
-            <span>{{ connectionStatus.text }}</span>
-          </div>
-          <span>{{ uptime }}</span>
+    <!-- Footer Status (expanded only; collapsed rail integrates status & version into the user avatar tooltip) -->
+    <div v-if="!isSidebarCollapsed" class="sidebar-footer relative p-4">
+      <div class="mb-2 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+        <div class="flex items-center gap-1.5">
+          <div
+            class="h-2 w-2 rounded-full"
+            :class="[connectionStatus.color, { 'animate-pulse': connectionStatus.pulse }]"
+          />
+          <span>{{ connectionStatus.text }}</span>
         </div>
-        <div class="mt-1 flex flex-col gap-0.5 text-xs text-gray-400 font-mono">
-          <div class="flex items-center justify-between opacity-50">
-            <div class="flex items-center gap-2">
-              <span>Web v{{ version }}</span>
-              <a
-                href="https://github.com/Foch0x97/Farm-Helper"
-                target="_blank"
-                rel="noopener noreferrer"
-                title="开源地址"
-                class="inline-flex items-center text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-gray-300"
-              >
-                <div class="i-carbon-logo-github text-base" />
-              </a>
-            </div>
-            <span v-if="serverVersion">Core v{{ serverVersion }}</span>
-          </div>
-        </div>
-      </template>
-      <div v-else class="sidebar-footer__compact">
-        <NTooltip placement="right" :show-arrow="false" :theme-overrides="sidebarTooltipTheme">
-          <template #trigger>
-            <span class="sidebar-footer__icon" tabindex="0" :aria-label="`连接状态：${connectionStatus.text}`">
-              <span class="i-carbon-connection-signal text-lg" />
-              <span
-                class="sidebar-status-dot"
-                :class="[connectionStatus.color, { 'animate-pulse': connectionStatus.pulse }]"
-              />
-            </span>
-          </template>
-          <div class="sidebar-tooltip-content">
-            <strong>{{ connectionStatus.text }}</strong>
-            <span>服务运行时长 {{ uptime }}</span>
-          </div>
-        </NTooltip>
-
-        <NTooltip placement="right" :show-arrow="false" :theme-overrides="sidebarTooltipTheme">
-          <template #trigger>
+        <span>{{ uptime }}</span>
+      </div>
+      <div class="mt-1 flex flex-col gap-0.5 text-xs text-gray-400 font-mono">
+        <div class="flex items-center justify-between opacity-50">
+          <div class="flex items-center gap-2">
+            <span>Web v{{ version }}</span>
             <a
-              class="sidebar-footer__icon"
               href="https://github.com/Foch0x97/Farm-Helper"
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="查看项目版本与开源地址"
+              title="开源地址"
+              class="inline-flex items-center text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-gray-300"
             >
-              <span class="i-carbon-information text-lg" />
+              <div class="i-carbon-logo-github text-base" />
             </a>
-          </template>
-          <div class="sidebar-tooltip-content">
-            <strong>版本信息</strong>
-            <span>Web v{{ version }}</span>
-            <span v-if="serverVersion">Core v{{ serverVersion }}</span>
-            <span>点击访问开源地址</span>
           </div>
-        </NTooltip>
+          <span v-if="serverVersion">Core v{{ serverVersion }}</span>
+        </div>
       </div>
     </div>
   </aside>
 
-  <!-- Overlay for mobile when sidebar is open -->
+  <!-- Overlay for closing open flyouts -->
   <div
-    v-if="showAccountDropdown || showUserDropdown || showTokenDropdown"
+    v-if="showAccountDropdown || showTokenDropdown"
     class="fixed inset-0 z-40 bg-transparent"
     @click="closeFlyouts"
   />
@@ -877,15 +835,241 @@ async function copyToken() {
     width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+.sidebar-brand,
+.sidebar-section,
+.sidebar-token,
+.sidebar-footer {
+  flex-shrink: 0;
+}
+
 .sidebar-brand {
-  min-height: 62px;
-  border-bottom: 1px solid var(--ui-border);
-  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  min-height: 64px;
+  gap: 6px;
+  padding-inline: 14px;
+  border: 0;
 }
 
 .brand-mark {
   flex: none;
-  filter: drop-shadow(0 2px 6px rgba(45, 122, 83, 0.22));
+}
+
+.sidebar-brand__identity {
+  min-height: 44px;
+  gap: 8px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 8px;
+  touch-action: manipulation;
+  transition: color 0.15s ease;
+}
+
+.sidebar-brand__identity > span {
+  font-size: 13px;
+}
+
+.sidebar-brand__identity:hover {
+  color: var(--ui-primary);
+}
+
+.sidebar-brand__identity:focus-visible,
+.sidebar-control:focus-visible,
+.sidebar-token__trigger:focus-visible,
+.sidebar-nav__link:focus-visible,
+.sidebar-user__identity:focus-visible,
+.sidebar-relogin-btn:focus-visible,
+.token-field__action:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--ui-primary) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.sidebar-collapse,
+.sidebar-user__action,
+.sidebar-user__logout {
+  flex: none;
+}
+
+.sidebar-user__logout {
+  color: var(--ui-muted);
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.sidebar-user__logout:hover {
+  color: var(--ui-danger);
+  background: var(--ui-danger-soft);
+}
+
+.sidebar-section {
+  border: 0;
+  padding: 0 14px 10px;
+}
+
+.sidebar-control {
+  border: 0;
+  border-radius: 10px;
+  color: var(--ui-ink);
+  background: transparent;
+  min-height: 54px;
+  transition: background-color 0.15s ease;
+}
+
+.sidebar-control:hover {
+  background: var(--ui-surface-solid);
+}
+
+.sidebar-dropdown {
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  color: var(--ui-ink);
+  background: var(--ui-surface-strong);
+  box-shadow: var(--ui-shadow-lg);
+}
+
+.sidebar-dropdown span.rounded-lg,
+.sidebar-control span.rounded-lg {
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-dropdown .min-w-0 > .flex {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.sidebar-nav {
+  min-height: 0;
+  flex: 1 1 auto;
+  padding: 0 12px 16px;
+}
+
+.sidebar-group-label {
+  margin: 0;
+  padding: 10px 12px 8px;
+  color: var(--ui-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.sidebar-nav-group + .sidebar-nav-group {
+  margin-top: 12px;
+}
+
+.sidebar-nav__link {
+  min-height: 38px;
+  padding: 8px 12px;
+  font-size: 13px;
+  margin-bottom: 3px;
+}
+
+nav a:hover {
+  background: var(--ui-primary-soft);
+}
+
+.nav-icon {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  color: var(--ui-muted);
+}
+
+.router-link-active,
+.router-link-exact-active {
+  background: var(--ui-primary-fill) !important;
+  color: #fff !important;
+  font-weight: var(--fw-600);
+  box-shadow: none !important;
+  border-radius: 8px;
+  opacity: 1 !important;
+}
+
+.router-link-active .nav-icon,
+.router-link-exact-active .nav-icon {
+  color: #fff;
+}
+
+.sidebar-user {
+  padding: 10px 14px;
+  border-top: 1px solid var(--ui-border);
+}
+
+.sidebar-user__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 48px;
+  padding: 4px 2px 4px 6px;
+}
+
+.sidebar-user__identity {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 10px;
+}
+
+.sidebar-user__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.sidebar-user__status-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--ui-bg-soft);
+  border-radius: 999px;
+}
+
+.sidebar-user .farm-avatar-ring {
+  padding: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.admin-avatar {
+  background: var(--ui-surface-soft);
+}
+
+.admin-avatar.is-admin-brand {
+  background: #52c07b;
+}
+
+.admin-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.admin-avatar img.is-admin-brand {
+  transform: scale(1.38);
+}
+
+.admin-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--ui-violet-border);
+  border-radius: 999px;
+  color: var(--ui-violet-ink);
+  background: var(--ui-violet-soft);
+}
+
+.sidebar-token {
+  border: 0;
+  padding: 0 12px 4px;
 }
 
 .token-field {
@@ -896,7 +1080,7 @@ async function copyToken() {
   padding: 3px 3px 3px 10px;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-control);
-  background: var(--glass-input);
+  background: var(--ui-surface-solid);
 }
 
 .token-field__value {
@@ -943,109 +1127,19 @@ async function copyToken() {
   color: var(--ui-primary);
 }
 
-.token-field__action:focus-visible,
-.token-reset:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--ui-primary) 55%, transparent);
-  outline-offset: 1px;
-}
-
-.token-reset {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 6px;
-  padding: 4px 6px;
-  border-radius: 7px;
-  color: var(--ui-subtle);
-  font-size: 12px;
-  transition:
-    color 0.15s ease,
-    background-color 0.15s ease;
-}
-
-.token-reset:hover {
-  color: var(--ui-danger);
-  background: var(--ui-danger-soft);
-}
-
-.sidebar-control {
-  border: 1px solid var(--ui-border);
-  border-radius: 12px;
-  color: var(--ui-ink);
-  background: color-mix(in srgb, var(--ui-surface-strong) 56%, transparent);
-}
-
-.sidebar-control:hover {
-  border-color: var(--ui-border-strong);
-  background: color-mix(in srgb, var(--ui-surface-strong) 82%, transparent);
-}
-
-.sidebar-control:focus-visible,
-.sidebar-token__trigger:focus-visible,
-.sidebar-nav__link:focus-visible,
-.sidebar-footer__icon:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--ui-primary) 55%, transparent);
-  outline-offset: 2px;
-}
-
-.sidebar-dropdown {
-  border: 1px solid var(--ui-border);
-  border-radius: 12px;
-  color: var(--ui-ink);
-  background: var(--ui-surface-strong);
-  box-shadow:
-    inset 0 1px 0 var(--glass-highlight),
-    var(--ui-shadow-lg);
-}
-
 .sidebar-footer {
-  border-top: 1px solid var(--ui-border);
-  background: color-mix(in srgb, var(--ui-bg-soft) 58%, transparent);
-}
-
-.sidebar-footer__compact {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.sidebar-footer__icon {
-  position: relative;
-  width: 38px;
-  height: 38px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  color: var(--ui-muted);
-  transition:
-    color 0.15s ease,
-    background-color 0.15s ease;
-}
-
-.sidebar-footer__icon:hover {
-  color: var(--ui-primary);
-  background: var(--ui-primary-soft);
-}
-
-.sidebar-status-dot {
-  position: absolute;
-  right: 7px;
-  bottom: 7px;
-  width: 7px;
-  height: 7px;
-  border: 1.5px solid color-mix(in srgb, var(--ui-bg) 96%, transparent);
-  border-radius: 999px;
+  padding: 10px 20px 16px;
+  background: transparent;
+  border-top: 0;
 }
 
 .sidebar-tooltip-content {
-  min-width: 132px;
+  min-width: 144px;
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding-block: 1px;
-  line-height: 1.35;
+  line-height: 1.4;
 }
 
 .sidebar-tooltip-content strong {
@@ -1055,18 +1149,7 @@ async function copyToken() {
 
 .sidebar-tooltip-content span {
   font-size: 11px;
-  opacity: 0.78;
-}
-
-nav a:hover {
-  background: var(--ui-primary-soft);
-}
-
-.nav-icon {
-  width: 19px;
-  height: 19px;
-  flex: none;
-  color: var(--ui-muted);
+  opacity: 0.82;
 }
 
 .custom-scrollbar::-webkit-scrollbar {
@@ -1081,60 +1164,6 @@ nav a:hover {
 }
 .custom-scrollbar:hover::-webkit-scrollbar-thumb {
   background-color: rgba(156, 163, 175, 0.5);
-}
-
-.router-link-active {
-  background: var(--ui-primary-fill) !important;
-  color: #fff !important;
-  font-weight: var(--fw-600);
-  box-shadow: none !important;
-  border-radius: 8px;
-  opacity: 1 !important;
-}
-
-.router-link-active .nav-icon {
-  color: #fff;
-}
-
-.router-link-exact-active {
-  background: var(--ui-primary-fill) !important;
-  color: #fff !important;
-  font-weight: var(--fw-600);
-  box-shadow: none !important;
-  border-radius: 8px;
-  opacity: 1 !important;
-}
-
-.router-link-exact-active .nav-icon {
-  color: #fff;
-}
-
-/* Dropdown active item */
-.bg-green-50 {
-  background-color: color-mix(in srgb, var(--theme-primary) 10%, transparent) !important;
-}
-
-.dark\:bg-green-900\/10 {
-  background-color: color-mix(in srgb, var(--theme-primary) 15%, transparent) !important;
-}
-
-/* Farm avatar ring glow effect */
-.farm-avatar-ring {
-  transition: box-shadow 0.16s ease;
-}
-
-.farm-avatar-ring:hover {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--theme-primary) 18%, transparent);
-}
-
-.admin-badge {
-  color: #725d9e;
-  background: var(--ui-violet-soft);
-}
-
-.admin-star {
-  color: #8b6321;
-  background: var(--ui-warning-soft);
 }
 
 .sidebar-relogin-btn {
@@ -1184,195 +1213,21 @@ nav a:hover {
   background: rgba(107, 114, 128, 0.08);
 }
 
-@media (min-width: 1024px) {
-  .app-sidebar.is-collapsed {
-    width: 72px;
-  }
-
-  .app-sidebar.is-collapsed .sidebar-brand {
-    justify-content: center;
-    padding-inline: 0;
-  }
-
-  .app-sidebar.is-collapsed .sidebar-brand__identity {
-    justify-content: center;
-  }
-
-  .app-sidebar.is-collapsed .sidebar-section {
-    padding: 10px 11px;
-  }
-
-  .app-sidebar.is-collapsed .sidebar-control {
-    min-height: 48px;
-    justify-content: center;
-    padding: 5px;
-  }
-
-  .app-sidebar.is-collapsed .sidebar-dropdown {
-    width: 280px;
-    right: auto;
-    left: calc(100% + 12px);
-    top: 0;
-    margin-top: 0;
-  }
-
-  .app-sidebar.is-collapsed .sidebar-nav {
-    padding: 12px 10px;
-    scrollbar-width: none;
-  }
-
-  .app-sidebar.is-collapsed .sidebar-nav::-webkit-scrollbar {
-    width: 0;
-  }
-
-  .app-sidebar.is-collapsed .sidebar-nav__link {
-    min-height: 42px;
-    justify-content: center;
-    gap: 0;
-    padding: 10px;
-  }
-
-  .app-sidebar.is-collapsed .nav-icon {
-    width: 20px;
-    height: 20px;
-  }
-
-  .app-sidebar.is-collapsed .sidebar-token {
-    padding: 8px 11px;
-  }
-
-  .app-sidebar.is-collapsed .sidebar-token__trigger {
-    min-height: 42px;
-    justify-content: center;
-    padding: 0;
-  }
-
-  .app-sidebar.is-collapsed .sidebar-token__details {
-    position: absolute;
-    z-index: 50;
-    width: 280px;
-    left: calc(100% + 12px);
-    bottom: 0;
-    padding: 12px;
-    border: 1px solid var(--ui-border);
-    border-radius: 12px;
-    color: var(--ui-ink);
-    background: var(--ui-surface-strong);
-    box-shadow:
-      inset 0 1px 0 var(--glass-highlight),
-      var(--ui-shadow-lg);
-  }
-
-  .app-sidebar.is-collapsed .sidebar-footer {
-    padding: 8px 11px 10px;
-  }
-}
-
-.sidebar-brand {
-  min-height: 80px;
-  border: 0;
-  padding-inline: 22px;
-}
-.brand-mark {
-  filter: none;
-}
-.sidebar-brand__identity {
-  min-height: 44px;
-  color: inherit;
-  text-decoration: none;
-  border-radius: 6px;
-  touch-action: manipulation;
-}
-.sidebar-brand__identity:hover {
-  color: var(--ui-primary);
-}
-.sidebar-brand__identity:focus-visible {
-  outline: 2px solid var(--ui-primary);
-  outline-offset: 3px;
-}
-.sidebar-group-label {
-  margin: 0;
-  padding: 10px 12px 8px;
-  color: var(--ui-muted);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.5;
-}
-.sidebar-nav-group + .sidebar-nav-group {
-  margin-top: 12px;
-}
-.sidebar-brand,
-.sidebar-section,
-.sidebar-token,
-.sidebar-footer {
-  flex-shrink: 0;
-}
-.sidebar-section {
-  border: 0;
-  padding: 0 16px 10px;
-}
-.sidebar-control {
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  min-height: 58px;
-}
-.sidebar-control:hover {
-  background: var(--ui-surface-solid);
-}
-.sidebar-user {
-  padding-top: 12px;
-  border-top: 1px solid var(--ui-border);
-}
-.sidebar-user .sidebar-control {
-  min-height: 50px;
-}
-.sidebar-nav {
-  min-height: 0;
-  flex: 1 1 auto;
-  padding: 0 12px 16px;
-}
-.sidebar-nav__link {
-  min-height: 38px;
-  padding: 8px 12px;
-  font-size: 13px;
-  margin-bottom: 3px;
-}
-.sidebar-footer {
-  padding: 12px 22px 18px;
-  background: transparent;
-  border-top: 0;
-}
-.sidebar-token {
-  border: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-}
-.farm-avatar-ring {
-  box-shadow: none;
-}
-.admin-avatar {
-  background: var(--ui-surface-soft);
-}
 @media (max-height: 800px) {
   .sidebar-brand {
-    min-height: 64px;
-  }
-  .sidebar-group-label {
-    padding-top: 10px;
+    min-height: 58px;
   }
   .sidebar-footer {
     padding-bottom: 10px;
   }
 }
-@media (min-width: 1024px) {
-  .app-sidebar.is-collapsed .sidebar-user {
-    padding-top: 8px;
+
+@media (max-width: 1023px) {
+  .sidebar-nav__link {
+    min-height: 44px;
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .app-sidebar {
-    transition: none;
+  .sidebar-nav-group + .sidebar-nav-group {
+    margin-top: 8px;
   }
 }
 
@@ -1388,92 +1243,172 @@ nav a:hover {
     width: 240px;
     background: var(--ui-bg-soft);
   }
-  .sidebar-brand {
-    min-height: 64px;
-    gap: 6px;
-    padding-inline: 14px;
-  }
-  .sidebar-collapse {
-    flex: none;
-  }
-  .sidebar-brand__identity {
-    gap: 8px;
-  }
-  .sidebar-brand__identity > span {
-    font-size: 13px;
-  }
-  .sidebar-group-label {
-    padding-top: 10px;
-  }
-  .sidebar-footer {
-    margin-top: 0;
-  }
-  .app-sidebar.is-collapsed .sidebar-brand {
-    flex-direction: column;
-    padding-block: 12px 4px;
-    gap: 8px;
-  }
-  .app-sidebar.is-collapsed .sidebar-footer__compact {
-    flex-direction: column;
-  }
-}
-@media (max-width: 1023px) {
-  .sidebar-nav__link {
-    min-height: 44px;
-  }
-  .sidebar-nav-group + .sidebar-nav-group {
-    margin-top: 8px;
-  }
-}
-</style>
 
-<style scoped>
-.sidebar-user-menu {
-  top: auto;
-  bottom: calc(100% + 8px);
-  margin-top: 0;
-  max-height: calc(100dvh - 32px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-@media (min-width: 1024px) {
-  .app-sidebar.is-collapsed .sidebar-user-menu {
-    top: auto;
-    bottom: 0;
-    width: min(280px, calc(100vw - 96px));
+  /* Collapsed desktop precision tool rail */
+  .app-sidebar.is-collapsed {
+    width: 68px;
   }
-}
-</style>
 
-<style scoped>
-.sidebar-dropdown span.rounded-lg,
-.sidebar-control span.rounded-lg {
-  white-space: nowrap;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sidebar-dropdown .min-w-0 > .flex {
-  flex-wrap: nowrap;
-  min-width: 0;
-}
-.sidebar-user .farm-avatar-ring {
-  padding: 0 !important;
-}
-.admin-avatar img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transform: scale(1.16);
-}
-@media (min-width: 1024px) {
   .app-sidebar.is-collapsed .sidebar-brand {
     height: auto;
-    min-height: 104px;
-    padding-block: 20px 12px;
-    gap: 12px;
+    min-height: 0;
+    flex-direction: column;
     align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 14px 0 10px;
+    position: relative;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-brand::after {
+    content: '';
+    width: 24px;
+    height: 1px;
+    margin-top: 2px;
+    background: var(--ui-border);
+  }
+
+  .app-sidebar.is-collapsed .sidebar-brand__identity {
+    min-height: 36px;
+    width: 36px;
+    justify-content: center;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-section {
+    padding: 6px 12px 8px;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-control {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    margin-inline: auto;
+    justify-content: center;
+    padding: 0;
+    border-radius: 12px;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-control > div {
+    justify-content: center;
+    gap: 0;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-relogin-btn {
+    width: 40px;
+    height: 36px;
+    margin: 8px auto 0;
+    padding: 0;
+    justify-content: center;
+    border-radius: 10px;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-dropdown {
+    width: 280px;
+    right: auto;
+    left: calc(100% + 10px);
+    top: 0;
+    margin-top: 0;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-nav {
+    padding: 6px 12px 12px;
+    scrollbar-width: none;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-nav::-webkit-scrollbar {
+    width: 0;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-nav-group + .sidebar-nav-group {
+    position: relative;
+    margin-top: 14px;
+    padding-top: 14px;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-nav-group + .sidebar-nav-group::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 24px;
+    height: 1px;
+    transform: translateX(-50%);
+    background: var(--ui-border);
+  }
+
+  .app-sidebar.is-collapsed .sidebar-nav__link {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    margin: 0 auto 4px;
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+    border-radius: 10px;
+  }
+
+  .app-sidebar.is-collapsed .nav-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-user {
+    padding: 10px 0 8px;
+    border-top: 1px solid var(--ui-border);
+  }
+
+  .app-sidebar.is-collapsed .sidebar-user__row {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-user__identity {
+    flex: none;
+    justify-content: center;
+    padding: 2px;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-user__actions {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-token {
+    padding: 0 0 12px;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-token__trigger {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    margin-inline: auto;
+    justify-content: center;
+    padding: 0;
+    border-radius: 10px;
+  }
+
+  .app-sidebar.is-collapsed .sidebar-token__details {
+    position: absolute;
+    z-index: 50;
+    width: 280px;
+    left: calc(100% + 10px);
+    bottom: 8px;
+    padding: 12px;
+    border: 1px solid var(--ui-border);
+    border-radius: 12px;
+    color: var(--ui-ink);
+    background: var(--ui-surface-strong);
+    box-shadow: var(--ui-shadow-lg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar {
+    transition: none;
   }
 }
 </style>

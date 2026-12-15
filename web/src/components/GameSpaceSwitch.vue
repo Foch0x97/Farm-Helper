@@ -10,11 +10,11 @@ import { useAccountStore } from '@/stores/account'
 import { useAppStore } from '@/stores/app'
 import { useRanchStore } from '@/stores/ranch'
 
-defineProps<{ compact?: boolean; collapsed?: boolean }>()
+defineProps<{ compact?: boolean, collapsed?: boolean }>()
 
 const spaces = [
   { id: 'farm', label: '农场', icon: 'i-carbon-sprout' },
-  { id: 'ranch', label: '牧场', icon: 'i-fa-solid-paw' },
+  { id: 'ranch', label: '牧场', icon: 'i-farm-barn' },
 ] as const
 
 // 给目标页一次短暂的读取机会，较慢的请求继续使用页面自身的加载状态。
@@ -157,7 +157,9 @@ async function switchSpace(target: GameSpace) {
   color: var(--theme-text);
   font-size: 13px;
   font-weight: 600;
-  transition: background-color 150ms ease, color 150ms ease;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
 }
 
 .space-picker__button[aria-pressed='true'] {
@@ -183,6 +185,8 @@ async function switchSpace(target: GameSpace) {
   width: 100%;
 }
 @media (prefers-reduced-motion: reduce) {
-  .space-picker__button { transition:none; }
+  .space-picker__button {
+    transition: none;
+  }
 }
 </style>

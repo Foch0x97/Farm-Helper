@@ -28,10 +28,7 @@ const {
 const { autoPlantEmptyLands, getRemainingPlantDelayMs, runFertilizerByConfig } = require('./planting');
 const { isRipeningOnlyMode, runRipeningFertilizer } = require('./ripening');
 const { checkAndBuyFertilizerBoth } = require('../mall');
-// 延迟加载以打破循环依赖: visit-strategy → farm/index → scheduler → visit-strategy
-function inFarmQuietHours() {
-    return require('../friend/visit-strategy').inFarmQuietHours();
-}
+const { inFarmQuietHours } = require('../../utils/quiet-hours');
 
 // ============ 内部状态 ============
 let isCheckingFarm: boolean = false;

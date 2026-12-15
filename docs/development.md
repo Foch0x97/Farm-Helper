@@ -8,7 +8,7 @@
 | 后端 | Node.js、TypeScript、Express。Express 提供管理 API，Socket.IO 向面板推送账号状态和日志，Winston 记录服务端日志。 |
 | 游戏连接与账号任务 | `ws` 建立游戏 WebSocket 连接，`protobufjs` 编解码 Protobuf 消息。Node.js 子进程和 Worker 线程承载账号任务及游戏连接，独立会话宿主通过本地 IPC 与后端通信。 |
 | 数据存储 | 账号及设置保存在实例的本地数据目录。 |
-| 构建与发布 | pnpm Workspace 管理多包仓库，Turborepo 调度构建任务。Docker Compose 用于容器部署，`pkg` 用于生成独立可执行文件。 |
+| 构建与发布 | pnpm Workspace 管理多包仓库，Turborepo 调度构建任务。Docker Compose 用于容器部署，`tools/build-win-gui.cjs` 构建 Windows 单文件无黑框图形化 `Farm-Helper.exe`，`pkg` 用于生成 Linux/macOS 独立可执行文件。 |
 | 开发与检查 | ESLint 检查代码，`tsc` 和 `vue-tsc` 检查类型，前后端测试使用 Node.js 内置的 `node:test`。 |
 
 ## 项目结构
@@ -35,7 +35,9 @@ Farm-Helper/
 │       ├── stores/             # 账号状态、日志和页面数据
 │       └── views/              # 各功能页面
 ├── packages/session-contract/  # 服务间消息、运行路径和进程锁
-├── tools/                      # 部署管理、资源下载和协议分析
+├── tools/                      # 部署管理、Windows 图形化启动器、资源下载和协议分析
+│   ├── win-launcher/           # Windows 单文件无黑框图形化启动器源码（WPF + 原生通知 + 系统托盘）
+│   └── build-win-gui.cjs       # Windows 单文件图形化 Farm-Helper.exe 打包脚本
 ├── docs/                       # 专题文档和截图
 ├── docker-compose.yml          # 双服务部署配置
 ├── pnpm-workspace.yaml         # 工作区配置
@@ -44,7 +46,7 @@ Farm-Helper/
 
 ## 版本规则
 
-Web UI 有改动时，同一次提交更新 `web/package.json` 的 `version`，沿用 `YYYYMMDD` 日期格式。GitHub Releases 与 Docker Hub 使用同一个 `v主版本.次版本.修订号` 发布标签。
+核心（`core/package.json`）与 Web UI（`web/package.json`）各自独立维护 `version`，统一采用 `YYYYMMDD<小写英文字母>` 格式，其中 `YYYYMMDD` 为**该模块实际修改日期**（而非机械填写发布日期），同一修改日按顺序递增（如 `20261216a`、`20261216b`）。**仅在实际修改了对应模块时才更新该模块版本号**——例如只改前端时只更新 `web/package.json`，只改后端时只更新 `core/package.json`。每次发布前同步核对界面、文档与匿名截图（头像使用 `/icon.png`，账号名称使用「测试」，其余数据随机生成）。GitHub Releases 与 Docker Hub 可继续使用对应发布标签。
 
 ## 开发与检查
 
@@ -67,7 +69,8 @@ pnpm build
 | `pnpm build:web` / `pnpm build:core` | 分别构建网页和后端。 |
 | `pnpm -C web build:compressed` / `pnpm -C web build:analyze` | 构建时额外输出预压缩文件或包体分析报告。 |
 | `pnpm -C core test` / `pnpm -C web test` | 分别执行后端和前端测试。 |
-| `pnpm package:release` | 生成各平台的独立可执行文件，Windows 输出 `Farm-Helper.exe`。 |
+| `pnpm package:win-gui` | 构建 Windows 单文件无黑框图形化 `Farm-Helper.exe`（输出至 `releases/Farm-Helper.exe`）。 |
+| `pnpm package:release` | 生成各平台的独立可执行文件。 |
 
 ### 清理工作区
 

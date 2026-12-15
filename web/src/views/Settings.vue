@@ -30,6 +30,7 @@ import { useSettingStore } from '@/stores/setting'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
 import { useUserStore } from '@/stores/user'
+import { saveSettingsToAllAccounts } from '@/utils/bulk-account-settings'
 
 const fertilizerLandTypeOptions = [
   { label: '蓝晶土地', value: 'blue-crystal' },
@@ -354,6 +355,7 @@ const localStrategySettings = ref({
   plantDelaySeconds: 0,
   intervals: { farmMin: 2, farmMax: 5, friendMin: 10, friendMax: 15, protectDogHelpMin: 30, protectDogHelpMax: 30 },
   friendQuietHours: { enabled: false, start: '23:00', end: '07:00', continueFarm: true },
+  friendStealQuietHours: { enabled: false, start: '23:00', end: '07:00' },
 })
 
 const plantingStrategyOptions = [
@@ -835,6 +837,12 @@ function syncLocalStrategySettings() {
         continueFarm: true,
         ...(settings.value.friendQuietHours || {}),
       },
+      friendStealQuietHours: {
+        enabled: false,
+        start: '23:00',
+        end: '07:00',
+        ...(settings.value.friendStealQuietHours || {}),
+      },
     }))
     savedStrategySnapshot.value = JSON.stringify(localStrategySettings.value)
   }
@@ -932,6 +940,62 @@ function normalizeFertilizerLandTypes(input: unknown) {
   return normalized
 }
 
+function normalizeTravelInviteUids(value: unknown): string[] {
+  const rawList = Array.isArray(value)
+    ? value
+    : typeof value === 'string'
+      ? value.split(/[\s,，;；]+/)
+      : []
+  const normalized: string[] = []
+  for (const item of rawList) {
+    const uid = String(item ?? '').trim()
+    if (!/^[1-9]\d{4,19}$/.test(uid) || normalized.includes(uid))
+      continue
+    normalized.push(uid)
+  }
+  return normalized
+}
+
+function normalizeCloseFriendAutoGids(value: unknown): string[] {
+  const rawList = Array.isArray(value)
+    ? value
+    : typeof value === 'string'
+      ? value.split(/[\s,，;；]+/)
+      : []
+  const normalized: string[] = []
+  for (const item of rawList) {
+    const gid = String(item ?? '').trim()
+    if (!/^[1-9]\d*$/.test(gid) || normalized.includes(gid))
+      continue
+    normalized.push(gid)
+  }
+  return normalized
+}
+
+const defaultTravelAutomation = {
+  travel_auto_enabled: false,
+  travel_auto_claim_initial: true,
+  travel_auto_claim_letter: true,
+  travel_auto_claim_settle: true,
+  travel_auto_claim_pass: false,
+  journey_auto_claim_pass: false,
+  travel_auto_claim_album: true,
+  travel_auto_activate_collection: true,
+  travel_auto_claim_card: false,
+  travel_auto_guard_swap: false,
+  travel_auto_buy_food: false,
+  travel_auto_buy_allow_gold: true,
+  travel_auto_buy_allow_coupon: false,
+  travel_auto_buy_allow_diamond: false,
+  travel_auto_invite: false,
+  travel_auto_invite_uids: [] as string[],
+  close_friend_auto_enabled: false,
+  close_friend_auto_interval_minutes: 30,
+  close_friend_auto_place_item: false,
+  close_friend_auto_claim_reward: true,
+  close_friend_auto_gids: [] as string[],
+}
+
 const localAutomationSettings = ref({
   automation: {
     farm: false,
@@ -971,6 +1035,8 @@ const localAutomationSettings = ref({
     fertilizer_land_types: [...defaultFertilizerLandTypes],
     fertilizer_smart_seconds: 300,
     show_manual_fertilizer: true,
+    ...defaultTravelAutomation,
+    travel_auto_invite_uids: [] as string[],
   },
   fertilizerBuyOrganicCount: 10,
   fertilizerBuyOrganicThresholdHours: 10,
@@ -1011,7 +1077,7 @@ function syncLocalAutomationSettings() {
         task: false,
         sell: false,
         sell_gold_fruits: true,
-            friend_auto_accept: true,
+        friend_auto_accept: true,
         farm_push: false,
         land_upgrade: false,
         friend_steal: false,
@@ -1036,6 +1102,8 @@ function syncLocalAutomationSettings() {
         fertilizer_land_types: [...allFertilizerLandTypes],
         fertilizer_smart_seconds: 300,
         show_manual_fertilizer: true,
+        ...defaultTravelAutomation,
+        travel_auto_invite_uids: [],
       }
     }
     else {
@@ -1052,7 +1120,7 @@ function syncLocalAutomationSettings() {
         task: false,
         sell: false,
         sell_gold_fruits: true,
-            friend_auto_accept: true,
+        friend_auto_accept: true,
         farm_push: false,
         land_upgrade: false,
         friend_steal: false,
@@ -1077,6 +1145,8 @@ function syncLocalAutomationSettings() {
         fertilizer_land_types: [...allFertilizerLandTypes],
         fertilizer_smart_seconds: 300,
         show_manual_fertilizer: true,
+        ...defaultTravelAutomation,
+        travel_auto_invite_uids: [] as string[],
       }
       localAutomationSettings.value.automation = {
         ...defaults,
@@ -1084,6 +1154,8 @@ function syncLocalAutomationSettings() {
       }
     }
     localAutomationSettings.value.automation.fertilizer_land_types = normalizeFertilizerLandTypes(localAutomationSettings.value.automation.fertilizer_land_types)
+    localAutomationSettings.value.automation.travel_auto_invite_uids = normalizeTravelInviteUids(localAutomationSettings.value.automation.travel_auto_invite_uids)
+    localAutomationSettings.value.automation.close_friend_auto_gids = normalizeCloseFriendAutoGids(localAutomationSettings.value.automation.close_friend_auto_gids)
     if (localAutomationSettings.value.automation.fertilizer_smart_seconds === undefined) {
       localAutomationSettings.value.automation.fertilizer_smart_seconds = 300
     }
@@ -1112,10 +1184,13 @@ async function saveAutomationSettings() {
   automationSaving.value = true
   try {
     const source = localAutomationSettings.value
-    const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('maple_') && !key.startsWith('pet_') && key.startsWith('ranch_') === inRanch.value))
+    const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('maple_') && !key.startsWith('pet_') && !key.startsWith('journey_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
     const payload = inRanch.value ? { automation } : { ...JSON.parse(JSON.stringify(source)), automation }
-    if (!inRanch.value)
+    if (!inRanch.value) {
       payload.automation.fertilizer_land_types = normalizeFertilizerLandTypes(payload.automation.fertilizer_land_types)
+      payload.automation.travel_auto_invite_uids = normalizeTravelInviteUids(payload.automation.travel_auto_invite_uids)
+      payload.automation.close_friend_auto_gids = normalizeCloseFriendAutoGids(payload.automation.close_friend_auto_gids)
+    }
     const res = await settingStore.saveSettings(accountId, payload)
     if (accountId !== currentAccountId.value)
       return
@@ -1157,6 +1232,60 @@ async function saveAutomationSettings() {
   finally {
     if (accountId === currentAccountId.value)
       automationSaving.value = false
+  }
+}
+
+const bulkSaveTarget = ref<'strategy' | 'automation' | null>(null)
+const bulkSaving = ref(false)
+const canBulkSaveAccounts = computed(() => (accountStore.accounts || []).length > 1)
+
+function buildStrategyPayload() {
+  const payload = JSON.parse(JSON.stringify(localStrategySettings.value))
+  if (payload.plantingStrategy === 'bag_priority') {
+    bagSortRequestRevision++
+    payload.bagSeedPriority = mergeVisibleBagSeedOrder(normalizeVisibleBagSeedOrder(payload.bagSeedPriority))
+  }
+  return payload
+}
+
+function buildAutomationPayload() {
+  const source = localAutomationSettings.value
+  const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('maple_') && !key.startsWith('pet_') && !key.startsWith('journey_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
+  const payload = inRanch.value ? { automation } : { ...JSON.parse(JSON.stringify(source)), automation }
+  if (!inRanch.value) {
+    payload.automation.fertilizer_land_types = normalizeFertilizerLandTypes(payload.automation.fertilizer_land_types)
+    payload.automation.travel_auto_invite_uids = normalizeTravelInviteUids(payload.automation.travel_auto_invite_uids)
+    payload.automation.close_friend_auto_gids = normalizeCloseFriendAutoGids(payload.automation.close_friend_auto_gids)
+  }
+  return payload
+}
+
+async function confirmBulkSave() {
+  const target = bulkSaveTarget.value
+  if (!target || bulkSaving.value)
+    return
+  const allAccounts = accountStore.accounts || []
+  if (!allAccounts.length) {
+    bulkSaveTarget.value = null
+    return
+  }
+  bulkSaving.value = true
+  try {
+    const payload = target === 'strategy' ? buildStrategyPayload() : buildAutomationPayload()
+    const summary = await saveSettingsToAllAccounts(api, allAccounts, payload)
+    bulkSaveTarget.value = null
+    if (currentAccountId.value)
+      await loadStrategyData(currentAccountId.value)
+    if (summary.failed.length === 0) {
+      toast.success(`已同步保存到全部 ${summary.succeeded.length} 个账号`)
+    }
+    else {
+      const names = summary.failed.slice(0, 3).map(item => `${item.name}（${item.error || '失败'}）`).join('、')
+      showAlert(`已保存 ${summary.succeeded.length}/${summary.total} 个账号，失败：${names}`, 'danger')
+    }
+  }
+  finally {
+    bulkSaving.value = false
   }
 }
 
@@ -1679,7 +1808,7 @@ onBeforeUnmount(() => {
 
       <div class="settings-body">
         <h3 v-if="configuration" class="mb-4 flex flex-wrap items-center gap-2 text-lg text-gray-900 font-bold dark:text-gray-100">
-          <span :class="activeTab === 'strategy' ? 'i-fas-cog' : 'i-carbon-settings-adjust'" class="shrink-0 text-lg" aria-hidden="true" />
+          <span class="i-carbon-settings-adjust shrink-0 text-lg" aria-hidden="true" />
           {{ activeTab === 'strategy' ? '策略设置' : '自动控制' }}
           <span v-if="currentAccountName" class="ml-2 break-all text-sm text-gray-500 font-normal dark:text-gray-400">
             ({{ currentAccountName }})
@@ -1950,12 +2079,13 @@ onBeforeUnmount(() => {
                   :options="BAG_FALLBACK_STRATEGY_OPTIONS"
                   @change="handleBagFallbackStrategyChange"
                 />
-                <div class="setting-option flex-col items-start">
+                <div class="setting-option setting-option--with-note">
                   <BaseSwitch
                     v-model="localStrategySettings.bagSeedMultiLandReservationEnabled"
                     label="为高优先级多格种子预留土地"
+                    class="shrink-0"
                   />
-                  <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  <p class="setting-option__note">
                     开启后可能暂时留空部分土地，直到明确排在前面的多格种子凑齐连续布局。默认关闭。
                   </p>
                 </div>
@@ -2095,6 +2225,20 @@ onBeforeUnmount(() => {
                   label="静默时继续自家巡查"
                   :disabled="!localStrategySettings.friendQuietHours.enabled"
                 />
+                <div class="border-t pt-4 space-y-4 dark:border-gray-700">
+                  <BaseSwitch
+                    v-model="localStrategySettings.friendStealQuietHours.enabled" framed
+                    label="启用偷菜独立静默时段"
+                  />
+                  <QuietHoursFields
+                    v-model:start="localStrategySettings.friendStealQuietHours.start"
+                    v-model:end="localStrategySettings.friendStealQuietHours.end"
+                    :disabled="!localStrategySettings.friendStealQuietHours.enabled"
+                  />
+                  <p class="text-xs text-gray-500 dark:text-gray-400">
+                    仅在此时段跳过自动偷菜，不影响好友帮忙与自家巡查。
+                  </p>
+                </div>
               </div>
             </StrategySettingsCard>
 
@@ -2123,6 +2267,16 @@ onBeforeUnmount(() => {
 
             <div class="flex justify-end gap-2">
               <BaseButton
+                v-if="canBulkSaveAccounts"
+                variant="secondary"
+                size="sm"
+                :loading="bulkSaving && bulkSaveTarget === 'strategy'"
+                :disabled="strategySaving || bulkSaving"
+                @click="bulkSaveTarget = 'strategy'"
+              >
+                保存到所有账号
+              </BaseButton>
+              <BaseButton
                 variant="primary"
                 size="sm"
                 :loading="strategySaving"
@@ -2150,10 +2304,13 @@ onBeforeUnmount(() => {
             v-else
             v-model="localAutomationSettings"
             :saving="automationSaving"
+            :saving-all="bulkSaving && bulkSaveTarget === 'automation'"
+            :can-save-all="canBulkSaveAccounts"
             :in-ranch="inRanch"
             :fertilizer-land-type-options="fertilizerLandTypeOptions"
             :fertilizer-options="fertilizerOptions"
             @save="saveAutomationSettings"
+            @save-all="bulkSaveTarget = 'automation'"
           />
         </div>
 
@@ -2607,6 +2764,16 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+
+    <ConfirmModal
+      :show="!!bulkSaveTarget"
+      :title="bulkSaveTarget === 'strategy' ? '批量保存策略设置到所有账号' : '批量保存自动控制到所有账号'"
+      :message="`确定将当前${bulkSaveTarget === 'strategy' ? '策略设置' : '自动控制'}同步保存到全部 ${(accountStore.accounts || []).length} 个账号吗？会覆盖其他账号的同类配置。`"
+      confirm-text="确认同步保存"
+      :loading="bulkSaving"
+      @confirm="confirmBulkSave"
+      @cancel="bulkSaveTarget = null"
+    />
 
     <ConfirmModal
       :show="modalVisible"

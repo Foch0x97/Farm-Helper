@@ -137,3 +137,22 @@ test('calendar only claims configured, unclaimed season rewards', async () => {
     await assert.rejects(h.service.operateSolarCalendar('season', { id: 4 }));
     await assert.rejects(h.service.operateSolarCalendar('unknown', { id: 4 }));
 });
+
+test('calendar question bank covers winter tail terms with official answers', () => {
+    const fs = require('node:fs');
+    const srcJson = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/activity-data/solar-calendar.json'), 'utf8'));
+    const byId = new Map((srcJson.events || []).map(row => [Number(row.id), row]));
+    const expected = [
+        [406, '冬至', 0, 'A.汤圆'],
+        [407, '小寒', 0, 'A.梅花'],
+        [408, '腊八', 0, 'A.腊八粥'],
+        [409, '大寒', 1, 'B.最后一个'],
+    ];
+    for (const [id, name, idx, choice] of expected) {
+        const entry = byId.get(id);
+        assert.ok(entry, `missing solar term ${id} ${name}`);
+        assert.equal(entry.name, name);
+        assert.equal(entry.answer_index, idx);
+        assert.equal(entry.answer.split(';')[idx], choice);
+    }
+});

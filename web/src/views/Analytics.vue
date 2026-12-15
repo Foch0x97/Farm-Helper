@@ -294,7 +294,7 @@ function getSeedNameById(seedId: number) {
       </NTab>
       <NTab name="blacklist">
         <span class="inline-flex items-center gap-2">
-          <span class="i-carbon-user-x-ray" />黑名单
+          <span class="i-carbon-rule-cancelled" />黑名单
           <span v-if="blacklist.length" class="rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-700 dark:bg-red-900/50 dark:text-red-300">
             {{ blacklist.length }}
           </span>
@@ -467,7 +467,7 @@ function getSeedNameById(seedId: number) {
         <div class="border-b border-gray-200 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-700/50 sm:p-4">
           <div class="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div class="min-w-0 flex items-start gap-3 sm:items-center">
-              <span class="i-carbon-user-x-ray text-xl text-red-500" />
+              <span class="i-carbon-rule-cancelled text-xl text-red-500" />
               <div class="min-w-0">
                 <h3 class="text-gray-700 font-semibold dark:text-gray-300">
                   偷菜黑名单

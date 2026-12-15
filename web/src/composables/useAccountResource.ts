@@ -2,6 +2,10 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import { useAccountStore } from '@/stores/account'
 
+export interface AccountActionOptions {
+  reload?: boolean | (() => Promise<void>)
+}
+
 /** Discard stale responses when the selected account changes, including writes. */
 export function useAccountResource<T>(url: string) {
   const accounts = useAccountStore()
@@ -27,32 +31,41 @@ export function useAccountResource<T>(url: string) {
       if (!response.data.ok)
         throw new Error(response.data.error || '读取失败')
       data.value = response.data.data
-    } catch (e) {
+    }
+    catch (e) {
       if (request === revision)
         error.value = getApiErrorMessage(e)
-    } finally {
+    }
+    finally {
       if (request === revision)
         loading.value = false
     }
   }
-  async function act(path: string, body: unknown = {}) {
+  async function act(path: string, body: unknown = {}, options: AccountActionOptions = {}) {
     if (!accountId.value || busy.value)
       return
     const id = accountId.value
+    const reload = options.reload ?? true
     busy.value = true
     error.value = ''
     try {
       const response = await api.post(path, body, { headers: { 'x-account-id': id }, timeout: 90000 })
       if (!response.data.ok)
         throw new Error(response.data.error || '操作失败')
-      if (id === accountId.value)
-        await load()
+      if (id === accountId.value) {
+        if (typeof reload === 'function')
+          await reload()
+        else if (reload)
+          await load()
+      }
       return response.data.data
-    } catch (e) {
+    }
+    catch (e) {
       if (id === accountId.value)
         error.value = getApiErrorMessage(e)
       throw e
-    } finally {
+    }
+    finally {
       busy.value = false
     }
   }

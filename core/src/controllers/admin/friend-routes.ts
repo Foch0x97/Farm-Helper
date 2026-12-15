@@ -281,6 +281,72 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
         res.json({ ok: true, data: saved });
     });
 
+    // API: 好友不偷名单（正常帮忙，仅跳过自动偷菜）
+    app.get('/api/steal-blacklist', async (req: Request, res: Response) => {
+        const id = getAccId(ctx, req);
+        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        const gids = store.getStealBlacklist ? store.getStealBlacklist(id) : [];
+        let friendsList: any[] = [];
+        try {
+            if (ctx.provider && typeof ctx.provider.getFriends === 'function') {
+                friendsList = await ctx.provider.getFriends(id) || [];
+            }
+        } catch {
+            friendsList = [];
+        }
+        const friendMap = new Map<number, { name: string; avatarUrl: string }>();
+        for (const f of friendsList) {
+            const fGid = Number(f && f.gid);
+            if (fGid > 0) {
+                friendMap.set(fGid, {
+                    name: f.name || f.remark || '',
+                    avatarUrl: f.avatarUrl || f.avatar_url || '',
+                });
+            }
+        }
+        const list = gids.map((g: any) => {
+            const info = friendMap.get(Number(g)) || { name: '', avatarUrl: '' };
+            return { gid: Number(g), name: info.name || '', avatarUrl: info.avatarUrl || '' };
+        });
+        res.json({ ok: true, data: list });
+    });
+
+    app.post('/api/steal-blacklist/toggle', async (req: Request, res: Response) => {
+        const id = getAccId(ctx, req);
+        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        const gid = Number((req.body || {}).gid);
+        if (!Number.isFinite(gid) || gid <= 0) return res.status(400).json({ ok: false, error: 'Missing gid' });
+        const current = store.getStealBlacklist ? store.getStealBlacklist(id) : [];
+        const next = current.includes(gid) ? current.filter((g: number) => g !== gid) : [...current, gid];
+        const savedGids = store.setStealBlacklist ? store.setStealBlacklist(id, next) : next;
+        if (ctx.provider && typeof ctx.provider.broadcastConfig === 'function') {
+            ctx.provider.broadcastConfig(id);
+        }
+        let friendsList: any[] = [];
+        try {
+            if (ctx.provider && typeof ctx.provider.getFriends === 'function') {
+                friendsList = await ctx.provider.getFriends(id) || [];
+            }
+        } catch {
+            friendsList = [];
+        }
+        const friendMap = new Map<number, { name: string; avatarUrl: string }>();
+        for (const f of friendsList) {
+            const fGid = Number(f && f.gid);
+            if (fGid > 0) {
+                friendMap.set(fGid, {
+                    name: f.name || f.remark || '',
+                    avatarUrl: f.avatarUrl || f.avatar_url || '',
+                });
+            }
+        }
+        const saved = savedGids.map((g: any) => {
+            const info = friendMap.get(Number(g)) || { name: '', avatarUrl: '' };
+            return { gid: Number(g), name: info.name || '', avatarUrl: info.avatarUrl || '' };
+        });
+        res.json({ ok: true, data: saved });
+    });
+
     // ============ 好友GID管理 API ============
 
     // 获取已知好友GID设置

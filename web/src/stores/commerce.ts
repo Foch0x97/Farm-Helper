@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import { formatPurchaseToast } from '@/utils/reward-toast'
 
 export interface CommerceItemDto {
   id: number
@@ -201,10 +202,18 @@ export const useCommerceStore = defineStore('commerce', () => {
         return false
       if (version === requestVersion)
         mall.value = catalog
-      const rewards = (response.data.data.purchase?.rewards || [])
-        .map((item: CommerceItemDto) => `${item.name} x${item.count}`)
-        .join('、')
-      notice.value = (rewards ? `购买成功：${rewards}` : '购买成功') + (!catalog ? '；请刷新商城确认最新状态' : '')
+      const rawRewards = (response.data.data.purchase?.rewards || []) as CommerceItemDto[]
+      const fallbackRewards = goods.rewards.length
+        ? goods.rewards.map(item => ({ id: item.id, name: item.name, count: item.count * count }))
+        : [{ id: goods.id, name: goods.name, count }]
+      const costItem = !goods.isFree && goods.price.count > 0
+        ? { id: goods.price.id, name: goods.price.name, count: goods.price.count * count }
+        : null
+      notice.value = formatPurchaseToast(rawRewards.length ? rawRewards : fallbackRewards, {
+        cost: costItem,
+        fallback: `购买成功：${goods.name} ×${count}`,
+        suffix: !catalog ? '；请刷新商城确认最新状态' : '',
+      })
       return true
     }
     catch (cause: any) {
@@ -271,12 +280,7 @@ export const useCommerceStore = defineStore('commerce', () => {
       const purchase = response.data.data.purchase as { reward?: CommerceItemDto, price?: CommerceItemDto } | undefined
       const reward = purchase?.reward
       const price = purchase?.price
-      if (reward && price)
-        notice.value = `购买成功：获得 ${reward.name} x${reward.count}，花费 ${price.count.toLocaleString()} ${price.name}`
-      else if (reward)
-        notice.value = `购买成功：获得 ${reward.name} x${reward.count}`
-      else
-        notice.value = '购买成功'
+      notice.value = formatPurchaseToast(reward ? [reward] : [], { cost: price })
       return true
     }
     catch (cause: any) {

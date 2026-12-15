@@ -1,10 +1,12 @@
 import crypto from 'node:crypto';
 import { getNativeWxLoginCode } from './native-protocol';
-import type { WxCredentials, LoginChannel } from './credentials';
+import type { LoginChannel, WxCredentials } from './credentials';
+import { CookieJar, httpRequest } from './channels/http';
+import type { WsKeepAlive } from './channels/ws';
 
 const QR_CONNECT_URL = 'https://open.weixin.qq.com/connect/qrconnect';
 const QR_IMAGE_BASE = 'https://open.weixin.qq.com/connect/qrcode/';
-const QR_POLL_URL = 'https://long.open.weixin.qq.com/connect/l/qrconnect';
+const QR_POLL_URL = 'https://lp.open.weixin.qq.com/connect/l/qrconnect';
 const CALLBACK_URL = 'https://yybadaccess.3g.qq.com/pc_yyb/pcyyb_oauth';
 const LOGIN_BUFFER_URL = 'https://yybadaccess.3g.qq.com/pc_yyb_auth/pcyyb_get_wx_login_buffer_auth';
 const USER_INFO_URL = 'https://yybadaccess.3g.qq.com/pc_yyb/pcyyb_get_user_info';
@@ -19,6 +21,10 @@ export interface WxLoginSession {
     clientGuid?: string;
     oauthState?: string;
     cookies: Map<string, string>;
+    jar?: CookieJar;
+    requestHeaders?: Record<string, string>;
+    lastPollCode?: string;
+    keepAlive?: WsKeepAlive;
     uuid: string;
     oauthCode?: string;
     openid?: string;
@@ -58,8 +64,8 @@ export async function request(url: string, cookies: Map<string, string>, init: R
         let body = init.body;
         for (let redirects = 0; redirects <= 5; redirects++) {
             const headers = new Headers(init.headers);
-            headers.set('User-Agent', USER_AGENT);
-            if (cookies.size) headers.set('Cookie', cookieHeader(cookies));
+            if (!headers.has('User-Agent')) headers.set('User-Agent', USER_AGENT);
+            if (cookies.size && !headers.has('Cookie')) headers.set('Cookie', cookieHeader(cookies));
             const response = await fetch(currentUrl, { ...init, method, body, headers, redirect: 'manual', signal: controller.signal });
             storeCookies(cookies, response.headers);
             const location = response.headers.get('location');
@@ -187,16 +193,34 @@ export class WxLoginService {
     }
 
     async poll(session: WxLoginSession): Promise<ScanStatus> {
-        if (session.oauthCode) return 'authorized';
-        const params = new URLSearchParams({ uuid: session.uuid, _: String(Date.now()) });
-        const response = await request(`${QR_POLL_URL}?${params}`, session.cookies, {}, 35_000);
+        if (session.oauthCode || session.loginBuffer) return 'authorized';
+        const params = new URLSearchParams({ uuid: session.uuid });
+        if (session.lastPollCode === '404') params.set('last', '404');
+        else params.set('_', String(Date.now()));
+        const response = session.jar
+            ? await httpRequest(`${QR_POLL_URL}?${params}`, session.jar, {
+                timeout: 35_000,
+                headers: session.requestHeaders
+                    ? { ...session.requestHeaders, Referer: 'https://open.weixin.qq.com/', Accept: '*/*' }
+                    : undefined,
+            })
+            : await request(`${QR_POLL_URL}?${params}`, session.cookies, {}, 35_000);
         if (response.status < 200 || response.status >= 300) throw new Error(`WeChat QR polling failed (HTTP ${response.status})`);
         const body = response.body.toString('utf8');
         const errcode = /wx_errcode\s*=\s*(\d+)/.exec(body)?.[1];
+        if (errcode) session.lastPollCode = errcode;
         if (errcode === '408') return 'waiting';
         if (errcode === '404') return 'scanned';
-        if (errcode === '403') return 'cancelled';
-        if (errcode === '402') return 'expired';
+        if (errcode === '403') {
+            session.keepAlive?.close();
+            session.keepAlive = undefined;
+            return 'cancelled';
+        }
+        if (errcode === '402') {
+            session.keepAlive?.close();
+            session.keepAlive = undefined;
+            return 'expired';
+        }
         if (errcode === '405') {
             const code = /wx_code\s*=\s*'([^']+)'/.exec(body)?.[1];
             if (!code) throw new Error('WeChat authorization response did not include a code');
@@ -208,9 +232,13 @@ export class WxLoginService {
 
     async confirm(session: WxLoginSession): Promise<{ openid: string; loginBuffer: string }> {
         if (!session.oauthCode) throw new Error('Waiting for scan authorization');
-        const params = new URLSearchParams({ login_type: 'WX', code: session.oauthCode, state: 'web' });
+        const params = new URLSearchParams({ login_type: 'WX', code: session.oauthCode, state: session.oauthState || 'web' });
         const callback = await request(`${CALLBACK_URL}?${params}`, session.cookies);
-        if (callback.status < 200 || callback.status >= 400) throw new Error(`WeChat authorization callback failed (HTTP ${callback.status})`);
+        if (callback.status < 200 || callback.status >= 400) {
+            const detail = callback.body.toString('utf8').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+            const safeDetail = detail.replace(/(\b(?:access_token|refresh_token|token|code|openid)\s*[=:：]\s*)[^\s&,;]+/gi, '$1[已隐藏]');
+            throw new Error(`WeChat authorization callback failed (HTTP ${callback.status})${safeDetail ? `: ${safeDetail}` : ''}`);
+        }
         const nickname = extractNickname(callback.body);
         const openid = requiredCookie(session.cookies, 'openid');
         const accessToken = requiredCookie(session.cookies, 'accesstoken');
@@ -248,7 +276,12 @@ export class WxLoginService {
     }
 
     destroy(session: WxLoginSession): void {
+        session.keepAlive?.close();
+        session.keepAlive = undefined;
         session.cookies.clear();
+        session.jar?.clear();
+        session.requestHeaders = undefined;
+        session.lastPollCode = undefined;
         session.credentials = undefined;
         session.oauthCode = undefined;
         session.openid = undefined;

@@ -2,6 +2,7 @@
 import type { MallGoodsDto } from '@/stores/commerce'
 import { NButton } from 'naive-ui/es/button'
 import { computed, ref, watch } from 'vue'
+import { useToastStore } from '@/stores/toast'
 import { purchaseMaxCount } from '@/utils/purchase-count'
 import CommerceItemImage from './CommerceItemImage.vue'
 
@@ -17,7 +18,13 @@ const emit = defineEmits<{
   confirm: [count: number]
 }>()
 
+const toast = useToastStore()
 const count = ref(1)
+const limitCap = computed(() => purchaseMaxCount({
+  cap: props.goods?.batchMax,
+  limitRemaining: props.goods?.limit?.remaining ?? null,
+  costs: [],
+}))
 const maxCount = computed(() => purchaseMaxCount({
   cap: props.goods?.batchMax,
   limitRemaining: props.goods?.limit?.remaining ?? null,
@@ -31,15 +38,28 @@ const insufficient = computed(() => {
 })
 
 watch(() => [props.open, props.goods?.id], () => count.value = 1)
-watch(maxCount, () => setCount(count.value))
+watch(limitCap, () => setCount(count.value))
 
 function setCount(value: number) {
-  count.value = Math.max(1, Math.min(maxCount.value, Math.floor(value) || 1))
+  const cap = Math.max(1, limitCap.value)
+  count.value = Math.max(1, Math.min(cap, Math.floor(value) || 1))
 }
 function inputCount(event: Event) {
   const input = event.target as HTMLInputElement
   setCount(Number(input.value))
   input.value = String(count.value)
+}
+function handleConfirm() {
+  const goods = props.goods
+  if (!goods || props.pending)
+    return
+  if (insufficient.value) {
+    const currency = goods.price.name || '对应资源'
+    const balance = Number(goods.price.balance || 0)
+    toast.error(`${currency}不足：需要 ${totalCost.value.toLocaleString()} ${currency}，当前仅 ${balance.toLocaleString()} ${currency}`)
+    return
+  }
+  emit('confirm', count.value)
 }
 </script>
 
@@ -86,12 +106,12 @@ function inputCount(event: Event) {
             <span class="purchase-row__label">购买数量</span>
             <small v-if="goods.limit">{{ limitLabel || '限购' }} · 还可购买 {{ maxCount }} 份</small>
           </div>
-          <div class="stepper">
+          <div class="stepper" :class="{ 'is-invalid': insufficient }">
             <button type="button" title="减少" aria-label="减少" :disabled="pending || count <= 1" @click="setCount(count - 1)">
               <span class="i-carbon-subtract" />
             </button>
-            <input :value="count" inputmode="numeric" aria-label="购买数量" :disabled="pending || maxCount < 1" @input="inputCount">
-            <button type="button" title="增加" aria-label="增加" :disabled="pending || count >= maxCount" @click="setCount(count + 1)">
+            <input :value="count" inputmode="numeric" aria-label="购买数量" :disabled="pending || limitCap < 1" @input="inputCount">
+            <button type="button" title="增加" aria-label="增加" :disabled="pending || count >= limitCap" @click="setCount(count + 1)">
               <span class="i-carbon-add" />
             </button>
           </div>
@@ -121,7 +141,15 @@ function inputCount(event: Event) {
         <NButton :disabled="pending" @click="emit('close')">
           取消
         </NButton>
-        <NButton type="primary" :loading="pending" :disabled="pending || maxCount < 1 || insufficient || balanceUnknown || !goods.purchasable" @click="emit('confirm', count)">
+        <NButton
+          :type="insufficient ? 'default' : 'primary'"
+          :secondary="insufficient"
+          :class="{ 'purchase-confirm--muted': insufficient }"
+          :loading="pending"
+          :disabled="pending || limitCap < 1 || balanceUnknown || !goods.purchasable"
+          :aria-disabled="insufficient ? 'true' : undefined"
+          @click="handleConfirm"
+        >
           {{ pending ? '购买中' : goods.isFree ? '确认领取' : '确认购买' }}
         </NButton>
       </footer>
@@ -382,6 +410,22 @@ function inputCount(event: Event) {
   font-weight: var(--fw-600);
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+.stepper.is-invalid {
+  border-color: var(--ui-danger);
+  background: color-mix(in srgb, var(--ui-danger) 8%, var(--glass-input));
+}
+
+.stepper.is-invalid input {
+  border-inline-color: color-mix(in srgb, var(--ui-danger) 45%, transparent);
+  color: var(--ui-danger);
+}
+
+.purchase-confirm--muted {
+  color: var(--ui-muted) !important;
+  background-color: var(--ui-bg-soft) !important;
+  opacity: 0.8;
 }
 
 .purchase-error {

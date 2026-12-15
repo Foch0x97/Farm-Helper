@@ -36,7 +36,7 @@ docker compose up -d --no-build
 docker compose ps
 ```
 
-如需固定版本，在 `.env` 设置 `FARM_IMAGE=foch0x97/farm-helper:v1.1.0`。两个服务使用同一个镜像，面板会等待会话宿主就绪。
+如需固定版本，在 `.env` 设置 `FARM_IMAGE=foch0x97/farm-helper:v1.2.0`。两个服务使用同一个镜像，面板会等待会话宿主就绪。
 
 ### 从源码构建镜像
 
@@ -65,9 +65,25 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --no-buil
 
 以上变量在使用 `docker-compose.build.yml` 时生效，通过根目录 `.env` 或指定的环境文件覆盖。
 
-## 独立文件启动
+## 独立文件与 Windows 图形化启动器
 
-Windows 双击运行 `Farm-Helper.exe`。Linux/macOS 在终端进入文件所在目录，添加执行权限后启动。Linux x64 示例：
+### Windows 单文件图形化版本（推荐）
+
+下载单文件 `Farm-Helper.exe` 到任意目录直接双击运行（无需额外目录、无需安装 Node.js、无命令行黑框）：
+
+> **首次启动说明**：单文件版**首次启动时会自动将内置运行环境解压至系统本地缓存目录，耗时约 3～10 秒**（界面会提示并显示进度）；初始化完成后，后续启动均会直接秒开。账号配置与运行数据仍保存在 `Farm-Helper.exe` 同级的 `data/` 与 `runtime/` 目录中。
+
+- **修改端口**：默认 `3007`，支持修改为 `1024–65535` 内任意可用端口并自动记忆。
+- **局域网共享**：默认仅本机（`127.0.0.1`）访问；打开开关后切换为 `0.0.0.0`，界面自动展示并支持一键复制本机与局域网访问地址。
+- **Windows 原生通知**：默认开启，自动监听面板通知中心并将账号下线、微信重新授权、活动截止提醒、神秘商人到货、牧场福利及运行日报推送到 Windows 10/11 系统通知中心（以「经典农场助手」及项目图标归组），界面提供一键「测试」按钮。
+- **启动 / 停止 / 重启**：内置服务状态指示、一键打开浏览器面板、可折叠运行日志与系统托盘最小化；退出启动器时自动清理后台服务进程。
+- **项目与数据入口**：内置永久仓库链接（`https://github.com/Foch0x97/Farm-Helper`）、版本信息与数据目录（同级 `data/`、`runtime/`）快捷打开按钮。
+
+![Windows 图形化启动器界面，支持端口、局域网共享、原生通知与服务启停](images/current/win-launcher.jpg)
+
+### Linux / macOS 独立文件
+
+Linux/macOS 在终端进入文件所在目录，添加执行权限后启动。Linux x64 示例：
 
 ```bash
 chmod +x ./Farm-Helper-linux-x64

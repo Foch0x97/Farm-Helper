@@ -94,12 +94,27 @@ const currencies = computed(() => {
   }
   return [...result.values()]
 })
+function limitCap(good: RanchGood) {
+  return purchaseMaxCount({
+    cap: Number(good.maxCount ?? 999),
+    limitRemaining: good.remaining ?? null,
+    costs: [],
+  })
+}
 function maxCount(good: RanchGood) {
   return purchaseMaxCount({
     cap: Number(good.maxCount ?? 999),
     limitRemaining: good.remaining ?? null,
     costs: good.free ? [] : [{ count: good.price.count, balance: balanceOf(good) }],
   })
+}
+function shortageMessage(good: RanchGood | null, count: number) {
+  if (!good || good.free)
+    return '当前账号资源不足'
+  const balance = balanceOf(good)
+  if (balance == null)
+    return '余额未确认，请刷新商品'
+  return `${good.price.name}不足：需要 ${formatCount(scaled(good.price, count).count)} ${good.price.name}，当前仅 ${formatCount(balance)} ${good.price.name}`
 }
 function balanceOf(good: RanchGood) {
   return good.price.balance ?? state.value?.currencies?.find((c: any) => Number(c.id) === Number(good.price.id))?.count
@@ -133,7 +148,13 @@ function buy(good: RanchGood) {
   if (disabled.value || !good.available)
     return
   if (maxCount(good) < 1) {
-    toast.error(balanceOf(good) == null ? '余额未确认，请刷新商品' : `${good.price.name}余额不足`)
+    const balance = balanceOf(good)
+    if (balance == null) {
+      toast.error('余额未确认，请刷新商品')
+    }
+    else {
+      toast.error(`${good.price.name}不足：需要 ${formatCount(good.price.count)} ${good.price.name}，当前仅 ${formatCount(balance)} ${good.price.name}`)
+    }
     return
   }
   activeId.value = good.id
@@ -237,8 +258,10 @@ function priceCaption(good: RanchGood | null) {
             <NButton
               size="small"
               :type="maxCount(good) > 0 ? 'primary' : 'default'"
-              :secondary="!good.free"
-              :disabled="disabled || !good.available || maxCount(good) < 1"
+              :secondary="!good.free || maxCount(good) < 1"
+              :class="{ 'goods-card__buy-muted': good.available && maxCount(good) < 1 }"
+              :disabled="disabled || !good.available"
+              :aria-disabled="good.available && maxCount(good) < 1 ? 'true' : undefined"
               @click="buy(good)"
             >
               {{ good.adRequired ? '游戏内领取' : good.free ? '领取' : VERB[tab] }}
@@ -254,7 +277,9 @@ function priceCaption(good: RanchGood | null) {
       :name="active?.rewards && active.rewards.length > 1 ? activeName : active ? `${active.reward.name} ${formatRanchReward(active.reward)}` : ''"
       :image="active?.reward?.image"
       :caption="priceCaption(active)"
-      :max="active ? maxCount(active) : 1"
+      :max="active ? limitCap(active) : 1"
+      :affordable-max="active ? maxCount(active) : 1"
+      :shortage-message="count => shortageMessage(active, count)"
       :submit-text="activeVerb"
       :ready="!!active?.available && !disabled"
       @close="activeId = null"
@@ -515,6 +540,12 @@ function priceCaption(good: RanchGood | null) {
   margin: 0;
   color: var(--ui-muted);
   font-size: 12px;
+}
+
+.goods-card__buy-muted {
+  color: var(--ui-muted) !important;
+  background-color: var(--ui-bg-soft) !important;
+  opacity: 0.78;
 }
 
 @media (max-width: 720px) {

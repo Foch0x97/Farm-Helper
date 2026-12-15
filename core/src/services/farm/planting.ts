@@ -21,6 +21,8 @@ const {
     selectFutureLayoutReservation,
     getRegisteredLayout,
     registerLayout,
+    isReservationExpired,
+    getReservationMaxWaitMinutes,
     clearRegisteredLayout,
 } = require('./layout-reservation');
 const {
@@ -414,8 +416,15 @@ async function plantFromBagSeeds(landsToPlant: any[], landTypeById?: Map<number,
                     excludeLandIds: claimedLayoutLandIds,
                 })
                 : null;
-            if (!reservation) clearRegisteredLayout(seed.seedId);
-            if (reservation) {
+            if (reservation && isReservationExpired(seed.seedId, reservation.layout)) {
+                clearRegisteredLayout(seed.seedId);
+                const maxWaitMin = getReservationMaxWaitMinutes();
+                log('种植', `背包种子 ${seed.name} ${plantSize}x${plantSize} 预留等待超过 ${maxWaitMin} 分钟仍未清空，释放地块改种普通作物: ${reservation.layout.landIds.join(',')}`, {
+                    module: 'farm', event: '种植种子', result: 'reserve_expired', strategy: 'bag_priority',
+                    seedId: seed.seedId, plantSize, waitMinutes: maxWaitMin,
+                    targetLandIds: reservation.layout.landIds,
+                });
+            } else if (reservation) {
                 registerLayout(seed.seedId, reservation.layout);
                 reservation.layout.landIds.forEach((id: number) => claimedLayoutLandIds.add(toNum(id)));
                 reservedSeedIds.add(toNum(seed.seedId));
@@ -430,6 +439,7 @@ async function plantFromBagSeeds(landsToPlant: any[], landTypeById?: Map<number,
                     targetLandIds: reservation.layout.landIds,
                 });
             } else {
+                clearRegisteredLayout(seed.seedId);
                 log('种植', `背包种子 ${seed.name} ${reason}，已跳过`, {
                     module: 'farm', event: '种植种子', result: 'skip_no_layout', strategy: 'bag_priority',
                     seedId: seed.seedId, plantSize, emptyCount: remainingLandIds.length,

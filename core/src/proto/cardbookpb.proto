@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package gamepb.cardbookpb;
 
+import "corepb.proto";
+
 // 明信片卡册（CardBookService）协议。
 //
 // 项目内没有官方 .proto，字段号来自 2026-12-11 的两份 WebSocket 抓包
@@ -25,14 +27,21 @@ message GetCardBookRequest {
     int64 field_2 = 2;
 }
 
+message CardBookAlbum {
+    int32 book = 1;
+    repeated uint32 claimed = 2;
+}
+
 message GetCardBookReply {
     // 只下发已拥有的卡；卡册 0 张时回包就是 0 字节（早前的抓包实测）。
     repeated CardBookCard cards = 1;
+    repeated CardBookAlbum albums = 2;
 }
 
 message CardBookCard {
     int64 card_id = 1;   // 1700001 = 茶馆
     int64 count = 2;     // 持有张数，实测 1
+    int64 field_3 = 3;   // 1 = 新收录未查看（NEW 角标），ClearNewCards 之后消失
     int64 field_4 = 4;   // 1796984502，疑似获得时间戳
     int64 field_5 = 5;   // 1
     int64 field_6 = 6;   // 90003，疑似关联狗 id
@@ -58,7 +67,9 @@ message GetFriendCardCountsReply {
 
 message FriendCardCount {
     int64 uid = 1;
-    int64 count = 3;   // 该好友持有的张数
+    int64 count = 2;     // 该好友持有张数
+    int64 valid = 3;     // 是否可交易（1/0）
+    int64 unlocked = 4;  // 是否已解锁
 }
 
 // 用卡牌碎片解锁明信片：消耗数量见配置 Card.unlock_fragment_cost（10 / 20 不等）。
@@ -69,3 +80,83 @@ message UnlockCardByFragmentRequest {
 
 // 成功回包未抓到（本次三连点全部因碎片不足被拒），成功后的状态靠重新读背包判定。
 message UnlockCardByFragmentReply {}
+
+// 明信片收件箱：好友赠卡（kind=1）与好友求卡（kind=2）。
+message GetCardInboxRequest {}
+
+message GetCardInboxReply {
+    repeated CardInboxMessage messages = 1;
+}
+
+message CardInboxMessage {
+    string message = 1;
+    int64 kind = 2;
+    int64 uid = 3;
+    int64 card_id = 4;
+    int64 created_at = 5;
+    int64 dog_id = 6;
+    string nickname = 7;
+    int64 peer_dog_id = 8;
+}
+
+// 送卡与求卡共用请求结构。
+message CardOrderRequest {
+    string request = 1;
+    int64 uid = 2;
+    int64 card_id = 3;
+}
+
+message GiftCardReply {
+    CardBookCard card = 1;
+    int64 gifts_left = 2;
+}
+
+message RequestCardReply {
+    int64 ask_left = 1;
+}
+
+message ClaimCardGiftRequest {
+    string message = 1;
+}
+
+message ClaimCardGiftReply {
+    CardBookCard card = 1;
+    repeated corepb.Item rewards = 2;
+}
+
+message AgreeCardRequestRequest {
+    string message = 1;
+}
+
+message AgreeCardRequestReply {
+    CardBookCard card = 1;
+    int64 gifts_left = 2;
+}
+
+message RejectCardRequestRequest {
+    string message = 1;
+}
+
+message RejectCardRequestReply {}
+
+message ClearNewCardsRequest {
+    repeated int64 card_ids = 1;
+}
+
+message ClearNewCardsReply {
+    repeated int64 card_ids = 1;
+}
+
+// 领取明信片图册收集进度奖励（CardBookService.ClaimBookProgressReward）。
+// 2026-12-15 解密抓包（gate-obt 15:06/15:08）：请求体 4B 还原为 08 00 10 <档位序号 1..5>，
+// field_1 固定 0（需显式发 0，proto3 编码会省略默认值），reward 为档位序号 1..5（对应门槛 5/10/20/30/40）；
+// 回包 album.claimed 存的也是档位序号（如领第一档后返回 [1]）。
+message ClaimBookProgressRewardRequest {
+    int32 field_1 = 1;
+    int64 reward = 2;
+}
+
+message ClaimBookProgressRewardReply {
+    repeated corepb.Item items = 1;
+    CardBookAlbum album = 2;
+}

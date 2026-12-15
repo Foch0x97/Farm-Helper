@@ -4,8 +4,8 @@ import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import api from '@/api'
-import PetJourneyEntry from '@/components/PetJourneyEntry.vue'
 import { activityHasGameplay } from '@/components/activity/gameplays'
+import PetJourneyEntry from '@/components/PetJourneyEntry.vue'
 import { MAPLE_MARKET_ICON } from '@/constants/maple-market'
 import { useAccountStore } from '@/stores/account'
 import { normalizeActivityDirectory, useActivityCenterStore } from '@/stores/activity-center'
@@ -168,7 +168,9 @@ const displayActivities = computed<ActivityDirectoryItemDto[]>(() => {
   })
 })
 const journeyAvailable = ref(false)
-watch(currentAccountId, () => { journeyAvailable.value = false })
+watch(currentAccountId, () => {
+  journeyAvailable.value = false
+})
 const hasActivities = computed(() => displayActivities.value.length > 0 || journeyAvailable.value)
 
 function accountId() {
@@ -481,7 +483,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
             <span class="standing-chip__icon" :class="isNewbieActivity(activity) ? 'i-carbon-gift' : 'i-carbon-calendar'" aria-hidden="true" />
             <strong>{{ activity.name }}</strong>
             <span class="standing-chip__desc">{{ standingDescription(activity) }}</span>
-            <span class="standing-chip__meta">{{ standingPeriod(activity) }}<template v-if="isNewbieActivity(activity) && !activityCanOpen(activity)"> · 资格以游戏内为准</template></span>
+            <span class="standing-chip__meta">{{ standingPeriod(activity) }}</span>
             <span v-if="activityCanOpen(activity)" class="i-carbon-arrow-right" aria-hidden="true" />
           </component>
         </div>

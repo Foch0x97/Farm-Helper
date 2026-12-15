@@ -50,10 +50,10 @@ const stock = computed(() => {
   if (!currentAccountId.value || bagAccountId.value !== currentAccountId.value)
     return []
   return [
-    { id: 1011, label: '普通化肥', icon: 'i-fas-flask text-emerald-500', bucket: true },
-    { id: 1012, label: '有机化肥', icon: 'i-fas-vial text-emerald-500', bucket: true },
-    { id: 3001, label: '普通收藏点', icon: 'i-fas-bookmark text-violet-400' },
-    { id: 3002, label: '典藏收藏点', icon: 'i-fas-gem text-violet-400' },
+    { id: 1011, label: '普通化肥', icon: 'i-carbon-chemistry text-emerald-500', bucket: true },
+    { id: 1012, label: '有机化肥', icon: 'i-carbon-soil-moisture text-emerald-500', bucket: true },
+    { id: 3001, label: '普通收藏点', icon: 'i-carbon-bookmark text-violet-400' },
+    { id: 3002, label: '典藏收藏点', icon: 'i-carbon-gem text-violet-400' },
   ].map((item) => {
     const entry = dashboardItems.value.find(row => Number(row.id) === item.id)
     return { ...item, value: item.bucket ? formatFarmBucket(entry) : (Number(entry?.count) || 0).toLocaleString('zh-CN') }
@@ -836,7 +836,7 @@ onUnmounted(() => {
           <div class="personal-panel__scroll custom-scrollbar" role="region" aria-label="土地列表" tabindex="0">
             <div v-if="cleanableFarmSocialEvents.length > 0" class="mb-4 flex flex-wrap items-center justify-between gap-2 border border-emerald-200 rounded-xl bg-emerald-50/85 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-100">
               <span class="flex items-center gap-2">
-                <span class="i-carbon-pedestrian-child" />
+                <span class="i-carbon-clean" />
                 好友放置了 {{ cleanableFarmSocialEventNames }}，可一键务农，或选择土地后务农清理。
               </span>
             </div>

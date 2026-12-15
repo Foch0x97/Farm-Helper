@@ -26,8 +26,8 @@ const RanchActivityPanel = defineAsyncComponent(() => import('@/components/ranch
 // 与农场对应页面使用同样的分区：个人（牧场/设施/背包/任务）、图鉴、商城等。
 const SECTIONS: Record<Section, Tab[]> = {
   personal: [
-    { key: 'animals', label: '我的牧场', icon: 'i-carbon-pet-image-o', panel: RanchAnimalsPanel },
-    { key: 'facilities', label: '牧场设施', icon: 'i-carbon-building', panel: RanchFacilitiesPanel },
+    { key: 'animals', label: '我的牧场', icon: 'i-farm-barn', panel: RanchAnimalsPanel },
+    { key: 'facilities', label: '牧场设施', icon: 'i-carbon-home', panel: RanchFacilitiesPanel },
     { key: 'bag', label: '我的背包', icon: 'i-carbon-box', panel: RanchBagPanel },
     { key: 'tasks', label: '每日礼包', icon: 'i-carbon-gift', panel: RanchTaskPanel },
   ],

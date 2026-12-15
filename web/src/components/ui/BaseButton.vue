@@ -9,6 +9,7 @@ const props = defineProps<{
   size?: 'sm' | 'md' | 'lg'
   loading?: boolean
   disabled?: boolean
+  muted?: boolean
   block?: boolean
   to?: string
   href?: string
@@ -28,6 +29,8 @@ const naiveSize = computed<ButtonProps['size']>(() => {
 })
 
 const naiveType = computed<ButtonProps['type']>(() => {
+  if (props.muted)
+    return 'default'
   if (props.variant === 'danger')
     return 'error'
   if (props.variant === 'success')
@@ -54,6 +57,7 @@ function handleRouterClick(event: MouseEvent, navigate: (event?: MouseEvent) => 
   <NButton
     v-if="!to"
     class="base-button"
+    :class="{ 'base-button--muted': muted && !disabled }"
     :tag="href ? 'a' : 'button'"
     :href="href"
     :attr-type="type || 'button'"
@@ -61,11 +65,12 @@ function handleRouterClick(event: MouseEvent, navigate: (event?: MouseEvent) => 
     :size="naiveSize"
     :loading="loading"
     :disabled="disabled"
+    :aria-disabled="muted && !disabled ? 'true' : undefined"
     :block="block"
-    :secondary="variant === 'secondary'"
-    :quaternary="variant === 'ghost'"
-    :ghost="variant === 'outline'"
-    :text="variant === 'text'"
+    :secondary="muted || variant === 'secondary'"
+    :quaternary="!muted && variant === 'ghost'"
+    :ghost="!muted && variant === 'outline'"
+    :text="!muted && variant === 'text'"
     @click="handleClick"
   >
     <template v-if="$slots.icon" #icon>
@@ -96,3 +101,16 @@ function handleRouterClick(event: MouseEvent, navigate: (event?: MouseEvent) => 
     </NButton>
   </RouterLink>
 </template>
+
+<style scoped>
+.base-button--muted {
+  color: var(--ui-muted) !important;
+  background-color: var(--ui-bg-soft) !important;
+  border-color: var(--ui-border) !important;
+  opacity: 0.78;
+}
+
+.base-button--muted:hover {
+  opacity: 0.88;
+}
+</style>

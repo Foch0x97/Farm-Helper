@@ -108,7 +108,7 @@ function getSchedulerRegistrySnapshot(namespace = ''): RegistrySnapshot {
     };
 }
 
-interface Scheduler {
+export interface Scheduler {
     setTimeoutTask: (taskName: string, delayMs: number, taskFn: () => Promise<void> | void) => any;
     setIntervalTask: (taskName: string, intervalMs: number, taskFn: () => Promise<void> | void, options?: any) => any;
     clear: (taskName: string) => boolean;

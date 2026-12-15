@@ -17,6 +17,7 @@ import { useIllustratedStore } from '@/stores/illustrated'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
 import { purchaseMaxCount } from '@/utils/purchase-count'
+import { formatClaimToast, formatPurchaseToast } from '@/utils/reward-toast'
 
 const props = withDefaults(defineProps<{ bookType?: 'crop' | 'mutant' }>(), { bookType: 'crop' })
 const accountStore = useAccountStore()
@@ -171,7 +172,10 @@ async function purchaseSeed() {
       return
     if (!response.data?.ok)
       throw new Error(getApiErrorMessage(response.data, '种子购买失败'))
-    toast.success(`种子购买成功：${item.name}`)
+    toast.success(formatPurchaseToast(
+      [{ id: item.seedId, name: `${item.name}种子`, count }],
+      { cost: seed.price > 0 ? { id: 1001, name: '金币', count: seed.price * count } : null },
+    ))
     purchaseDialogOpen.value = false
     selectedSeedItem.value = null
     await refresh()
@@ -220,7 +224,7 @@ async function claimRewards() {
     if (!response.data?.ok)
       throw new Error(getApiErrorMessage(response.data, '图鉴奖励领取失败'))
     const result = response.data.data
-    const message = result.rewards?.map((item: any) => `${item.name} ×${item.count}`).join('、') || '领取成功'
+    const message = formatClaimToast(result.rewards)
     illustratedStore.reset()
     if (result.snapshot)
       data.value = result.snapshot

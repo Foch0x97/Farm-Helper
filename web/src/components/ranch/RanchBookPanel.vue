@@ -145,7 +145,7 @@ async function scrollToNext() {
       <template v-if="book && overview">
         <BookOverview
           :title="isGiant ? '巨大图鉴' : '动物图鉴'"
-          :icon="isGiant ? 'i-carbon-gem' : 'i-carbon-pet-image-o'"
+          :icon="isGiant ? 'i-carbon-gem' : 'i-farm-paw'"
           :badge-value="overview.badge"
           :badge-label="overview.badgeLabel"
           :caption="`已收集 ${ownedCount} / ${animals.length}`"

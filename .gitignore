@@ -8,6 +8,8 @@ bun.lock
 # Local environment overrides
 .env.local
 .env.*.local
+/.env.*
+!/.env.example
 docker-compose.override.yml
 core/dist/
 web/dist/
@@ -75,3 +77,8 @@ protocol-captures/
 /releases/
 /packages/*/dist/
 .turbo/
+
+# Local AI workspace rules and internal handoff/review notes
+/.agents/
+/ANTIGRAVITY_HANDOFF.md
+/ARCHITECTURE_REVIEW.md

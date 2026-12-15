@@ -151,7 +151,7 @@ async function purchase(count: number) {
   const goods = selected.value
   const succeeded = await commerceStore.purchaseMall(String(currentAccountId.value || ''), goods, count)
   if (succeeded) {
-    toast.success(`购买成功：${goods.name} x${count}`)
+    toast.success(notice.value || `购买成功：${goods.name} ×${count}`)
     selected.value = null
   }
   else {

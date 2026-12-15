@@ -41,7 +41,7 @@ onMounted(async () => {
 <template>
   <section class="feature-surface">
     <header class="feature-heading">
-      <div><h2>装扮与建筑百科</h2><p>展示项目当前游戏配置中的资料，不代表当前账号已拥有或可以购买。</p></div>
+      <div><h2>装扮与建筑百科</h2></div>
     </header>
     <div class="feature-actions">
       <BaseSelect v-model="kind" label="类别" :options="[{ label: '农场装扮', value: 'decorations' }, { label: '牧场建筑', value: 'buildings' }]" /><BaseInput v-model="search" label="搜索名称或编号" />

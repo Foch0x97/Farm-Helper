@@ -463,6 +463,7 @@ message GrowthFundTierView {
     int32 state = 4;
     repeated corepb.Item free_rewards = 5;
     bool free_claimed = 6;
+    bool premium_claimed = 7;
 }
 
 message ActivityBodyGrowthFund {

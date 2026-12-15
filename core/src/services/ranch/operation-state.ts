@@ -93,4 +93,9 @@ function forCurrentAccount() {
     return { withLock: <T>(run: () => Promise<T>) => run(), spend, reserved, pending, acknowledge, reconcile };
 }
 
-module.exports = { forCurrentAccount, readPendingOperations };
+/** Public view used by the task center. Keep reservation and verification data in Ranch. */
+export function listPendingOperationSummaries(accountId: string) {
+    return readPendingOperations(accountId).map(({ id, label, createdAt, message }) => ({ id, label, createdAt, message }));
+}
+
+module.exports = { forCurrentAccount, readPendingOperations, listPendingOperationSummaries };

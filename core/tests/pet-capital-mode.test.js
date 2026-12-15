@@ -43,7 +43,7 @@ function farm({ lead = 10, matureIn = 30, activeDog = 0, automaticHarvest = true
             toNum: Number, toTimeSec: Number, serverTimeToLocalMs: Number,
             log() {}, logWarn() {}, randomDelay: async () => {},
         },
-        '../friend/visit-strategy': { inFarmQuietHours: () => false },
+        '../../utils/quiet-hours': { inFarmQuietHours: () => false },
         '../automation-lock': { runExclusiveAutomationTask: (_name, task) => task() },
         '../../utils/request-context': { runWithRequestClass: (_name, task) => task() },
         '../stats': { recordOperation() {} },

@@ -21,10 +21,11 @@ defineEmits<{ activate: [] }>()
     <p class="memory-card__description">
       {{ description }}
     </p>
-    <footer v-if="actionLabel" class="memory-card__footer">
-      <BaseButton block size="sm" variant="secondary" :disabled="disabled" @click="$emit('activate')">
+    <footer v-if="actionLabel || $slots.actions" class="memory-card__footer">
+      <BaseButton v-if="actionLabel" block size="sm" variant="secondary" :disabled="disabled" @click="$emit('activate')">
         {{ actionLabel }}
       </BaseButton>
+      <slot name="actions" />
     </footer>
   </article>
 </template>
@@ -34,6 +35,7 @@ defineEmits<{ activate: [] }>()
   display: flex;
   flex-direction: column;
   gap: 8px;
+  height: 100%;
   min-width: 0;
   padding: 16px;
   border: 1px solid var(--ui-border);
@@ -91,6 +93,9 @@ defineEmits<{ activate: [] }>()
   color: var(--ui-ink);
 }
 .memory-card__footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin-top: auto;
   padding-top: 6px;
 }

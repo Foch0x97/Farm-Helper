@@ -1,5 +1,6 @@
 export {};
 
+const { COMMERCE_PURCHASE_TASK } = require('../config/tracked-tasks');
 const { getItemById, getItemImageById, getShopGoodsById } = require('../config/gameConfig');
 const { getServerTimeSec, toNum } = require('../utils/utils');
 const mallService = require('./mall');
@@ -161,7 +162,7 @@ async function getMallCatalog(slotTypeInput: unknown = 1, subSlotTypeInput: unkn
 
 function serializePurchase<T>(operation: () => Promise<T>): Promise<T> {
     const execute = () => process.env.FARM_ACCOUNT_ID
-        ? require('../utils/operation-receipt').runTrackedTask(process.env.FARM_ACCOUNT_ID, 'commerce:purchase', operation)
+        ? require('../utils/operation-receipt').runTrackedTask(process.env.FARM_ACCOUNT_ID, COMMERCE_PURCHASE_TASK, operation)
         : operation();
     const result = purchaseTail.then(execute, execute);
     purchaseTail = result.then(() => undefined, () => undefined);

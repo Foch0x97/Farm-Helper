@@ -34,24 +34,22 @@ export class CookieJar {
     }
 
     get(host: string, name: string): string | undefined {
-        const target = this.domainKey(host);
-        for (const [domain, bucket] of this.byDomain) {
-            if (target === domain || target.endsWith(`.${domain}`)) {
-                const value = bucket.get(name);
-                if (value !== undefined) return value;
-            }
-        }
-        return undefined;
+        return this.entries(host).get(name);
     }
 
-    /** 读取所有匹配该 host 的 cookie，后写入的覆盖同名项。 */
+    /** 读取所有匹配该 host 的 cookie，父域先写入、更精确的子域后覆盖同名项。 */
     entries(host: string): Map<string, string> {
         const target = this.domainKey(host);
-        const out = new Map<string, string>();
+        const matched: Array<[string, Map<string, string>]> = [];
         for (const [domain, bucket] of this.byDomain) {
             if (target === domain || target.endsWith(`.${domain}`)) {
-                for (const [name, value] of bucket) out.set(name, value);
+                matched.push([domain, bucket]);
             }
+        }
+        matched.sort((a, b) => a[0].length - b[0].length);
+        const out = new Map<string, string>();
+        for (const [, bucket] of matched) {
+            for (const [name, value] of bucket) out.set(name, value);
         }
         return out;
     }
@@ -97,6 +95,14 @@ export class CookieJar {
 
     clear(): void {
         this.byDomain.clear();
+    }
+
+    clone(): CookieJar {
+        const copy = new CookieJar();
+        for (const [domain, bucket] of this.byDomain) {
+            copy.byDomain.set(domain, new Map(bucket));
+        }
+        return copy;
     }
 }
 

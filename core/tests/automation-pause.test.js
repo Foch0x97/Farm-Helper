@@ -58,8 +58,15 @@ test('worker defers automation at login, resumes on the deadline, and clears the
         '../services/status': { setRecordGoldExpHook: noop },
         '../services/automation-lock': { runExclusiveAutomationTask: () => Promise.resolve() },
         '../services/mystery-shop-auto': { isMysteryShopWatchEnabled: () => false },
+        '../services/travel-auto': { startTravelTimer: noop, stopTravelTimer: noop },
+        '../services/close-friend-auto': { startCloseFriendTimer: noop, stopCloseFriendTimer: noop, closeFriendAutoConfigChanged: () => false },
         '../utils/utils': { setLogHook: noop, getSystemDateKey: () => '2026-12-03' },
     };
+    modules['../services/friend/patrol-policy'] = require('../dist/services/friend/patrol-policy');
+    const coordinatorFile = require.resolve('../dist/core/patrol-coordinator');
+    const coordinator = { exports: {}, Date: { now: () => now }, require: name => modules[name] || {} };
+    vm.runInNewContext(fs.readFileSync(coordinatorFile, 'utf8'), coordinator, { filename: coordinatorFile });
+    modules['./patrol-coordinator'] = coordinator.exports;
     const worker = vm.runInNewContext(`${fs.readFileSync(filename, 'utf8')}\n;({
         configure: applyRuntimeConfig,
         start() { loginReady = true; startBusinessLoops(); },

@@ -89,8 +89,8 @@ export async function refreshWxCredentials(credentials: WxCredentials, onRotated
 export async function fetchWxLoginBuffer(credentials: WxCredentials): Promise<string> {
     if (credentials.provider === 'gameassist') {
         if (!hasSavedAuthorization(credentials)) throw new WxAuthorizationExpired();
-        const {requestLoginBuffer}=await import('./channels/appstore');
-        return (await requestLoginBuffer(credentials.gameassist!,35000)).loginBuffer;
+        const { requestSyzsLoginBuffer } = await import('./channels/gameassist');
+        return (await requestSyzsLoginBuffer(credentials.gameassist!, 35000)).loginBuffer;
     }
     if (credentials.provider === 'pcmgr') {
         if (!hasSavedAuthorization(credentials)) throw new WxAuthorizationExpired();

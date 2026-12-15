@@ -22,7 +22,7 @@ const emit = defineEmits<{ produce: [], harvest: [], feed: [bucketType: 1 | 2, p
 const failed = ref(false)
 watch(() => props.animal?.image, () => failed.value = false)
 
-const giant = computed(() => !!props.animal?.mutation?.type)
+const giant = computed(() => Number(props.animal?.mutation?.type) > 0)
 const weight = computed(() => {
   const x10 = Number(props.animal?.mutation?.weightX10) || 0
   return x10 > 0 ? `${(x10 / 100).toFixed(2).replace(/\.?0+$/, '')}kg` : ''
@@ -56,10 +56,19 @@ const rounds = computed(() => {
       <span v-if="pen" class="pen__chip">{{ pen }}</span>
       <span v-if="giant" class="pen__giant" :title="weight ? `巨大 · ${weight}` : '巨大'">巨大<template v-if="weight"> {{ weight }}</template></span>
     </header>
+    <img
+      v-if="giant"
+      src="/ranch-assets/mutation-big.png"
+      alt="巨大变异"
+      class="pen__mutation-badge"
+      width="24"
+      height="24"
+      loading="lazy"
+    >
 
     <div class="pen__animal">
       <img v-if="animal.image && !failed" :src="animal.image" alt="" loading="lazy" @error="failed = true">
-      <span v-else class="pen__placeholder i-carbon-pet-image-o" aria-hidden="true" />
+      <span v-else class="pen__placeholder i-farm-paw" aria-hidden="true" />
     </div>
 
     <div class="pen__name">
@@ -88,7 +97,7 @@ const rounds = computed(() => {
         生产
       </NButton>
       <RanchFeedMenu v-else-if="animal.canFeed" v-slot="{ unavailable }" :buckets="buckets" :limited-can-used="animal.limitedCanUsed" :disabled="disabled" @feed="(type, produce) => emit('feed', type, produce)">
-        <NButton size="tiny" secondary aria-haspopup="menu" :disabled="unavailable" :title="unavailable && !disabled ? '可用罐头不足或本轮已使用' : undefined">
+        <NButton size="tiny" secondary aria-haspopup="menu" :disabled="unavailable" :title="unavailable && !disabled ? '可用罐头不足或普通罐头已用' : undefined">
           <span class="i-carbon-flash mr-0.5" aria-hidden="true" />喂养
         </NButton>
       </RanchFeedMenu>
@@ -191,11 +200,25 @@ const rounds = computed(() => {
 .pen__giant {
   min-width: 0;
   margin-left: auto;
+  margin-right: 18px;
   overflow: hidden;
   color: #fff;
   background: #c08a12;
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
+}
+
+.pen__mutation-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 2px solid var(--pen-bg);
+  background: #fff8df;
+  box-shadow: 0 2px 6px rgba(148, 102, 0, 0.28);
+  pointer-events: none;
 }
 
 .pen__animal {

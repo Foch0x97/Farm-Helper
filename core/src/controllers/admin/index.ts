@@ -1,4 +1,7 @@
-import { mountOperationsRoutes, installOperationAudit } from './operations-routes';
+import { mountGameConfigRoutes } from './game-config-routes';
+import { installOperationAudit, mountOperationsRoutes } from './operations-routes';
+import { mountPetRoutes } from './pet-routes';
+import { mountRanchRoutes } from './ranch-routes';
 import { mountSocialCommerceRoutes } from './social-commerce-routes';
 import type { AdminContext } from './context';
 import { mountYybScanRoutes } from './yyb-scan-routes';
@@ -139,6 +142,9 @@ function startAdminServer(dataProvider: any): void {
     mountQqLoginRoutes(app, ctx);
     installOperationAudit(app, ctx);
     mountFarmRoutes(app, ctx);
+    mountPetRoutes(app, ctx);
+    mountGameConfigRoutes(app, ctx);
+    mountRanchRoutes(app, ctx);
     mountFriendRoutes(app, ctx);
     mountAccountRoutes(app, ctx);
     mountActivityCenterRoutes(app, ctx);

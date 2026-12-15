@@ -703,15 +703,11 @@ function summarizeLandDetails(lands: any[]): {
     return summary;
 }
 
-const ALL_FERTILIZER_LAND_TYPES: string[] = ['blue-crystal', 'purple-gold', 'gold', 'black', 'red', 'normal'];
-const FERTILIZER_LAND_TYPE_LABELS: Record<string, string> = {
-    'blue-crystal': '蓝晶土地',
-    'purple-gold': '紫金土地',
-    gold: '金土地',
-    black: '黑土地',
-    red: '红土地',
-    normal: '普通土地',
-};
+const {
+    ALL_FERTILIZER_LAND_TYPES,
+    FERTILIZER_LAND_TYPE_LABELS,
+    normalizeFertilizerLandTypes,
+} = require('../../config/fertilizer-land-types');
 
 function getLandTypeByLevel(level: number | any): string {
     const lv = toNum(level);
@@ -721,18 +717,6 @@ function getLandTypeByLevel(level: number | any): string {
     if (lv === 3) return 'black';
     if (lv === 2) return 'red';
     return 'normal';
-}
-
-function normalizeFertilizerLandTypes(input: any[] | undefined | null): string[] {
-    const source: any[] = Array.isArray(input) ? input : ALL_FERTILIZER_LAND_TYPES;
-    const result: string[] = [];
-    for (const item of source) {
-        const value = String(item || '').trim().toLowerCase();
-        if (!ALL_FERTILIZER_LAND_TYPES.includes(value)) continue;
-        if (result.includes(value)) continue;
-        result.push(value);
-    }
-    return result;
 }
 
 function filterLandIdsByTypes(landIds: number[], landTypeById: Map<number, string>, selectedTypes: any[]): number[] {

@@ -275,7 +275,7 @@ watch(currentAccountId, () => {
     />
 
     <EmptyState v-if="loading || statusLoading" title="正在读取宠物信息" icon="i-svg-spinners-90-ring-with-bg" />
-    <EmptyState v-else-if="!currentAccountId" title="请先选择账号" description="选择账号后查看宠物与狗粮" icon="i-carbon-dog-walker" />
+    <EmptyState v-else-if="!currentAccountId" title="请先选择账号" description="选择账号后查看宠物与狗粮" icon="i-farm-paw" />
     <EmptyState v-else-if="!isConnected" title="账号未运行" description="请先启动账号；启动后会读取宠物信息" icon="i-carbon-connection-signal-off" />
     <EmptyState v-else-if="error && !snapshot" title="获取宠物数据失败" :description="error" icon="i-carbon-warning-alt">
       <NButton secondary @click="refreshPetInfo">
@@ -348,7 +348,7 @@ watch(currentAccountId, () => {
 
         <!-- 没有宠物看家：收成一行，狗粮此时不能喂，只展示狗盆库存 -->
         <div v-else class="pet-idle">
-          <span class="pet-idle__avatar" aria-hidden="true"><span class="i-carbon-dog-walker" /></span>
+          <span class="pet-idle__avatar" aria-hidden="true"><span class="i-farm-paw" /></span>
           <div class="pet-idle__copy">
             <h3>还没有宠物看家</h3>
             <p>{{ ownedCount ? '在下方「全部宠物」中选一只上场，好友来偷菜时它会帮你看护。' : '还没有可上场的宠物，可在下方查看各宠物的获得条件。' }}</p>
@@ -382,7 +382,7 @@ watch(currentAccountId, () => {
         <h3 id="pet-roster-title" class="pet-roster__title">
           全部宠物<small>{{ dogs.length }}</small>
         </h3>
-        <EmptyState v-if="!dogs.length" bare title="暂无宠物" icon="i-carbon-dog-walker" />
+        <EmptyState v-if="!dogs.length" bare title="暂无宠物" icon="i-farm-paw" />
         <ul v-else class="pet-list">
           <li
             v-for="pet in dogs" :key="pet.id" class="pet-row"

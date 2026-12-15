@@ -18,7 +18,7 @@ const hourglass = computed(() => Number(state.value?.hourglassSeconds) || 0)
 const grassTarget = ref<any>(null)
 
 function kind(f: any) {
-  return f.feed ? { icon: 'i-carbon-box', label: '饲料' } : f.ranch ? { icon: 'i-carbon-home', label: '饲养' } : { icon: 'i-carbon-building', label: '设施' }
+  return f.feed ? { icon: 'i-carbon-box', label: '饲料' } : f.ranch ? { icon: 'i-farm-barn', label: '饲养' } : { icon: 'i-carbon-home', label: '设施' }
 }
 function meter(f: any) {
   if (f.ranch)

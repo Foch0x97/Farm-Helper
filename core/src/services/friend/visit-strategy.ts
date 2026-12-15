@@ -6,14 +6,15 @@ const { PlantPhase } = require('../../config/config');
 const { getPlantName, getPlantById } = require('../../config/gameConfig');
 const {
     isAutomationOn,
-    getFriendQuietHours,
     getFriendBlacklist,
+    getStealBlacklist,
     getPlantBlacklist,
     getFriendsListCacheTtlSec,
 } = require('../../models/store');
 const { getUserState, networkEvents } = require('../../utils/network');
 const { isGatewayYieldError } = require('../../utils/low-priority-gate');
-const { toNum, getServerTimeSec, getSystemClockMinutes, log, logWarn, sleep, randomDelay } = require('../../utils/utils');
+const { toNum, getServerTimeSec, log, logWarn, sleep, randomDelay } = require('../../utils/utils');
+const { parseTimeToMinutes, inFriendQuietHours, inFriendStealQuietHours, inFarmQuietHours } = require('../../utils/quiet-hours');
 
 const {
     getCurrentPhase,
@@ -204,38 +205,9 @@ export function handleFriendAccessError(friendGid: any, friendName: string, erro
     return { handled: false, kind: 'error' };
 }
 
-// ============ 安静时段 ============
+// ============ 安静时段（统一由 utils/quiet-hours 维护，保留原导出兼容） ============
 
-export function parseTimeToMinutes(timeStr: string): number | null {
-    const m: RegExpMatchArray | null = String(timeStr || '').match(/^(\d{1,2}):(\d{1,2})$/);
-    if (!m) return null;
-    const h: number = Number.parseInt(m[1], 10);
-    const min: number = Number.parseInt(m[2], 10);
-    if (Number.isNaN(h) || Number.isNaN(min) || h < 0 || h > 23 || min < 0 || min > 59) return null;
-    return h * 60 + min;
-}
-
-export function inFriendQuietHours(now?: Date): boolean {
-    const cfg: any = getFriendQuietHours();
-    if (!cfg || !cfg.enabled) return false;
-
-    const start: number | null = parseTimeToMinutes(cfg.start);
-    const end: number | null = parseTimeToMinutes(cfg.end);
-    if (start === null || end === null) return false;
-
-    const cur: number = now instanceof Date
-        ? getSystemClockMinutes(now.getTime())
-        : getSystemClockMinutes();
-    if (start === end) return true; // 起止相同视为全天静默
-    if (start < end) return cur >= start && cur < end;
-    return cur >= start || cur < end; // 跨天时段
-}
-
-export function inFarmQuietHours(now?: Date): boolean {
-    if (!inFriendQuietHours(now)) return false;
-    const cfg: any = getFriendQuietHours();
-    return cfg.continueFarm === false;
-}
+export { inFarmQuietHours, inFriendQuietHours, inFriendStealQuietHours, parseTimeToMinutes };
 
 // ============ 好友土地分析 ============
 
@@ -857,8 +829,18 @@ export async function visitFriend(
             }
         }
 
-        // 2. 偷菜操作
-        if (stealEnabled && status.stealable.length > 0) {
+        // 2. 偷菜操作（独立偷菜静默时段与不偷名单仅跳过自动偷菜，不影响帮忙）
+        let stealAllowedNow = stealEnabled && !inFriendStealQuietHours();
+        if (stealAllowedNow) {
+            try {
+                if (typeof getStealBlacklist === 'function' && getStealBlacklist().includes(gid)) {
+                    stealAllowedNow = false;
+                }
+            } catch {
+                stealAllowedNow = false;
+            }
+        }
+        if (stealAllowedNow && status.stealable.length > 0) {
             const targetLands: number[] = status.stealable;
 
             let ok: number = 0;

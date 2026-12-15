@@ -15,7 +15,7 @@ const inRanch = computed(() => spaceTransition.value?.target === 'ranch')
       :style="SPACE_TRANSITION_STYLE"
     >
       <div class="space-transition__destination" role="status" aria-live="polite">
-        <span class="space-transition__icon" :class="inRanch ? 'i-fa-solid-paw' : 'i-fa-solid-seedling'" aria-hidden="true" />
+        <span class="space-transition__icon" :class="inRanch ? 'i-farm-barn' : 'i-carbon-sprout'" aria-hidden="true" />
         <span>{{ inRanch ? '牧场' : '农场' }}</span>
       </div>
     </div>

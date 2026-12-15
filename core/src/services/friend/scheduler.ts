@@ -2,6 +2,8 @@
  * 好友巡查调度 - 循环管理、每日重置、经验限制、自动接受好友、启动捣乱
  */
 
+import { getFriendPatrolPolicy } from './patrol-policy';
+
 const { CONFIG } = require('../../config/config');
 const crypto = require('node:crypto');
 const { getUserState, getGatewayLoad, networkEvents } = require('../../utils/network');
@@ -13,6 +15,7 @@ const { runExclusiveAutomationTask } = require('../automation-lock');
 const { readJsonFile, writeJsonFileAtomic } = require('../json-db');
 const { setOperationLimitsCallback } = require('../farm');
 const {
+    getAutomation,
     isAutomationOn,
     getFriendBlacklist,
     getStealDelaySeconds,
@@ -290,12 +293,9 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
 
     const accountId: string = process.env.FARM_ACCOUNT_ID || '';
 
-    const helpEnabled: boolean = !!isAutomationOn('friend_help');
-    const protectDogOnly = !!isAutomationOn('friend_help_protect_dog_only');
+    const { helpEnabled, protectDogOnly, stealEnabled, badEnabled } = getFriendPatrolPolicy(getAutomation());
     const runRegular = options.runRegular !== false;
     const runHelp = protectDogOnly ? options.runProtectDogHelp !== false : runRegular;
-    const stealEnabled: boolean = !!isAutomationOn('friend_steal');
-    const badEnabled: boolean = !!isAutomationOn('friend_bad');
 
     const onlyHelp: boolean = options.onlyHelp || false;
     const onlySteal: boolean = options.onlySteal || false;

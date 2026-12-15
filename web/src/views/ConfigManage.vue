@@ -591,7 +591,7 @@ function itemDescription(item: any): string {
                 aria-label="加入或移出黑名单"
                 @click="handleToggleBlacklist(item.seedId)"
               >
-                <span class="i-carbon-user-x-ray mr-1" />
+                <span class="i-carbon-rule-cancelled mr-1" />
                 黑名单
               </NButton>
             </div>

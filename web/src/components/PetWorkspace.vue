@@ -26,10 +26,10 @@ const section = computed<PetSection>({
   <div class="min-w-0 space-y-4">
     <PageTabs v-model:value="section" aria-label="宠物功能">
       <NTab name="care">
-        <span class="inline-flex items-center gap-2"><span class="i-carbon-dog-walker" aria-hidden="true" />看护与喂食</span>
+        <span class="inline-flex items-center gap-2"><span class="i-farm-paw" aria-hidden="true" />看护与喂食</span>
       </NTab>
       <NTab name="travel">
-        <span class="inline-flex items-center gap-2"><span class="i-carbon-airport-01" aria-hidden="true" />宠物旅行</span>
+        <span class="inline-flex items-center gap-2"><span class="i-carbon-compass" aria-hidden="true" />宠物旅行</span>
       </NTab>
     </PageTabs>
     <PetPanel v-if="section === 'care'" />

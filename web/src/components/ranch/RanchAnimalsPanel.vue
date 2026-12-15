@@ -75,14 +75,14 @@ const feedHint = computed(() => {
     return '当前没有可喂养的动物'
   if (!buckets.value.some(bucket => Number(bucket.seconds) > 0 && (bucket.id === 7004 || !normalCanUsed.value))) {
     return buckets.value.some(bucket => Number(bucket.seconds) > 0)
-      ? '普通罐头本轮已用，有机罐头不足'
+      ? '普通罐头已用，有机罐头不足'
       : '罐头桶可用时长不足'
   }
   return undefined
 })
 
 const summary = computed(() => [
-  { key: 'harvest', label: '可收获', icon: 'i-fa-solid-egg text-amber-600 dark:text-amber-400', value: animals.value.filter(({ animal }) => animal.canHarvest).length },
+  { key: 'harvest', label: '可收获', icon: 'i-farm-egg text-amber-600 dark:text-amber-400', value: animals.value.filter(({ animal }) => animal.canHarvest).length },
   { key: 'produce', label: '可生产', icon: 'i-carbon-circle-dash text-green-600 dark:text-green-400', value: animals.value.filter(({ animal }) => animal.canProduce).length },
   // 数的是「因缺草卡住成长」的动物只数，不是牧草库存，和下方 stock 里的「牧草」不是同一个量。
   { key: 'blocked', label: '因缺草受阻', unit: '只', icon: 'i-carbon-warning-alt text-amber-600 dark:text-amber-400', value: animals.value.filter(({ animal }) => animal.grassBlocked).length },
@@ -144,8 +144,12 @@ function submitBatch(action: 'feed' | 'produce' | 'harvest', args: Record<string
 }
 
 const quickActionProps = computed(() => ({
-  buckets: buckets.value, normalCanUsed: normalCanUsed.value,
-  cleanHint: cleanHint.value, feedHint: feedHint.value, produceHint: produceHint.value, harvestHint: harvestHint.value,
+  buckets: buckets.value,
+  normalCanUsed: normalCanUsed.value,
+  cleanHint: cleanHint.value,
+  feedHint: feedHint.value,
+  produceHint: produceHint.value,
+  harvestHint: harvestHint.value,
 }))
 const quickActionHandlers = {
   clean: () => requestDirect('clean'),
@@ -162,21 +166,25 @@ const quickActionHandlers = {
         <div class="ranch-head panel-sticky">
           <div class="ranch-heading">
             <h3 class="flex items-center gap-2 whitespace-nowrap text-lg font-bold">
-              <span class="i-carbon-pet-image-o text-green-600" /> 动物详情
+              <span class="i-farm-paw text-green-600" /> 动物详情
               <small class="ranch-head__count">{{ animals.length }} / {{ capacity }}</small>
             </h3>
             <div v-if="!selecting" class="ranch-mobile-actions">
               <NPopover trigger="click" placement="bottom-end" :show-arrow="false">
                 <template #trigger>
                   <NButton size="small" circle quaternary title="牧场操作" aria-label="牧场操作">
-                    <template #icon><span class="i-carbon-overflow-menu-horizontal" /></template>
+                    <template #icon>
+                      <span class="i-carbon-overflow-menu-horizontal" />
+                    </template>
                   </NButton>
                 </template>
                 <RanchAnimalActions class="ranch-popover-actions" v-bind="quickActionProps" v-on="quickActionHandlers" />
               </NPopover>
             </div>
             <NButton circle quaternary title="刷新牧场" aria-label="刷新牧场" :loading="loading" :disabled="disabled" @click="refresh">
-              <template #icon><span class="i-carbon-renew" /></template>
+              <template #icon>
+                <span class="i-carbon-renew" />
+              </template>
             </NButton>
           </div>
           <div class="ranch-actions">
@@ -206,21 +214,31 @@ const quickActionHandlers = {
         <div v-if="selecting" class="ranch-selection">
           <div class="ranch-selection__controls">
             <span>已选 <b>{{ chosen.length }}</b> 只</span>
-            <NButton size="small" text :disabled="disabled || chosen.length === animals.length" @click="selectedKeys = animals.map(row => animalKey(row.animal))">全选</NButton>
-            <NButton size="small" text :disabled="disabled || !chosen.length" @click="selectedKeys = []">清空</NButton>
+            <NButton size="small" text :disabled="disabled || chosen.length === animals.length" @click="selectedKeys = animals.map(row => animalKey(row.animal))">
+              全选
+            </NButton>
+            <NButton size="small" text :disabled="disabled || !chosen.length" @click="selectedKeys = []">
+              清空
+            </NButton>
           </div>
           <div class="ranch-selection__controls">
             <RanchFeedMenu :buckets="buckets" :limited-can-used="batchNormalUsed" :disabled="disabled || !batch.feed.value.length" @feed="(bucketType, produceAfterFeed) => submitBatch('feed', { bucketType, produceAfterFeed })">
-              <NButton size="small" aria-haspopup="menu" :disabled="disabled || !batch.feed.value.length">喂养选中</NButton>
+              <NButton size="small" aria-haspopup="menu" :disabled="disabled || !batch.feed.value.length">
+                喂养选中
+              </NButton>
             </RanchFeedMenu>
-            <NButton size="small" :disabled="disabled || !batch.produce.value.length" @click="submitBatch('produce')">生产选中</NButton>
-            <NButton size="small" type="primary" :disabled="disabled || !batch.harvest.value.length" @click="submitBatch('harvest')">收获选中</NButton>
+            <NButton size="small" :disabled="disabled || !batch.produce.value.length" @click="submitBatch('produce')">
+              生产选中
+            </NButton>
+            <NButton size="small" type="primary" :disabled="disabled || !batch.harvest.value.length" @click="submitBatch('harvest')">
+              收获选中
+            </NButton>
           </div>
         </div>
 
         <div class="p-4 sm:p-5">
           <div v-if="!animals.length" class="ranch-empty">
-            <span class="i-carbon-pet-image-o" aria-hidden="true" />
+            <span class="i-farm-paw" aria-hidden="true" />
             <strong>还没有饲养动物</strong>
             <p>在牧场商店购买幼崽，到背包里放养到窝或棚。</p>
             <BaseButton variant="secondary" size="sm" to="/ranch/game-mall">
@@ -522,7 +540,6 @@ const quickActionHandlers = {
   .ranch-summary {
     padding-inline: 16px;
   }
-
 
   .ranch-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -1,6 +1,5 @@
-export {};
-
 import type { CookieJar } from './http';
+import type { WsKeepAlive } from './ws';
 
 /** 扫码渠道。与账号持久化的 provider 字段一一对应。 */
 export type ChannelId = 'appstore' | 'gameassist' | 'qbbrowser' | 'ldplayer' | 'pcmgr';
@@ -31,6 +30,8 @@ export interface ExchangeContext {
     /** OAuth state，手游助手强制要求数字形态。 */
     state: string;
     timeoutMs?: number;
+    /** 扫码期间保活的 subscribe PING WebSocket 连接。 */
+    keepAlive?: WsKeepAlive;
 }
 
 export interface RefreshContext extends ExchangeContext {
@@ -41,6 +42,12 @@ export interface RefreshContext extends ExchangeContext {
 export interface OAuthSpec {
     url: string;
     state: string;
+    /** 渠道专属请求头：官方客户端的二维码页与轮询会带自身 UA / Referer。 */
+    headers?: Record<string, string>;
+    /** 官方客户端 qq.com 设备身份 Cookie：qrconnect、轮询与 OAuth 回调都必须携带。 */
+    cookies?: Record<string, string>;
+    /** 扫码建链后持续保活的 subscribe WebSocket 句柄。 */
+    keepAlive?: WsKeepAlive;
 }
 
 /** 渠道兑换失败：stage 用于分层诊断，code 只保留数字业务码。 */
@@ -69,9 +76,9 @@ export interface ScanChannel {
     /** 没有刷新能力时，掉线只能重扫；自动连回排程必须跳过。 */
     canRefresh: boolean;
     /** 可能需要先做会话激活（如应用宝的 guid 注册），允许异步。 */
-    buildOAuth(): OAuthSpec | Promise<OAuthSpec>;
-    exchange(code: string, ctx: ExchangeContext): Promise<ChannelCredential>;
-    refresh?(credential: ChannelCredential, ctx: RefreshContext): Promise<ChannelCredential>;
+    buildOAuth: () => OAuthSpec | Promise<OAuthSpec>;
+    exchange: (code: string, ctx: ExchangeContext) => Promise<ChannelCredential>;
+    refresh?: (credential: ChannelCredential, ctx: RefreshContext) => Promise<ChannelCredential>;
 }
 
 /** 从 loginBuffer（base64 protobuf：1=ticket 2=device 3=hostAppId）里读宿主 AppID。 */
@@ -99,7 +106,7 @@ export function loginBufferHostAppId(loginBuffer: string): string {
         let shift = 0n;
         while (offset < raw.length) {
             const byte = raw[offset++];
-            length |= BigInt(byte & 0x7f) << shift;
+            length |= BigInt(byte & 0x7F) << shift;
             if (!(byte & 0x80)) break;
             shift += 7n;
         }

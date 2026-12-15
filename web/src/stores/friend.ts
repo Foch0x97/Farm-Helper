@@ -112,6 +112,7 @@ export const useFriendStore = defineStore('friend', () => {
   const friendLandsLoaded = ref<Record<string, boolean>>({})
   const friendCareer = ref<Record<string, CareerHarvestSteal | null>>({})
   const blacklist = ref<BlacklistItem[]>([])
+  const stealBlacklist = ref<BlacklistItem[]>([])
   const interactRecords = ref<any[]>([])
   const interactLoading = ref(false)
   const interactError = ref('')
@@ -423,7 +424,32 @@ export const useFriendStore = defineStore('friend', () => {
     }
   }
 
-  async function deleteFriend(accountId: string, friend: { gid: number; name?: string; avatarUrl?: string }) {
+  async function fetchStealBlacklist(accountId: string) {
+    if (!accountId)
+      return
+    try {
+      const res = await api.get('/api/steal-blacklist', {
+        headers: { 'x-account-id': accountId },
+      })
+      if (res.data.ok) {
+        stealBlacklist.value = res.data.data || []
+      }
+    }
+    catch { /* ignore */ }
+  }
+
+  async function toggleStealBlacklist(accountId: string, gid: number) {
+    if (!accountId || !gid)
+      return
+    const res = await api.post('/api/steal-blacklist/toggle', { gid }, {
+      headers: { 'x-account-id': accountId },
+    })
+    if (res.data.ok) {
+      stealBlacklist.value = res.data.data || []
+    }
+  }
+
+  async function deleteFriend(accountId: string, friend: { gid: number, name?: string, avatarUrl?: string }) {
     const gid = Number(friend?.gid)
     if (!accountId || !gid)
       return { ok: false, message: '参数无效' }
@@ -775,6 +801,7 @@ export const useFriendStore = defineStore('friend', () => {
     friendLandsLoaded,
     friendCareer,
     blacklist,
+    stealBlacklist,
     interactRecords,
     interactLoading,
     interactError,
@@ -791,6 +818,8 @@ export const useFriendStore = defineStore('friend', () => {
     fetchFriendsCache,
     fetchBlacklist,
     toggleBlacklist,
+    fetchStealBlacklist,
+    toggleStealBlacklist,
     deleteFriend,
     fetchInteractRecords,
     fetchFriendLands,

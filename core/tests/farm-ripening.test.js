@@ -103,7 +103,7 @@ test('patrol reuses its land read and rechecks once for harvest only after succe
         const { runFarmOperation, startFarmCheckLoop } = load('../dist/services/farm/scheduler', {
             '../../models/store': { getAutomation: () => ({ fertilizer: 'normal_ripen' }), isAutomationOn: key => key === 'farm' },
             '../../utils/network': { getUserState: () => ({ gid: 1 }), networkEvents: { on() {}, emit() {} } },
-            '../friend/visit-strategy': { inFarmQuietHours: () => false },
+            '../../utils/quiet-hours': { inFarmQuietHours: () => false },
             '../../utils/utils': { toNum: Number, log() {}, logWarn() {} },
             '../stats': { recordOperation() {} },
             './api': {

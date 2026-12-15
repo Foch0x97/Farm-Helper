@@ -7,9 +7,11 @@ import CommerceShopBar from '@/components/commerce/CommerceShopBar.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
 import { useCommerceStore } from '@/stores/commerce'
+import { useToastStore } from '@/stores/toast'
 
 const accountStore = useAccountStore()
 const commerceStore = useCommerceStore()
+const toast = useToastStore()
 const { currentAccountId } = storeToRefs(accountStore)
 const { mystery, mysteryLoading, mysteryPurchasing, error, notice } = storeToRefs(commerceStore)
 const clock = ref(Date.now())
@@ -77,8 +79,13 @@ async function confirmPurchase() {
   if (!npc || !canPurchase.value || mysteryPurchasing.value)
     return
   const succeeded = await commerceStore.purchaseMystery(String(currentAccountId.value || ''), npc.id)
-  if (succeeded)
+  if (succeeded) {
+    toast.success(notice.value || `购买成功：获得 ${npc.reward.name} ×${npc.reward.count}`)
     purchaseDialogOpen.value = false
+  }
+  else if (error.value) {
+    toast.error(error.value)
+  }
 }
 
 watch(currentAccountId, () => {
@@ -292,14 +299,19 @@ onUnmounted(() => {
 
 .merchant-offer {
   display: grid;
-  grid-template-columns: minmax(180px, .9fr) minmax(0, 1.1fr);
+  grid-template-columns: minmax(180px, 0.9fr) minmax(0, 1.1fr);
   align-items: center;
   gap: 20px 40px;
   padding: 32px;
 }
 
 .merchant-offer__visual {
-  grid-row:1 / 3; display:grid; place-items:center; min-height:280px; border-radius:14px; background:var(--ui-surface-soft);
+  grid-row: 1 / 3;
+  display: grid;
+  place-items: center;
+  min-height: 280px;
+  border-radius: 14px;
+  background: var(--ui-surface-soft);
 }
 
 .merchant-offer__visual :deep(.item-image) {
@@ -319,7 +331,7 @@ onUnmounted(() => {
 }
 
 .merchant-offer__info {
-  align-self:end;
+  align-self: end;
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -375,8 +387,14 @@ onUnmounted(() => {
   background: transparent;
 }
 
-.merchant-offer__buy { grid-column:2; align-self:start; }
-.merchant-offer__buy :deep(.n-button) { min-width:160px; min-height:44px; }
+.merchant-offer__buy {
+  grid-column: 2;
+  align-self: start;
+}
+.merchant-offer__buy :deep(.n-button) {
+  min-width: 160px;
+  min-height: 44px;
+}
 
 .merchant-hint {
   display: flex;
@@ -395,14 +413,32 @@ onUnmounted(() => {
   margin-top: 3px;
 }
 
-@media (max-width:639px) {
- .merchant-card__head { padding:16px; }
- .merchant-offer { grid-template-columns:1fr; gap:20px; padding:20px; }
- .merchant-offer__visual { grid-row:auto; min-height:190px; }
- .merchant-offer__visual :deep(.item-image) { width:150px; height:150px; }
- .merchant-offer__buy { grid-column:1; }
- .merchant-offer__buy :deep(.n-button) { width:100%; }
- .merchant-hint { padding:0 20px 20px; }
+@media (max-width: 639px) {
+  .merchant-card__head {
+    padding: 16px;
+  }
+  .merchant-offer {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    padding: 20px;
+  }
+  .merchant-offer__visual {
+    grid-row: auto;
+    min-height: 190px;
+  }
+  .merchant-offer__visual :deep(.item-image) {
+    width: 150px;
+    height: 150px;
+  }
+  .merchant-offer__buy {
+    grid-column: 1;
+  }
+  .merchant-offer__buy :deep(.n-button) {
+    width: 100%;
+  }
+  .merchant-hint {
+    padding: 0 20px 20px;
+  }
 }
 
 .purchase-overlay {

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { ActivityTab } from '@/components/activity/BottomNav.vue'
 import type { ActivityDirectoryItemDto, ActivityGameplayKey } from '@/stores/activity-center'
-import { useNotification } from 'naive-ui/es/notification'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -11,6 +10,7 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import { useAccountStore } from '@/stores/account'
 import { useActivityCenterStore } from '@/stores/activity-center'
 import { useAppStore } from '@/stores/app'
+import { useToastStore } from '@/stores/toast'
 import ActivityDirectoryPage from './activity-center/ActivityDirectoryPage.vue'
 import MapleMarketPage from './activity-center/MapleMarketPage.vue'
 import StellarActivityPage from './activity-center/StellarActivityPage.vue'
@@ -23,7 +23,7 @@ function closeJourney() {
   const { activity: _activity, ...query } = route.query
   void router.replace({ query, hash: route.hash })
 }
-const notification = useNotification()
+const toast = useToastStore()
 const accountStore = useAccountStore()
 const activityStore = useActivityCenterStore()
 const { currentAccountId } = storeToRefs(accountStore)
@@ -72,25 +72,12 @@ watch([notice, actionError], ([successMessage, failureMessage]) => {
   if (!selectedActivity.value)
     return
 
-  if (failureMessage) {
-    notification.error({
-      title: '操作失败',
-      content: failureMessage,
-      duration: 5000,
-      keepAliveOnHover: true,
-    })
-  }
-  else if (successMessage) {
-    notification.success({
-      title: '操作成功',
-      content: successMessage,
-      duration: 3500,
-      keepAliveOnHover: true,
-    })
-  }
-  else {
+  if (failureMessage)
+    toast.error(failureMessage, 5000)
+  else if (successMessage)
+    toast.success(successMessage, 3500)
+  else
     return
-  }
 
   activityStore.clearActionMessages()
 })

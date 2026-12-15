@@ -1,4 +1,5 @@
 import { animalMap, cubMap } from './ranch-animals';
+import { quietMinutesRemaining } from '../utils/quiet-hours';
 
 const RANCH_FEED_STAGES = ['any', 'longest', 'to_production', 'near_harvest'] as const;
 export type RanchFeedStage = typeof RANCH_FEED_STAGES[number];
@@ -71,12 +72,7 @@ export function ranchPatrolBounds(auto: Partial<RanchAutomationConfig>, friends 
 }
 
 export function ranchQuietMinutesRemaining(auto: RanchAutomationConfig, clockMinutes: number): number {
-    const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-    const start = minutes(auto.ranch_quiet_start);
-    const end = minutes(auto.ranch_quiet_end);
-    if (start === end) return Infinity;
-    const quiet = start < end ? clockMinutes >= start && clockMinutes < end : clockMinutes >= start || clockMinutes < end;
-    return quiet ? (end - clockMinutes + 1440) % 1440 : 0;
+    return quietMinutesRemaining(auto.ranch_quiet_start, auto.ranch_quiet_end, clockMinutes);
 }
 
 export function assertRanchPatrolIntervals(auto: Partial<RanchAutomationConfig>): void {
@@ -121,9 +117,9 @@ export function normalizeRanchSetting(key: string, value: unknown): boolean | nu
         }
         return [...new Set<number>(value)];
     }
-    if (PATROL_INTERVAL_FIELDS.some(pair => pair.some(field => field === key))
+    if (PATROL_INTERVAL_FIELDS.some(pair => (pair as readonly string[]).includes(key))
         || key === 'ranch_stocking_delay_seconds' || key === 'ranch_steal_delay_seconds') {
-        const number = value === null || value === '' ? NaN : Number(value);
+        const number = value === null || value === '' ? Number.NaN : Number(value);
         const patrol = key.endsWith('_max_seconds') || key.endsWith('_min_seconds');
         const min = patrol ? 20 : 0;
         const max = patrol ? 3600 : key === 'ranch_stocking_delay_seconds' ? 60 : 300;

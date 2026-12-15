@@ -20,8 +20,16 @@ interface SelectFutureLayoutOptions {
     excludeLandIds?: Iterable<number>;
 }
 
-// seedId -> 已登记的目标布局。每个账号运行在独立 worker 进程内，模块级状态天然按账号隔离。
+// seedId -> 已登记的目标布局与首次预留时间戳。每个账号运行在独立 worker 进程内，模块级状态天然按账号隔离。
 const registeredLayouts = new Map<number, PlantingLayout>();
+const registeredSince = new Map<number, { key: string; since: number }>();
+
+function getReservationMaxWaitMinutes(): number {
+    const raw = process.env.FARM_2X2_RESERVE_MAX_WAIT_MIN;
+    if (raw === undefined || raw === '') return 30;
+    const parsed = Number.parseInt(String(raw), 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 30;
+}
 
 function layoutKey(layout: PlantingLayout | null | undefined): string {
     if (!layout || !Array.isArray(layout.landIds)) return '';
@@ -85,24 +93,53 @@ function getRegisteredLayout(seedId: any): PlantingLayout | null {
     return layout ? { anchorLandId: layout.anchorLandId, landIds: [...layout.landIds] } : null;
 }
 
-function registerLayout(seedId: any, layout: PlantingLayout): void {
+function registerLayout(seedId: any, layout: PlantingLayout, nowMs: number = Date.now()): void {
     const id = toNum(seedId);
     if (!id || !layout || !Array.isArray(layout.landIds) || layout.landIds.length === 0) return;
+    const key = layoutKey(layout);
+    const prev = registeredSince.get(id);
+    if (!prev || prev.key !== key) {
+        registeredSince.set(id, { key, since: nowMs });
+    }
     registeredLayouts.set(id, { anchorLandId: layout.anchorLandId, landIds: [...layout.landIds] });
 }
 
+/**
+ * 检查多格预留是否已超过等待上限（默认 30 分钟，FARM_2X2_RESERVE_MAX_WAIT_MIN=0 表示不限制）。
+ * 超时后返回 true，调用方释放空地交回普通种植，避免地块长时间空置。
+ */
+function isReservationExpired(
+    seedId: any,
+    layout: PlantingLayout | null | undefined,
+    nowMs: number = Date.now(),
+    maxWaitMinutes: number = getReservationMaxWaitMinutes(),
+): boolean {
+    if (maxWaitMinutes <= 0 || !layout) return false;
+    const id = toNum(seedId);
+    const key = layoutKey(layout);
+    if (!id || !key) return false;
+    const prev = registeredSince.get(id);
+    if (!prev || prev.key !== key) return false;
+    return nowMs - prev.since > maxWaitMinutes * 60 * 1000;
+}
+
 function clearRegisteredLayout(seedId: any): void {
-    registeredLayouts.delete(toNum(seedId));
+    const id = toNum(seedId);
+    registeredLayouts.delete(id);
+    registeredSince.delete(id);
 }
 
 function resetRegisteredLayouts(): void {
     registeredLayouts.clear();
+    registeredSince.clear();
 }
 
 module.exports = {
     selectFutureLayoutReservation,
     getRegisteredLayout,
     registerLayout,
+    isReservationExpired,
+    getReservationMaxWaitMinutes,
     clearRegisteredLayout,
     resetRegisteredLayouts,
 };

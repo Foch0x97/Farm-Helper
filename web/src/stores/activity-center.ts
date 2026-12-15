@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import api from '@/api'
+import { formatClaimToast, formatExchangeToast } from '@/utils/reward-toast'
 
 export type ActivityTabKey = 'pet-travel' | 'maple' | 'travel' | 'constellation' | 'shop' | 'solar'
 export type ActivityGameplayKey = 'pet-travel' | 'maple' | 'stellar'
@@ -952,9 +953,12 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
       else
         await load(requestedAccountId, true)
       const rewards = records(resultRecord.rewards).map(normalizeItem).filter(item => item.id || item.name)
-      const rewardSummary = rewards.map(item => `${item.name || item.id}${item.count ? ` ×${item.count}` : ''}`).join('、')
+      const isExchange = path.includes('exchange')
+      const defaultSuccess = isExchange
+        ? formatExchangeToast(rewards)
+        : formatClaimToast(rewards, { fallback: '操作成功' })
       if (!options.silentSuccess)
-        notice.value = text(resultRecord.message, record(response.data).message, rewardSummary ? `获得 ${rewardSummary}` : '操作成功')
+        notice.value = rewards.length ? defaultSuccess : text(resultRecord.message, record(response.data).message, defaultSuccess)
       return resultRecord
     }
     catch (mutationError) {

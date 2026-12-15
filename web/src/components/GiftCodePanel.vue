@@ -5,8 +5,10 @@ import api, { getApiErrorMessage } from '@/api'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import { useAccountStore } from '@/stores/account'
+import { useToastStore } from '@/stores/toast'
 
 const accountStore = useAccountStore()
+const toast = useToastStore()
 const accountIds = ref<string[]>(accountStore.currentAccountId ? [accountStore.currentAccountId] : [])
 const code = ref('')
 const submitting = ref(false)
@@ -34,6 +36,23 @@ async function redeem() {
         results.value.push({ id, name, ok: false, message: getApiErrorMessage(error, '未收到兑换结果，请先到游戏内核对') })
       }
     }
+    const succeeded = results.value.filter(entry => entry.ok)
+    if (results.value.length === 1) {
+      const only = results.value[0]!
+      if (only.ok)
+        toast.success(only.message || '口令兑换成功')
+      else
+        toast.error(only.message || '口令兑换失败')
+    }
+    else if (succeeded.length === results.value.length) {
+      toast.success(`口令兑换成功（共 ${succeeded.length} 个账号）`)
+    }
+    else if (succeeded.length > 0) {
+      toast.warning(`口令兑换完成：成功 ${succeeded.length} / ${results.value.length} 个账号`)
+    }
+    else if (results.value.length > 0) {
+      toast.error(results.value[0]?.message || '口令兑换失败')
+    }
   }
   finally {
     submitting.value = false
@@ -43,7 +62,9 @@ async function redeem() {
 
 <template>
   <section class="ui-card p-4 sm:p-6">
-    <h2 class="mb-4 text-lg font-semibold">口令兑换</h2>
+    <h2 class="mb-4 text-lg font-semibold">
+      口令兑换
+    </h2>
     <form class="max-w-xl space-y-3" @submit.prevent="redeem">
       <BaseInput v-model="code" label="游戏口令码" :maxlength="64" :disabled="submitting" autocomplete="off" />
       <label for="gift-code-accounts" class="block text-sm">兑换账号</label>
@@ -51,9 +72,11 @@ async function redeem() {
         v-model:value="accountIds" :input-props="{ id: 'gift-code-accounts' }" :options="accounts"
         multiple :max-tag-count="3" :disabled="submitting" placeholder="选择账号（最多 20 个）"
       />
-      <BaseButton type="submit" variant="primary" :loading="submitting" :disabled="!canRedeem">兑换口令</BaseButton>
+      <BaseButton type="submit" variant="primary" :loading="submitting" :disabled="!canRedeem">
+        兑换口令
+      </BaseButton>
     </form>
-    <ul v-if="results.length" class="mt-4 space-y-2 text-sm" aria-live="polite">
+    <ul v-if="results.length" class="mt-4 text-sm space-y-2" aria-live="polite">
       <li v-for="result in results" :key="result.id">
         <strong>{{ result.name }}</strong>
         <span class="ml-2">{{ result.message }}</span>

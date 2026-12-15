@@ -18,6 +18,7 @@ import { useAccountStore } from '@/stores/account'
 import { useCollectionsStore } from '@/stores/collections'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import { formatClaimToast } from '@/utils/reward-toast'
 
 const { currentAccountId } = storeToRefs(useAccountStore())
 const { currentAccountConnected: isConnected } = storeToRefs(useStatusStore())
@@ -82,10 +83,20 @@ async function operate(action: 'upgrade' | 'claim' | 'display', input: Record<st
   const result = await store.operate(String(currentAccountId.value || ''), action, input)
   if (result.stale)
     return
-  if (result.ok)
-    toast.success(result.data?.skipped ? '当前状态已更新，无需重复操作' : message)
-  else
+  if (result.ok) {
+    if (result.data?.skipped) {
+      toast.success('当前状态已更新，无需重复操作')
+    }
+    else if (action === 'claim' && Array.isArray(result.data?.rewards) && result.data.rewards.length) {
+      toast.success(formatClaimToast(result.data.rewards, { fallback: message }))
+    }
+    else {
+      toast.success(message)
+    }
+  }
+  else {
     toast.error(result.error || '藏品操作失败')
+  }
 }
 
 async function upgrade() {

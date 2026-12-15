@@ -290,6 +290,33 @@ function operateCollections(action: string, input: any = {}): Promise<any> {
     throw collectionError('INVALID_ARGUMENT', '未知的藏品操作');
 }
 
+/**
+ * 藏品自动激活候选（只读）：
+ * 返回 0 星（未激活）且当前材料足够激活（0→1 星）的藏品，不做后续升星。
+ */
+async function getActivationCandidates(): Promise<any[]> {
+    const snapshot = await getCollectionsSnapshot();
+    const out: any[] = [];
+    for (const series of snapshot?.series || []) {
+        for (const item of series.items || []) {
+            if (Number(item.starLevel) !== 0) continue;
+            if (item.canUpgrade !== true) continue;
+            out.push({
+                id: Number(item.id),
+                name: item.name,
+                starLevel: 0,
+                ownCount: item.ownCount,
+                seriesId: Number(series.id),
+                expectedCosts: (item.nextStarCosts || []).map((cost: any) => ({
+                    itemId: Number(cost.itemId),
+                    count: Number(cost.count),
+                })),
+            });
+        }
+    }
+    return out;
+}
+
 function getMutationCatalog(): any {
     const effects = mutants.filter((row: any) => !row.hide_ui).sort((a: any, b: any) => a.sort - b.sort).map((row: any) => {
         const [action, value] = String(row.actions).split(':').map(Number);
@@ -312,4 +339,4 @@ function getMutationCatalog(): any {
     };
 }
 
-module.exports = { getCollectionsSnapshot, normalizeCollections, getMutationCatalog, prepareCollectionUpgrade, upgradeCollection, claimCollectionRewards, setCollectionDisplay, operateCollections };
+module.exports = { getCollectionsSnapshot, normalizeCollections, getActivationCandidates, getMutationCatalog, prepareCollectionUpgrade, upgradeCollection, claimCollectionRewards, setCollectionDisplay, operateCollections };

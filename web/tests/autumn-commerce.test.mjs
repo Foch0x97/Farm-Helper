@@ -12,11 +12,20 @@ function store(t, name, api, account = 'a') {
   const previous = globalThis.localStorage
   globalThis.localStorage = { getItem: () => current }
   t.after(() => { globalThis.localStorage = previous })
-  const source = readFileSync(new URL(`../src/stores/${name}.ts`, import.meta.url), 'utf8')
-  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } })
-  const module = { exports: {} }
-  new Function('require', 'module', 'exports', outputText)(id => id === '@/api' ? { __esModule: true, default: api, getApiErrorMessage: value => value?.message || 'error' } : require(id), module, module.exports)
-  return { value: module.exports[name === 'commerce' ? 'useCommerceStore' : 'useActivityCenterStore'](pinia), select: id => current = id }
+  const loadTs = (relativePath, customRequire) => {
+    const code = readFileSync(new URL(relativePath, import.meta.url), 'utf8')
+    const { outputText: compiled } = ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } })
+    const mod = { exports: {} }
+    new Function('require', 'module', 'exports', compiled)(customRequire, mod, mod.exports)
+    return mod.exports
+  }
+  const rewardToast = loadTs('../src/utils/reward-toast.ts', require)
+  const exports = loadTs(`../src/stores/${name}.ts`, id => id === '@/api'
+    ? { __esModule: true, default: api, getApiErrorMessage: value => value?.message || 'error' }
+    : id === '@/utils/reward-toast'
+      ? { __esModule: true, ...rewardToast }
+      : require(id))
+  return { value: exports[name === 'commerce' ? 'useCommerceStore' : 'useActivityCenterStore'](pinia), select: id => current = id }
 }
 test('ended bindings are stripped and pet features stay out of regular activity directories', async (t) => {
   const activities = [

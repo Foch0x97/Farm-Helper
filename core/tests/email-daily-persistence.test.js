@@ -203,6 +203,7 @@ test('上游 Worker 的登录与跨日强制任务遵守邮箱时刻，同日整
     let otherRoutines = 0;
     const noop = () => {};
     const modules = {
+        './patrol-coordinator': { createPatrolCoordinator: () => ({ isRunning: () => false }) },
         '../models/task-journal': { recoverInterruptedTasks: () => {} },
         'node:worker_threads': {},
         '../config/config': { CONFIG: { timeZone: 'Asia/Shanghai' } },
@@ -222,6 +223,13 @@ test('上游 Worker 的登录与跨日强制任务遵守邮箱时刻，同日整
         '../services/qqvip': { performDailyVipGift: noop },
         '../utils/utils': { ...h.utils, setLogHook: noop },
     };
+    const dailyFile = require.resolve('../dist/services/daily-routines');
+    const daily = {
+        exports: {},
+        require: name => modules[name.startsWith('./') ? '../services/' + name.slice(2) : name] || {},
+    };
+    vm.runInNewContext(fs.readFileSync(dailyFile, 'utf8'), daily, { filename: dailyFile });
+    modules['../services/daily-routines'] = daily.exports;
     const worker = vm.runInNewContext(`${fs.readFileSync(filename, 'utf8')}\n;({
         configure: applyRuntimeConfig,
         start() { loginReady = true; startDailyRoutineTimer(); },

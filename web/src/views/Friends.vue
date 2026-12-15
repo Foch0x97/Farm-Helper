@@ -12,16 +12,16 @@ import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
-import FriendRankingsPanel from '@/components/FriendRankingsPanel.vue'
-import FriendManagementPanel from '@/components/FriendManagementPanel.vue'
-import CloseFriendPanel from '@/components/CloseFriendPanel.vue'
 import CareerHarvestSteal from '@/components/CareerHarvestSteal.vue'
+import CloseFriendPanel from '@/components/CloseFriendPanel.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import FriendManagementPanel from '@/components/FriendManagementPanel.vue'
+import FriendRankingsPanel from '@/components/FriendRankingsPanel.vue'
 import LandCard from '@/components/LandCard.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
-import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
+import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseTextarea from '@/components/ui/BaseTextarea.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
@@ -47,6 +47,7 @@ const {
   friendLandsLoaded,
   friendCareer,
   blacklist,
+  stealBlacklist,
   interactRecords,
   interactLoading,
   interactError,
@@ -84,6 +85,7 @@ const knownFriendGidCount = computed(() => knownFriendGids.value.length)
 const knownFriendGidSet = computed(() => new Set(knownFriendGids.value.map(Number)))
 const friendGidSet = computed(() => new Set(friends.value.map(f => Number(f.gid))))
 const blacklistGidSet = computed(() => new Set(blacklist.value.map(item => Number(item.gid))))
+const stealBlacklistGidSet = computed(() => new Set(stealBlacklist.value.map(item => Number(item.gid))))
 const showGidListModal = ref(false)
 const gidSearchKeyword = ref('')
 
@@ -144,9 +146,10 @@ function openGidListModal() {
 
 const TABS = [
   { key: 'friends', label: '好友列表', icon: 'i-carbon-user-multiple' },
-  {key:'rankings',label:'排行榜',icon:'i-carbon-trophy'},
+  { key: 'rankings', label: '排行榜', icon: 'i-carbon-trophy' },
   { key: 'management', label: '号池与分组', icon: 'i-carbon-group' },
   { key: 'close', label: '密友', icon: 'i-carbon-friendship' },
+  { key: 'steal-blacklist', label: '不偷名单', icon: 'i-carbon-security' },
   { key: 'blacklist', label: '好友黑名单', icon: 'i-carbon-rule-cancelled' },
   { key: 'visitors', label: '最近访客', icon: 'i-carbon-recently-viewed' },
 ] as const
@@ -156,6 +159,7 @@ type TabKey = typeof TABS[number]['key']
 const activeTab = ref<TabKey>('friends')
 const friendsLoadedAccount = ref('')
 const blacklistLoadedAccount = ref('')
+const stealBlacklistLoadedAccount = ref('')
 const interactRecordsLoadedAccount = ref('')
 
 function setActiveTab(value: string) {
@@ -172,12 +176,19 @@ const pendingAction = ref<(() => Promise<any>) | null>(null)
 const avatarErrorKeys = ref<Set<string>>(new Set())
 const searchKeyword = ref('')
 const selectedFriendGroup = ref<string | number>('all')
-const friendManagement = ref<any>({pool:[],groups:[]})
-const friendGroupOptions = computed(() => [{label:'全部好友',value:'all'},{label:'号池中的好友',value:'pool'},...friendManagement.value.groups.map((g:any)=>({label:g.name,value:g.id}))])
-watch([currentAccountId,activeTab],async ([id])=>{
- friendManagement.value={pool:[],groups:[]}; if(!id)return;
- try {const r=await api.get('/api/friends/management',{headers:{'x-account-id':String(id)},skipErrorToast:true}); if(String(id)===String(currentAccountId.value)&&r.data.ok)friendManagement.value=r.data.data;}catch{}
-},{immediate:true})
+const friendManagement = ref<any>({ pool: [], groups: [] })
+const friendGroupOptions = computed(() => [{ label: '全部好友', value: 'all' }, { label: '号池中的好友', value: 'pool' }, ...friendManagement.value.groups.map((g: any) => ({ label: g.name, value: g.id }))])
+watch([currentAccountId, activeTab], async ([id]) => {
+  friendManagement.value = { pool: [], groups: [] }
+  if (!id)
+    return
+  try {
+    const r = await api.get('/api/friends/management', { headers: { 'x-account-id': String(id) }, skipErrorToast: true })
+    if (String(id) === String(currentAccountId.value) && r.data.ok)
+      friendManagement.value = r.data.data
+  }
+  catch {}
+}, { immediate: true })
 const localKnownFriendGidSyncCooldownSec = ref<number | string>('')
 const localFriendsListCacheTtlSec = ref<number | string>('')
 const settingsBusy = computed(() => !knownFriendSettings.value || knownFriendSettingsLoading.value || knownFriendSettingsSaving.value)
@@ -242,8 +253,8 @@ const sortedFriends = computed(() => {
 
 const filteredFriends = computed(() => {
   const keyword = searchKeyword.value.trim().toLowerCase()
-  const gids=selectedFriendGroup.value==='pool'?friendManagement.value.pool:friendManagement.value.groups.find((g:any)=>g.id===selectedFriendGroup.value)?.gids
-  const list = selectedFriendGroup.value==='all'?sortedFriends.value:sortedFriends.value.filter((f:any)=>gids?.includes(String(f.gid)))
+  const gids = selectedFriendGroup.value === 'pool' ? friendManagement.value.pool : friendManagement.value.groups.find((g: any) => g.id === selectedFriendGroup.value)?.gids
+  const list = selectedFriendGroup.value === 'all' ? sortedFriends.value : sortedFriends.value.filter((f: any) => gids?.includes(String(f.gid)))
   if (!keyword)
     return list
 
@@ -481,6 +492,10 @@ function loadTabData() {
     blacklistLoadedAccount.value = accountId
     void friendStore.fetchBlacklist(accountId)
   }
+  if ((activeTab.value === 'friends' || activeTab.value === 'steal-blacklist') && stealBlacklistLoadedAccount.value !== accountId) {
+    stealBlacklistLoadedAccount.value = accountId
+    void friendStore.fetchStealBlacklist(accountId)
+  }
   if (activeTab.value === 'visitors' && interactRecordsLoadedAccount.value !== accountId) {
     interactRecordsLoadedAccount.value = accountId
     void friendStore.fetchInteractRecords(accountId)
@@ -518,6 +533,7 @@ watch(currentAccountId, () => {
   lastInteractionResults.value = {}
   friendsLoadedAccount.value = ''
   blacklistLoadedAccount.value = ''
+  stealBlacklistLoadedAccount.value = ''
   interactRecordsLoadedAccount.value = ''
   showGidListModal.value = false
   showBatchAddGidModal.value = false
@@ -611,6 +627,23 @@ async function handleToggleBlacklist(friend: any, e: Event) {
   await friendStore.toggleBlacklist(currentAccountId.value, Number(friend.gid))
 }
 
+async function handleToggleStealBlacklist(friend: any, e: Event) {
+  e.stopPropagation()
+  if (!currentAccountId.value)
+    return
+  const gid = Number(friend.gid)
+  const wasIn = stealBlacklistGidSet.value.has(gid)
+  await friendStore.toggleStealBlacklist(currentAccountId.value, gid)
+  toast.success(wasIn ? `已将「${friend.name || gid}」移出不偷名单` : `已将「${friend.name || gid}」加入不偷名单（仍会帮忙）`)
+}
+
+async function handleRemoveFromStealBlacklist(gid: number) {
+  if (!currentAccountId.value)
+    return
+  await friendStore.toggleStealBlacklist(currentAccountId.value, gid)
+  toast.success('已移出不偷名单')
+}
+
 async function handleDeleteFriend(friend: any, e: Event) {
   e.stopPropagation()
   if (!currentAccountId.value)
@@ -663,7 +696,9 @@ function friendNeedsCare(friend: any) {
 
 function friendMoreOptions(friend: any) {
   const blocked = blacklistGidSet.value.has(Number(friend.gid))
+  const noSteal = stealBlacklistGidSet.value.has(Number(friend.gid))
   const options: any[] = [
+    { key: 'steal-blacklist', label: noSteal ? '移出不偷名单' : '加入不偷名单（仅不偷）' },
     { key: 'blacklist', label: blocked ? '移出黑名单' : '加入黑名单' },
   ]
   if (isQqAccount.value && knownFriendGidSet.value.has(Number(friend.gid)))
@@ -677,7 +712,9 @@ function friendMoreOptions(friend: any) {
 
 function handleFriendMore(key: string, friend: any) {
   const event = { stopPropagation() {} } as Event
-  if (key === 'blacklist')
+  if (key === 'steal-blacklist')
+    void handleToggleStealBlacklist(friend, event)
+  else if (key === 'blacklist')
     handleToggleBlacklist(friend, event)
   else if (key === 'unsync')
     handleRemoveKnownFriendGid(friend, event)
@@ -930,6 +967,9 @@ async function handleBatchAddKnownFriendGids() {
         <span class="inline-flex items-center gap-2">
           <span :class="tab.icon" />
           {{ tab.label }}
+          <span v-if="tab.key === 'steal-blacklist' && stealBlacklist.length > 0" class="text-xs text-amber-600">
+            {{ stealBlacklist.length }}
+          </span>
           <span v-if="tab.key === 'blacklist' && blacklist.length > 0" class="text-xs text-red-500">
             {{ blacklist.length }}
           </span>
@@ -940,6 +980,7 @@ async function handleBatchAddKnownFriendGids() {
     <div class="page-toolbar panel-sticky panel-sticky--page" :class="{ 'friends-list-toolbar': activeTab === 'friends' }">
       <span class="friends-toolbar-count text-sm text-gray-500">
         <template v-if="activeTab === 'friends'">共 {{ filteredFriends.length }}/{{ friends.length }} 名好友</template>
+        <template v-else-if="activeTab === 'steal-blacklist'">共 {{ stealBlacklist.length }} 人</template>
         <template v-else-if="activeTab === 'blacklist'">共 {{ blacklist.length }} 人</template>
         <template v-else>共 {{ filteredInteractRecords.length }}/{{ interactRecords.length }} 条记录</template>
       </span>
@@ -1093,16 +1134,17 @@ async function handleBatchAddKnownFriendGids() {
                   <strong class="friend-name" :title="friend.name">{{ friend.name }}</strong>
                   <span class="friend-gid">{{ friend.gid }}</span>
                   <span v-if="blacklistGidSet.has(Number(friend.gid))" class="f-tag f-tag--blocked">已屏蔽</span>
+                  <span v-else-if="stealBlacklistGidSet.has(Number(friend.gid))" class="f-tag f-tag--nosteal">不偷</span>
                 </div>
                 <div class="friend-tags">
                   <span v-if="getFriendLevel(friend) > 0" class="f-tag f-tag--level">Lv.{{ getFriendLevel(friend) }}</span>
                   <span class="f-tag" :class="`f-tag--pet-${friendPetBadge(friend).state}`" :title="friendPetBadge(friend).title">
                     <img v-if="friendPetBadge(friend).image" :src="friendPetBadge(friend).image" alt="" loading="lazy">
-                    <span v-else class="i-carbon-dog-walker" />
+                    <span v-else class="i-farm-paw" />
                     {{ friendPetBadge(friend).state === 'unknown' ? '宠物未知' : friendPetBadge(friend).text }}
                   </span>
                   <span v-if="getFriendGold(friend) > 0" class="f-tag f-tag--gold" :title="`金币 ${getFriendGold(friend).toLocaleString('zh-CN')}`">
-                    <span class="i-fas-coins" />{{ formatFriendGold(friend.gold) }}
+                    <span class="i-carbon-currency-dollar" aria-hidden="true" />{{ formatFriendGold(friend.gold) }}
                   </span>
                   <span
                     v-for="tag in friendActionTags(friend)"
@@ -1295,6 +1337,55 @@ async function handleBatchAddKnownFriendGids() {
         </template>
       </div>
 
+      <div v-else-if="activeTab === 'steal-blacklist'" class="space-y-4">
+        <div class="farm-card rounded-2xl bg-white p-4 shadow-md dark:bg-gray-800">
+          <p class="text-sm text-gray-500 dark:text-gray-400">
+            加入不偷名单的好友在自动巡查时仍会正常帮忙（浇水、除草、除虫），仅跳过自动偷菜。
+          </p>
+        </div>
+
+        <div v-if="stealBlacklist.length === 0" class="farm-card rounded-2xl bg-white p-8 text-center text-gray-500 shadow-md dark:bg-gray-800">
+          <div class="i-carbon-security mx-auto mb-3 text-4xl text-gray-300" aria-hidden="true" />
+          暂无不偷名单好友
+        </div>
+
+        <div v-else class="space-y-2">
+          <div
+            v-for="item in stealBlacklist"
+            :key="item.gid"
+            class="flex items-center justify-between cartoon-card rounded-2xl bg-white p-4 shadow-md dark:bg-gray-800"
+          >
+            <div class="min-w-0 flex items-center gap-3">
+              <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 ring-1 ring-gray-100 dark:bg-gray-600 dark:ring-gray-700">
+                <img
+                  v-if="item.avatarUrl"
+                  :src="item.avatarUrl"
+                  alt=""
+                  width="40"
+                  height="40"
+                  class="h-full w-full object-cover"
+                  loading="lazy"
+                  @error="($event.target as HTMLImageElement).style.display = 'none'"
+                >
+                <span v-else class="i-carbon-user text-gray-400" aria-hidden="true" />
+              </div>
+              <div class="min-w-0">
+                <span class="font-medium">{{ item.name || `GID:${item.gid}` }}</span>
+                <span class="ml-2 text-sm text-gray-400 tabular-nums">({{ item.gid }})</span>
+              </div>
+            </div>
+            <NButton
+              type="warning"
+              secondary
+              size="small"
+              @click="handleRemoveFromStealBlacklist(item.gid)"
+            >
+              移出不偷名单
+            </NButton>
+          </div>
+        </div>
+      </div>
+
       <div v-else-if="activeTab === 'blacklist'" class="space-y-4">
         <div class="farm-card rounded-2xl bg-white p-4 shadow-md dark:bg-gray-800">
           <p class="text-sm text-gray-500 dark:text-gray-400">
@@ -1303,7 +1394,7 @@ async function handleBatchAddKnownFriendGids() {
         </div>
 
         <div v-if="blacklist.length === 0" class="farm-card rounded-2xl bg-white p-8 text-center text-gray-500 shadow-md dark:bg-gray-800">
-          <div class="i-carbon-user-x-ray mx-auto mb-3 text-4xl text-gray-300" />
+          <div class="i-carbon-rule-cancelled mx-auto mb-3 text-4xl text-gray-300" />
           暂无黑名单好友
         </div>
 
@@ -1726,6 +1817,11 @@ async function handleBatchAddKnownFriendGids() {
 .f-tag--blocked {
   color: var(--ui-muted);
   background: var(--ui-surface-soft);
+}
+
+.f-tag--nosteal {
+  color: var(--ui-warning);
+  background: var(--ui-warning-soft);
 }
 
 .f-tag--steal {

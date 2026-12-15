@@ -5,6 +5,7 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import { useAccountResource } from '@/composables/useAccountResource'
 import { useToastStore } from '@/stores/toast'
+import { formatPurchaseToast } from '@/utils/reward-toast'
 
 interface Goods { index: number, itemId: number, remaining: number, totalLimit: number, priceId: number, price: number, name?: string, image?: string }
 const { accountId, data, error, loading, busy, load, act } = useAccountResource<{ goods: Goods[], nextRefreshTime: number }>('/api/rare-shop')
@@ -19,19 +20,25 @@ async function purchase() {
   if (!item)
     return
   try {
-    const result = await act('/api/rare-shop/purchase', { index: item.index, count: quantities.value[item.index] || 1, expected: item })
+    const count = quantities.value[item.index] || 1
+    const result = await act('/api/rare-shop/purchase', { index: item.index, count, expected: item })
     if (chosen.value !== item)
       return
-    toast.success(`获得 ${item.name || `物品 ${result.itemId}`} × ${result.itemCount}`)
+    const currencyName = item.priceId === 1001 ? '金币' : item.priceId === 1004 ? '钻石' : `货币 ${item.priceId}`
+    toast.success(formatPurchaseToast(
+      [{ id: result.itemId ?? item.itemId, name: item.name || `物品 ${result.itemId}`, count: result.itemCount ?? count }],
+      { cost: item.price > 0 ? { id: item.priceId, name: currencyName, count: item.price * count } : null },
+    ))
     chosen.value = null
-  } catch { /* Error is shown inline. */ }
+  }
+  catch { /* Error is shown inline. */ }
 }
 </script>
 
 <template>
   <section class="feature-surface">
     <header class="feature-heading">
-      <div><h2>稀有商店</h2><p>读取游戏实时货架，购买前核对商品与价格。</p></div><BaseButton variant="secondary" :loading="loading" :disabled="busy" @click="load">
+      <div><h2>稀有商店</h2></div><BaseButton variant="secondary" :loading="loading" :disabled="busy" @click="load">
         刷新
       </BaseButton>
     </header>

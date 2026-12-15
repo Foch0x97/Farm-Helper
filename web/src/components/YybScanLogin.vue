@@ -7,11 +7,13 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import { useAccountStore } from '@/stores/account'
+import { useToastStore } from '@/stores/toast'
 
 const props = withDefaults(defineProps<{ accountId?: string, renewalOnly?: boolean, renewalNoticeId?: string, saveNewDefaults?: boolean }>(), { saveNewDefaults: true })
 const remark = defineModel<string>('remark', { required: true })
 const emit = defineEmits<{ close: [] }>()
 const accountStore = useAccountStore()
+const toast = useToastStore()
 const authorizationSaved = ref(false)
 const accountId = ref(props.accountId || '')
 const channels = [{ id: 'gameassist', name: '手游助手', description: '腾讯手游助手微信授权' }, { id: 'yyb', name: '应用宝', description: '应用宝微信授权' }, { id: 'pcmgr', name: '腾讯电脑管家', description: '腾讯电脑管家微信授权' }] as const
@@ -31,6 +33,7 @@ let disposed = false
 let timer: ReturnType<typeof setTimeout> | undefined
 let stateTimer: ReturnType<typeof setTimeout> | undefined
 let controller: AbortController | undefined
+const retryBlocked = computed(() => ['online', 'refreshing', 'connecting'].includes(String(state.value?.phase || '')))
 const connection = computed(() => {
   if (!state.value?.available) return '连接：-'
   const labels: Record<string, string> = { online: '在线', waiting: '等待重连', refreshing: '正在换 Code', connecting: '连接中', stopped: '已停止', failed: '重连已停止', restricted: '登录受限' }
@@ -113,6 +116,10 @@ async function poll(version: number) {
       void accountStore.fetchAccounts().catch(() => undefined)
       if (!props.renewalOnly)
         void loadConfig().catch(() => undefined)
+      if (result.data.data.startup !== 'failed') {
+        toast.success('微信授权已保存')
+        emit('close')
+      }
       return
     }
     if (['expired', 'cancelled', 'failed'].includes(scanStatus)) throw new Error('二维码已失效，请重新获取')
@@ -125,7 +132,7 @@ async function poll(version: number) {
     scanning.value = false
   }
 }
-function changeChannel(value: 'yyb' | 'pcmgr') {
+function changeChannel(value: 'yyb' | 'pcmgr' | 'gameassist') {
   if (channel.value === value) return
   channel.value = value
   void start()
@@ -234,7 +241,7 @@ onBeforeUnmount(() => { disposed = true; cancel(); if (stateTimer) clearTimeout(
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-sm opacity-70" role="status">{{ connection }}</span>
         <div class="flex gap-2">
-          <BaseButton size="sm" variant="outline" :loading="retrying" :disabled="!state?.available || state?.pending || state?.phase === 'online'" @click="retry">
+          <BaseButton size="sm" variant="outline" :loading="retrying" :disabled="!state?.available || retryBlocked" @click="retry">
             立即重连
           </BaseButton>
           <BaseButton v-if="state?.available || saveNewDefaults" size="sm" variant="primary" :loading="saving" @click="save">保存</BaseButton>

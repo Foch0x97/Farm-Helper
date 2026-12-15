@@ -277,6 +277,15 @@ function createDataProvider(options: DataProviderOptions) {
         purchaseProps: (accountRef: string, goodsId: unknown, count: unknown, expectedOffer: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'purchaseProps', goodsId, count, expectedOffer)
         ),
+        getDecorState: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getDecorState'),
+        getPetShop: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getPetShop'),
+        getPetDecor: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getPetDecor'),
+        equipSkin: (accountRef: string, skinId: unknown, slotType: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'equipSkin', skinId, slotType)
+        ),
+        buyShopGoods: (accountRef: string, shopId: unknown, goodsId: unknown, price: unknown, count: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'buyShopGoods', shopId, goodsId, price, count)
+        ),
         getMallCatalog: (accountRef: string, slotType: unknown, subSlotType: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'getMallCatalog', slotType, subSlotType)
         ),
@@ -284,10 +293,21 @@ function createDataProvider(options: DataProviderOptions) {
             callWorkerApi(resolveAccountRefId(accountRef), 'purchaseMallProduct', goodsId, count, slotType, expectedPrice)
         ),
         getTravelActivity: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelActivity', ...args),
+        getTravelTrip: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelTrip', ...args),
+        getTravelMemory: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelMemory', ...args),
+        getTravelInvites: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelInvites', ...args),
         getTravelMap: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelMap', ...args),
         getTravelDiaries: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelDiaries', ...args),
         getTravelPass: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelPass', ...args),
         getTravelCardHolders: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelCardHolders', ...args),
+        getTravelCardInbox: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelCardInbox', ...args),
+        giftTravelCard: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'giftTravelCard', ...args),
+        requestTravelCard: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'requestTravelCard', ...args),
+        claimTravelCardGift: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'claimTravelCardGift', ...args),
+        agreeTravelCardRequest: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'agreeTravelCardRequest', ...args),
+        declineTravelCardRequest: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'declineTravelCardRequest', ...args),
+        markTravelCardsRead: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'markTravelCardsRead', ...args),
+        claimTravelAlbumReward: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'claimTravelAlbumReward', ...args),
         unlockTravelPass: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'unlockTravelPass', ...args),
         claimTravelPass: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'claimTravelPass', ...args),
         placeTravelItem: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'placeTravelItem', ...args),

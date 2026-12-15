@@ -6,6 +6,7 @@
 
 | 脚本 | 用途 |
 | --- | --- |
+| `build-win-gui.cjs` | 编译并封装 Windows 单文件无黑框图形化 `Farm-Helper.exe`（含内置运行环境与 Windows 原生通知桥接） |
 | `download-game-config.js` | 从微信小程序 CDN 定位、下载并校验游戏 JSON 配置 |
 | `check-game-config.cjs` | 比对候选配置与仓库数据，校验差异及引用 |
 | `download-game-images.js` | 根据游戏配置和 Cocos manifest 下载准确的 PNG 资源 |
@@ -17,7 +18,7 @@
 
 ## 发布产物验证
 
-四种平台的可执行文件打包后，由各自的发布任务执行独立运行验证。验证会把文件复制到临时目录，从另一个工作目录启动，核对面板脚本、内置物品配置、账号接口的登录要求、同级数据目录、重启数据和内置工作进程。测试账号只写入临时目录。
+Linux 与 macOS 三个平台的可执行文件由 GitHub Actions 发布任务打包并执行独立运行验证；Windows 单文件图形化版本 `Farm-Helper.exe` 在本地通过 `pnpm package:win-gui` 打包并验证。独立运行验证会把文件复制到临时目录启动，核对面板脚本、内置物品配置、同级数据目录与内置工作进程，测试数据只写入临时目录。
 
 Windows 本地可在仓库根目录用 CMD 验证新打包的文件。
 

@@ -3,28 +3,22 @@ export {};
 
 const sharedState = require('./shared-state');
 const { assertEmailClaimHour } = require('../../utils/hour-of-day');
-const { normalizeRanchSetting, migrateRanchAutomation, assertRanchPatrolIntervals } = require('../../config/ranch-automation');
 const { readKnownFriendGidsCache, writeKnownFriendGidsCache } = require('./gid-cache');
 
 const {
     globalConfig,
+    mergeAccountConfigPatch,
     normalizeAccountConfig,
     cloneAccountConfig,
-    normalizeFertilizerMode,
     normalizeFertilizerLandTypes,
     normalizeKnownFriendGids,
     normalizeKnownFriendGidSyncCooldownSec,
     normalizeFriendsListCacheTtlSec,
     normalizeEmailClaimHour,
-    normalizeBagSeedPriority,
-    normalizeBagSeedLandTypes,
     normalizeBagSeedFallbackStrategy,
-    normalizeIntervals,
-    normalizeTimeString,
     normalizeAutoAcceptFriendMinLevel,
     normalizeAutoAcceptHarvestStealHarvest,
     normalizeAutoAcceptHarvestStealSteal,
-    ALLOWED_PLANTING_STRATEGIES,
 } = sharedState;
 
 function cloneBagSeedLandTypes(input: Record<string, FertilizerLandType[]> | undefined): Record<string, FertilizerLandType[]> {
@@ -98,10 +92,12 @@ function getConfigSnapshot(accountId?: unknown): AccountConfig & { ui: typeof gl
         preferredSeedId: cfg.preferredSeedId,
         intervals: { ...cfg.intervals },
         friendQuietHours: { ...cfg.friendQuietHours },
+        friendStealQuietHours: { ...(cfg.friendStealQuietHours || { enabled: false, start: '23:00', end: '07:00' }) },
         knownFriendGids: [...(cfg.knownFriendGids || [])],
         knownFriendGidSyncCooldownSec: cfg.knownFriendGidSyncCooldownSec,
         friendsListCacheTtlSec: cfg.friendsListCacheTtlSec,
         friendBlacklist: [...(cfg.friendBlacklist || [])],
+        stealBlacklist: [...(cfg.stealBlacklist || [])],
         ranchFriendBlacklist: [...(cfg.ranchFriendBlacklist || [])],
         plantBlacklist: [...(cfg.plantBlacklist || [])],
         stealDelaySeconds: Math.max(0, Math.min(300, Number(cfg.stealDelaySeconds) || 0)),
@@ -140,172 +136,11 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
     if (persist) require('./global-config');
 
     const current = getAccountConfigSnapshot(accountId);
-    const next = normalizeAccountConfig(current, sharedState.accountFallbackConfig);
-
-    if (cfg.automation && typeof cfg.automation === 'object') {
-        for (const [k, v] of Object.entries(migrateRanchAutomation(cfg.automation))) {
-            if (!Object.hasOwn(next.automation, k)) continue;
-            if (k === 'daily_report_hour') {
-                (next.automation as any)[k] = Math.min(23, Math.max(0, Math.floor(Number(v) || 0)));
-            } else if (k === 'fertilizer') {
-                next.automation.fertilizer = normalizeFertilizerMode(v, next.automation.fertilizer);
-            } else if (k === 'fertilizer_land_types') {
-                (next.automation as any)[k] = normalizeFertilizerLandTypes(v, next.automation.fertilizer_land_types);
-            } else if (k.startsWith('ranch_')) {
-                (next.automation as any)[k] = normalizeRanchSetting(k, v);
-            } else if (k.startsWith('pet_')) {
-                (next.automation as any)[k] = sharedState.normalizePetAutomationSetting(k, v);
-            } else if (k === 'fertilizer_smart_seconds') {
-                (next.automation as any)[k] = Math.max(30, Math.min(3600, Number(v) || 300));
-            } else {
-                (next.automation as any)[k] = !!v;
-            }
-        }
-        assertRanchPatrolIntervals(next.automation);
-    }
-
-    if (cfg.plantingStrategy && ALLOWED_PLANTING_STRATEGIES.includes(cfg.plantingStrategy)) {
-        next.plantingStrategy = cfg.plantingStrategy;
-    }
-
-    if (cfg.preferredSeedId !== undefined && cfg.preferredSeedId !== null) {
-        next.preferredSeedId = Math.max(0, Number.parseInt(cfg.preferredSeedId, 10) || 0);
-    }
-
-    if (cfg.intervals && typeof cfg.intervals === 'object') {
-        for (const [type, sec] of Object.entries(cfg.intervals)) {
-            if (!Object.hasOwn(next.intervals, type)) continue;
-            (next.intervals as any)[type] = Math.max(1, Number.parseInt(sec as string, 10) || (next.intervals as any)[type] || 1);
-        }
-        next.intervals = normalizeIntervals(next.intervals);
-    }
-
-    if (cfg.friendQuietHours && typeof cfg.friendQuietHours === 'object') {
-        const old = next.friendQuietHours || {};
-        next.friendQuietHours = {
-            enabled: cfg.friendQuietHours.enabled !== undefined ? !!cfg.friendQuietHours.enabled : !!old.enabled,
-            start: normalizeTimeString(cfg.friendQuietHours.start, old.start || '23:00'),
-            end: normalizeTimeString(cfg.friendQuietHours.end, old.end || '07:00'),
-            continueFarm: cfg.friendQuietHours.continueFarm !== undefined
-                ? !!cfg.friendQuietHours.continueFarm
-                : (old.continueFarm !== undefined ? !!old.continueFarm : true),
-        };
-    }
-
-    if (Array.isArray(cfg.friendBlacklist)) {
-        next.friendBlacklist = cfg.friendBlacklist.map(Number).filter((n: number) => Number.isFinite(n) && n > 0);
-    }
-
-    if (Array.isArray(cfg.ranchFriendBlacklist)) {
-        next.ranchFriendBlacklist = cfg.ranchFriendBlacklist.map(Number).filter((n: number) => Number.isFinite(n) && n > 0);
-    }
-
-    if (cfg.knownFriendGids !== undefined) {
-        next.knownFriendGids = normalizeKnownFriendGids(cfg.knownFriendGids, next.knownFriendGids);
-    }
-
-    if (cfg.knownFriendGidSyncCooldownSec !== undefined) {
-        next.knownFriendGidSyncCooldownSec = normalizeKnownFriendGidSyncCooldownSec(
-            cfg.knownFriendGidSyncCooldownSec,
-            next.knownFriendGidSyncCooldownSec,
-        );
-    }
-
-    if (cfg.friendsListCacheTtlSec !== undefined) {
-        next.friendsListCacheTtlSec = normalizeFriendsListCacheTtlSec(
-            cfg.friendsListCacheTtlSec,
-            next.friendsListCacheTtlSec,
-        );
-    }
-
-    if (Array.isArray(cfg.plantBlacklist)) {
-        next.plantBlacklist = cfg.plantBlacklist.map(Number).filter((n: number) => Number.isFinite(n) && n > 0);
-    }
-
-    if (cfg.stealDelaySeconds !== undefined && cfg.stealDelaySeconds !== null) {
-        next.stealDelaySeconds = Math.max(0, Math.min(300, Number(cfg.stealDelaySeconds) || 0));
-    }
-
-    if (cfg.plantOrderRandom !== undefined && cfg.plantOrderRandom !== null) {
-        next.plantOrderRandom = !!cfg.plantOrderRandom;
-    }
-
-    if (cfg.plantDelaySeconds !== undefined && cfg.plantDelaySeconds !== null) {
-        next.plantDelaySeconds = Math.max(0, Math.min(60, Number(cfg.plantDelaySeconds) || 0));
-    }
-
-    if (cfg.fertilizerBuyOrganicCount !== undefined && cfg.fertilizerBuyOrganicCount !== null) {
-        next.fertilizerBuyOrganicCount = Math.max(0, Math.min(10000, Number(cfg.fertilizerBuyOrganicCount) || 0));
-    }
-
-    if (cfg.fertilizerBuyOrganicThresholdHours !== undefined && cfg.fertilizerBuyOrganicThresholdHours !== null) {
-        next.fertilizerBuyOrganicThresholdHours = Math.max(0, Math.min(990, Number(cfg.fertilizerBuyOrganicThresholdHours) || 0));
-    }
-
-    if (cfg.fertilizerBuyNormalCount !== undefined && cfg.fertilizerBuyNormalCount !== null) {
-        next.fertilizerBuyNormalCount = Math.max(0, Math.min(10000, Number(cfg.fertilizerBuyNormalCount) || 0));
-    }
-
-    if (cfg.fertilizerBuyNormalThresholdHours !== undefined && cfg.fertilizerBuyNormalThresholdHours !== null) {
-        next.fertilizerBuyNormalThresholdHours = Math.max(0, Math.min(990, Number(cfg.fertilizerBuyNormalThresholdHours) || 0));
-    }
-
-    if (cfg.fertilizerBuyCheckIntervalMinutes !== undefined && cfg.fertilizerBuyCheckIntervalMinutes !== null) {
-        next.fertilizerBuyCheckIntervalMinutes = Math.max(1, Math.min(1440, Number(cfg.fertilizerBuyCheckIntervalMinutes) || 30));
-    }
-
-    if (cfg.emailClaimHour !== undefined) {
-        next.emailClaimHour = normalizeEmailClaimHour(cfg.emailClaimHour, next.emailClaimHour);
-    }
-    if (cfg.automationPausedUntil !== undefined) {
-        if (!Number.isSafeInteger(cfg.automationPausedUntil) || cfg.automationPausedUntil < 0
-            || cfg.automationPausedUntil > 8_640_000_000_000_000) {
-            throw Object.assign(new Error('自动任务暂停时间无效'), { code: 'INVALID_CONFIG' });
-        }
-        next.automationPausedUntil = cfg.automationPausedUntil;
-    }
-
-    if (cfg.bagSeedPriority !== undefined && cfg.bagSeedPriority !== null) {
-        next.bagSeedPriority = normalizeBagSeedPriority(cfg.bagSeedPriority);
-    }
-
-    if (cfg.bagSeedMultiLandReservationEnabled !== undefined && cfg.bagSeedMultiLandReservationEnabled !== null) {
-        next.bagSeedMultiLandReservationEnabled = !!cfg.bagSeedMultiLandReservationEnabled;
-    }
-
-    if (cfg.bagSeedLandTypes !== undefined && cfg.bagSeedLandTypes !== null) {
-        next.bagSeedLandTypes = normalizeBagSeedLandTypes(cfg.bagSeedLandTypes);
-    }
-
-    if (cfg.bagSeedFallbackStrategy !== undefined && cfg.bagSeedFallbackStrategy !== null) {
-        next.bagSeedFallbackStrategy = normalizeBagSeedFallbackStrategy(cfg.bagSeedFallbackStrategy, next.bagSeedFallbackStrategy);
-    }
-
-    if (cfg.autoAcceptFriendMinLevel !== undefined && cfg.autoAcceptFriendMinLevel !== null) {
-        next.autoAcceptFriendMinLevel = normalizeAutoAcceptFriendMinLevel(cfg.autoAcceptFriendMinLevel, next.autoAcceptFriendMinLevel);
-    }
-
-    if (cfg.autoAcceptRequireOwnLevel !== undefined && cfg.autoAcceptRequireOwnLevel !== null) {
-        next.autoAcceptRequireOwnLevel = !!cfg.autoAcceptRequireOwnLevel;
-    }
-
-    if (cfg.autoAcceptHarvestStealEnabled !== undefined && cfg.autoAcceptHarvestStealEnabled !== null) {
-        next.autoAcceptHarvestStealEnabled = !!cfg.autoAcceptHarvestStealEnabled;
-    }
-
-    if (cfg.autoAcceptHarvestStealHarvest !== undefined && cfg.autoAcceptHarvestStealHarvest !== null) {
-        next.autoAcceptHarvestStealHarvest = normalizeAutoAcceptHarvestStealHarvest(
-            cfg.autoAcceptHarvestStealHarvest,
-            next.autoAcceptHarvestStealHarvest,
-        );
-    }
-
-    if (cfg.autoAcceptHarvestStealSteal !== undefined && cfg.autoAcceptHarvestStealSteal !== null) {
-        next.autoAcceptHarvestStealSteal = normalizeAutoAcceptHarvestStealSteal(
-            cfg.autoAcceptHarvestStealSteal,
-            next.autoAcceptHarvestStealSteal,
-        );
-    }
+    const next = mergeAccountConfigPatch(
+        normalizeAccountConfig(current, sharedState.accountFallbackConfig),
+        cfg,
+        { strict: true, migrateLegacyMasterSwitches: false },
+    );
 
     setAccountConfigSnapshot(accountId, next, persist);
     const theme = String(cfg.ui?.theme || '').toLowerCase();
@@ -355,6 +190,11 @@ function getIntervals(accountId?: unknown): IntervalConfig {
 
 function getFriendQuietHours(accountId?: unknown): QuietHoursConfig {
     return { ...getAccountConfigSnapshot(accountId).friendQuietHours };
+}
+
+function getFriendStealQuietHours(accountId?: unknown) {
+    const cfg = getAccountConfigSnapshot(accountId).friendStealQuietHours;
+    return { enabled: Boolean(cfg?.enabled), start: cfg?.start || '23:00', end: cfg?.end || '07:00' };
 }
 
 function getKnownFriendGids(accountId?: unknown): number[] {
@@ -417,6 +257,20 @@ function setFriendsListCacheTtlSec(accountId: unknown, sec: unknown): number {
 
 function getFriendBlacklist(accountId?: unknown): number[] {
     return [...(getAccountConfigSnapshot(accountId).friendBlacklist || [])];
+}
+
+function getStealBlacklist(accountId?: unknown): number[] {
+    return [...(getAccountConfigSnapshot(accountId).stealBlacklist || [])];
+}
+
+function setStealBlacklist(accountId: unknown, list: unknown[]): number[] {
+    const current = getAccountConfigSnapshot(accountId);
+    const next = normalizeAccountConfig(current, sharedState.accountFallbackConfig);
+    next.stealBlacklist = Array.isArray(list)
+        ? [...new Set(list.map(Number).filter(n => Number.isFinite(n) && n > 0))]
+        : [];
+    setAccountConfigSnapshot(accountId, next);
+    return [...next.stealBlacklist];
 }
 
 function setFriendBlacklist(accountId: unknown, list: unknown[]): number[] {
@@ -544,6 +398,7 @@ module.exports = {
     getBagSeedFallbackStrategy,
     getIntervals,
     getFriendQuietHours,
+    getFriendStealQuietHours,
     getKnownFriendGids,
     setKnownFriendGids,
     getKnownFriendGidSyncCooldownSec,
@@ -553,6 +408,8 @@ module.exports = {
     getFriendBlacklist,
     setFriendBlacklist,
     addFriendToBlacklist,
+    getStealBlacklist,
+    setStealBlacklist,
     getRanchFriendBlacklist,
     setRanchFriendBlacklist,
     addRanchFriendToBlacklist,
