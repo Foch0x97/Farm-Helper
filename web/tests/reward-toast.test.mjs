@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+// eslint-disable-next-line test/no-import-node-test
 import test from 'node:test'
-import { formatClaimToast, formatExchangeToast, formatPurchaseToast, formatRewardItems } from '../src/utils/reward-toast.ts'
+import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const sourcePath = path.resolve(__dirname, '../src/utils/reward-toast.ts')
+const source = readFileSync(sourcePath, 'utf8')
+const transpiled = ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const mod = { exports: {} }
+// eslint-disable-next-line no-new-func
+new Function('exports', 'module', transpiled)(mod.exports, mod)
+const { formatClaimToast, formatExchangeToast, formatPurchaseToast, formatRewardItems } = mod.exports
 
 test('formatRewardItems merges duplicate items and formats counts with ×', () => {
   assert.equal(
