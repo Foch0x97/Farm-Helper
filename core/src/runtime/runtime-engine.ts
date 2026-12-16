@@ -96,6 +96,33 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
         }
     }
 
+    const ENTITLEMENT_BASE_INTERVAL_MS = 5000;
+    const ENTITLEMENT_MAX_BACKOFF_MS = 60_000;
+    let entitlementFailureCount = 0;
+    let entitlementTimerActive = false;
+
+    function formatErrorCause(error: unknown): string {
+        const err = error as any;
+        const cause = err?.cause;
+        const causeMsg = cause ? String(cause?.message || cause) : '';
+        const baseMsg = String(err?.message || error || '未知错误');
+        return causeMsg && causeMsg !== baseMsg ? `${baseMsg} (${causeMsg})` : baseMsg;
+    }
+
+    function scheduleNextEntitlementRecheck(): void {
+        if (!entitlementTimerActive) return;
+        if (entitlementTimer) clearTimeout(entitlementTimer);
+        const delayMs = entitlementFailureCount > 0
+            ? Math.min(ENTITLEMENT_MAX_BACKOFF_MS, ENTITLEMENT_BASE_INTERVAL_MS * (2 ** Math.min(entitlementFailureCount, 4)))
+            : ENTITLEMENT_BASE_INTERVAL_MS;
+        entitlementTimer = setTimeout(() => {
+            entitlementTimer = null;
+            recheckPanelEntitlements();
+            scheduleNextEntitlementRecheck();
+        }, delayMs);
+        entitlementTimer.unref?.();
+    }
+
     function recheckPanelEntitlements(): void {
         let accounts: Account[];
         let users: Map<string, ReturnType<typeof panelUsers.get>>;
@@ -104,8 +131,11 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
             users = accounts.some(account => account.ownerId && account.ownerId !== ADMIN_OWNER_ID)
                 ? new Map(panelUsers.list().map(user => [user.id, user]))
                 : new Map();
-        } catch {
-            log('系统', '暂时无法检查用户有效期，将在下一轮重试');
+            entitlementFailureCount = 0;
+        } catch (error) {
+            entitlementFailureCount = Math.min(entitlementFailureCount + 1, 8);
+            const nextDelaySec = Math.round(Math.min(ENTITLEMENT_MAX_BACKOFF_MS, ENTITLEMENT_BASE_INTERVAL_MS * (2 ** Math.min(entitlementFailureCount, 4))) / 1000);
+            log('系统', `暂时无法检查用户有效期（${formatErrorCause(error)}），将在 ${nextDelaySec} 秒后重试`);
             return;
         }
 
@@ -138,7 +168,8 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
     }
 
     function stopEntitlementTimer(): void {
-        if (entitlementTimer) clearInterval(entitlementTimer);
+        entitlementTimerActive = false;
+        if (entitlementTimer) clearTimeout(entitlementTimer);
         entitlementTimer = null;
     }
     const { startWorker: rawStartWorker, stopWorker: rawStopWorker, restartWorker: rawRestartWorker, callWorkerApi, waitForWxIdentity, startAccountWorker: rawStartAccountWorker, stopAccountWorker: rawStopAccountWorker, detachAllWorkers: rawDetachAllWorkers } = createWorkerManager({
@@ -336,9 +367,9 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
             startAdminServer(dataProvider);
         }
 
-        if (!entitlementTimer) {
-            entitlementTimer = setInterval(() => recheckPanelEntitlements(), 5000);
-            entitlementTimer.unref?.();
+        if (!entitlementTimerActive) {
+            entitlementTimerActive = true;
+            scheduleNextEntitlementRecheck();
         }
 
         if (processRef.env.FARM_SESSION_SOCKET) {

@@ -231,8 +231,8 @@ test('expired users stop active and retained sessions, then can restart manually
     }, {
         process: { env: { FARM_SESSION_SOCKET: 'fixture' } },
         Date: { now: () => now },
-        setInterval(fn, delay) { assert.equal(delay, 5000); tick = fn; return {}; },
-        clearInterval() { tick = undefined; },
+        setTimeout(fn, delay) { assert.equal(delay, 5000); tick = fn; return {}; },
+        clearTimeout() { tick = undefined; },
     }).createRuntimeEngine();
 
     await engine.start({ autoStartAccounts: false });

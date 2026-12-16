@@ -311,6 +311,11 @@ function createPanelUserStore(filePath = getDataFile('panel-users.json'), now = 
                 || (user.expiresAt !== null && user.expiresAt <= now())) return null;
             return publicUser(user);
         },
+        verifyPassword(id: string, password: string): boolean {
+            if (typeof password !== 'string' || !password || password.length > 256) return false;
+            const user = findUser('id', id);
+            return Boolean(user && user.enabled && verifyPassword(password, user.passwordHash));
+        },
         listVouchers: () => read().vouchers.map(publicVoucher).reverse(),
         createVouchers(input: Record<string, unknown>, actor = ADMIN_OWNER_ID) {
             const { type, amount, count } = input;

@@ -730,6 +730,8 @@ namespace FarmHelperLauncher
         private WinForms.ToolStripMenuItem _trayToggleItem;
         private PanelNotificationWatcher _notificationWatcher;
         private int _pollTickCounter = 0;
+        private int _consecutiveHttpProbeFailures = 0;
+        private int _httpProbeInFlight = 0;
 
         // UI controls bound from XAML
         private System.Windows.Controls.Image _brandIconImg;
@@ -1748,6 +1750,7 @@ namespace FarmHelperLauncher
                 psi.WorkingDirectory = workDir;
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
+                psi.RedirectStandardInput = true;
                 psi.RedirectStandardOutput = true;
                 psi.RedirectStandardError = true;
                 psi.StandardOutputEncoding = Encoding.UTF8;
@@ -1759,6 +1762,7 @@ namespace FarmHelperLauncher
                 psi.EnvironmentVariables["ADMIN_HOST"] = _config.lanShare ? "0.0.0.0" : "127.0.0.1";
                 psi.EnvironmentVariables["FARM_DATA_DIR"] = _dataDir;
                 psi.EnvironmentVariables["FARM_RUNTIME_DIR"] = _runtimeDir;
+                psi.EnvironmentVariables["FARM_LAUNCHER_MANAGED"] = "1";
 
                 var proc = new Process();
                 proc.StartInfo = psi;
@@ -1797,6 +1801,7 @@ namespace FarmHelperLauncher
 
                 _runningPort = _config.port;
                 _runningLanShare = _config.lanShare;
+                _consecutiveHttpProbeFailures = 0;
                 UpdateStateUi(ServiceState.Starting);
                 SetHint("info", "正在启动本地管理面板（端口 " + _runningPort + "），请稍候…");
                 AppendLog("[启动器] 正在启动服务：ADMIN_HOST=" + (_runningLanShare ? "0.0.0.0" : "127.0.0.1") + " ADMIN_PORT=" + _runningPort);
@@ -1933,7 +1938,24 @@ namespace FarmHelperLauncher
             {
                 if (!proc.HasExited)
                 {
-                    // Kill the full process tree so worker child processes do not linger
+                    // 1. Prefer graceful shutdown over redirected stdin so SQLite releases .lock cleanly
+                    try
+                    {
+                        if (proc.StartInfo != null && proc.StartInfo.RedirectStandardInput)
+                        {
+                            proc.StandardInput.WriteLine("shutdown");
+                            proc.StandardInput.Flush();
+                            proc.StandardInput.Close();
+                        }
+                    }
+                    catch { }
+
+                    if (proc.WaitForExit(4500))
+                    {
+                        return;
+                    }
+
+                    // 2. Fallback: force-kill full process tree only if graceful shutdown timed out
                     var killer = new ProcessStartInfo();
                     killer.FileName = "taskkill.exe";
                     killer.Arguments = "/PID " + proc.Id + " /T /F";
@@ -2118,7 +2140,63 @@ namespace FarmHelperLauncher
                 {
                     ThreadPool.QueueUserWorkItem(delegate { _notificationWatcher.PollNow(); });
                 }
+                if (_pollTickCounter % 15 == 0 && _serverProc != null)
+                {
+                    CheckRunningHttpHealthAsync(_serverProc, _runningPort);
+                }
             }
+        }
+
+        private void CheckRunningHttpHealthAsync(Process expectedProc, int port)
+        {
+            if (Interlocked.CompareExchange(ref _httpProbeInFlight, 1, 0) != 0) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool ok = false;
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/version.json");
+                    req.Method = "GET";
+                    req.Timeout = 2500;
+                    req.ReadWriteTimeout = 2500;
+                    using (var resp = (HttpWebResponse)req.GetResponse())
+                    {
+                        if ((int)resp.StatusCode >= 200 && (int)resp.StatusCode < 500) ok = true;
+                    }
+                }
+                catch { }
+                finally
+                {
+                    Interlocked.Exchange(ref _httpProbeInFlight, 0);
+                }
+
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (_serverProc != expectedProc || _state != ServiceState.Running) return;
+                    if (ok)
+                    {
+                        if (_consecutiveHttpProbeFailures >= 2)
+                        {
+                            _consecutiveHttpProbeFailures = 0;
+                            ShowRunningHint();
+                            AppendLog("[启动器] 面板 HTTP 响应已恢复正常。");
+                        }
+                        else
+                        {
+                            _consecutiveHttpProbeFailures = 0;
+                        }
+                    }
+                    else
+                    {
+                        _consecutiveHttpProbeFailures++;
+                        if (_consecutiveHttpProbeFailures == 2)
+                        {
+                            SetHint("warn", "检测到面板 HTTP 响应超时，可展开日志排查或点击「重启」恢复。");
+                            AppendLog("[启动器] 警告：连续 2 次 HTTP 健康检查超时（端口 " + port + "）。");
+                        }
+                    }
+                }));
+            });
         }
 
         private void SetHint(string tone, string message, bool showApplyBtn = false)

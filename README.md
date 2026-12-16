@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载 v1.2.0</strong></a>
+  <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载 v1.3.0</strong></a>
   &nbsp;·&nbsp; <a href="#docker-compose">Docker 部署</a>
   &nbsp;·&nbsp; <a href="docs/features.md">完整功能</a>
   &nbsp;·&nbsp; <a href="CHANGELOG.md">更新日志</a>
@@ -26,7 +26,7 @@
 | 批量操作、静默时段、暂停与恢复 | 护主犬好友专属帮忙和独立巡查间隔 | 任务进度、操作记录与每日礼包 |
 | 背包优先、第二优先策略、顺序轮养 | 成熟前看护、喂食、狗粮购买和宠物旅行 | 商城、稀有商店、节令与限时活动 |
 
-微信扫码提供应用宝、腾讯电脑管家和手游助手渠道，保存授权后支持掉线重连。面板同时提供用户与卡密管理、个人多渠道通知、运行日报，以及浅色、深色和六种主题色。
+微信扫码提供应用宝、腾讯电脑管家和手游助手渠道，保存授权后支持掉线重连。面板同时提供用户与卡密管理、验证器二次验证与可选管理员专属登录入口、个人多渠道通知、运行日报，以及浅色、深色和六种主题色。
 
 详细操作、页面截图和开放条件放在[功能指南](docs/features.md)。消费、领奖与旅行等功能的实际验证范围见[使用限制](docs/feature-expansion.md)。
 

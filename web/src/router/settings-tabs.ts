@@ -3,6 +3,7 @@ export const settingsTabs = {
     { key: 'account', label: '账号管理', icon: 'i-carbon-user-profile', adminOnly: true },
     { key: 'users', label: '用户管理', icon: 'i-carbon-user-multiple', adminOnly: true },
     { key: 'notifications', label: '通知设置', icon: 'i-carbon-notification' },
+    { key: 'security', label: '账户安全', icon: 'i-carbon-locked' },
     { key: 'security-audit', label: '安全审计', icon: 'i-carbon-security', adminOnly: true },
     { key: 'system', label: '系统设置', icon: 'i-carbon-settings', adminOnly: true },
   ],

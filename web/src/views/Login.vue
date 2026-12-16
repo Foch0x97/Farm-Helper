@@ -36,7 +36,11 @@ const renewalMessage = computed(() => {
 })
 const registrationCode = ref('')
 const passwordConfirmation = ref('')
-const registering = computed(() => route.query.mode === 'register')
+const adminEntrySlug = computed(() =>
+  route.name === 'admin-entry-login' ? String(route.params.adminEntry || '').trim() : '',
+)
+const isAdminEntryMode = computed(() => Boolean(adminEntrySlug.value))
+const registering = computed(() => !isAdminEntryMode.value && route.query.mode === 'register')
 const error = ref('')
 const success = ref('')
 const loading = ref(false)
@@ -168,7 +172,13 @@ async function submit(renewing: boolean) {
   try {
     const result = registering.value
       ? await userStore.register(username.value.trim(), password.value, registrationCode.value.trim())
-      : await userStore.login(username.value.trim(), password.value, renewing ? renewalCode.value.trim() : undefined, totp.value.trim() || undefined)
+      : await userStore.login(
+          username.value.trim(),
+          password.value,
+          renewing ? renewalCode.value.trim() : undefined,
+          totp.value.replace(/\s+/g, '') || undefined,
+          adminEntrySlug.value || undefined,
+        )
     if (result.ok) {
       if (result.data?.renewal) {
         renewalReceipt.value = result.data.renewal
@@ -185,7 +195,7 @@ async function submit(renewing: boolean) {
     else if (result.errorType === 'totp_required') {
       totpRequired.value = true
       totp.value = ''
-      feedback.value = result.error || '请输入管理员验证码'
+      feedback.value = result.error || '请输入验证器中的 6 位二次验证码'
     }
     else if (result.errorType === 'account_expired' && !renewing) {
       renewalError.value = ''
@@ -253,7 +263,13 @@ onMounted(fetchGameVersion)
             经典农场助手
           </h1>
           <p class="logo-subtitle">
-            {{ registering ? '持卡注册' : '面板登录' }}
+            <span v-if="isAdminEntryMode" class="admin-entry-tag">
+              <span class="i-carbon-locked" aria-hidden="true" />
+              管理员专属登录入口
+            </span>
+            <template v-else>
+              {{ registering ? '持卡注册' : '面板登录' }}
+            </template>
           </p>
         </div>
       </header>
@@ -296,7 +312,22 @@ onMounted(fetchGameVersion)
           <BaseInput id="confirm-password" v-model="passwordConfirmation" label="确认密码" type="password" autocomplete="new-password" required />
           <BaseInput id="registration-code" v-model="registrationCode" label="注册卡密" type="password" autocomplete="off" required />
         </template>
-        <BaseInput v-else-if="totpRequired" id="admin-totp" v-model="totp" label="管理员验证码" inputmode="numeric" autocomplete="one-time-code" />
+        <div v-else-if="totpRequired" class="form-group">
+          <label class="form-label" for="login-totp">
+            <span class="i-carbon-security" />
+            二次验证码（6 位数字）
+          </label>
+          <BaseInput
+            id="login-totp"
+            v-model="totp"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            placeholder="请输入验证器中的 6 位数字"
+            :maxlength="6"
+            required
+          />
+        </div>
         <div v-if="error" class="message error-message" role="alert">
           <span class="i-carbon-warning-alt" />
           <div>
@@ -316,7 +347,7 @@ onMounted(fetchGameVersion)
             {{ registering ? '注册并登录' : '登录' }}
           </span>
         </BaseButton>
-        <BaseButton type="button" variant="secondary" block :disabled="loading" @click="switchMode">
+        <BaseButton v-if="!isAdminEntryMode" type="button" variant="secondary" block :disabled="loading" @click="switchMode">
           {{ registering ? '已有账号？返回登录' : '有注册卡？注册账号' }}
         </BaseButton>
       </form>
@@ -426,6 +457,19 @@ onMounted(fetchGameVersion)
   margin: 5px 0 0;
   color: var(--ui-muted);
   font-size: 12px;
+}
+
+.admin-entry-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border: 1px solid color-mix(in srgb, var(--ui-primary) 42%, transparent);
+  border-radius: 999px;
+  color: var(--ui-primary);
+  background: color-mix(in srgb, var(--ui-primary) 14%, transparent);
+  font-size: 11px;
+  font-weight: var(--fw-600);
 }
 
 .form-area {

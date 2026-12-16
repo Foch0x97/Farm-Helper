@@ -81,6 +81,11 @@ const router = createRouter({
       name: 'login',
       component: () => import('@/views/Login.vue'),
     },
+    {
+      path: '/:adminEntry([a-zA-Z0-9_-]{3,48})',
+      name: 'admin-entry-login',
+      component: () => import('@/views/Login.vue'),
+    },
   ],
 })
 
@@ -93,17 +98,34 @@ router.beforeEach(async (to, _from) => {
   if (configurationRoute)
     return { name: configurationRoute, query: to.query, hash: to.hash, replace: true }
 
-  if (to.name === 'login') {
-    if (!adminToken.value) {
-      validatedToken = ''
-      return true
+  if (to.name === 'login' || to.name === 'admin-entry-login') {
+    if (adminToken.value) {
+      const result = await ensureTokenValid()
+      if (result === 'valid')
+        return { name: 'dashboard', query: renewalQuery }
+      if (result === 'unauthorized') {
+        adminToken.value = ''
+        validatedToken = ''
+      }
     }
-    const result = await ensureTokenValid()
-    if (result === 'valid')
-      return { name: 'dashboard', query: renewalQuery }
-    if (result === 'unauthorized') {
-      adminToken.value = ''
+    else {
       validatedToken = ''
+    }
+
+    if (to.name === 'admin-entry-login') {
+      const slug = String(to.params.adminEntry || '').trim()
+      try {
+        const res = await axios.get('/api/login-entry/check', {
+          params: { entry: slug },
+          timeout: 6000,
+        })
+        if (res.data?.ok && res.data?.data?.isAdminEntry === true)
+          return true
+      }
+      catch {
+        // Fall through to standard login redirect without leaking entry existence.
+      }
+      return { name: 'login', query: renewalQuery, replace: true }
     }
     return true
   }

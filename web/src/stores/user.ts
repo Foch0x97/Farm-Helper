@@ -56,8 +56,8 @@ export const useUserStore = defineStore('user', () => {
     }
   }
 
-  function login(username: string, password: string, renewalCode?: string, totp?: string) {
-    return authenticate('/api/login', { username, password, renewalCode, totp })
+  function login(username: string, password: string, renewalCode?: string, totp?: string, adminEntry?: string) {
+    return authenticate('/api/login', { username, password, renewalCode, totp, adminEntry })
   }
 
   function register(username: string, password: string, code: string) {

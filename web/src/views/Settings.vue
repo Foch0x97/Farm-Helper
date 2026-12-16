@@ -56,6 +56,7 @@ const configuration = computed(() => settingsSection.value === 'configuration')
 const canManageUsers = computed(() => userStore.userInfo?.role === 'admin')
 const tabs = computed(() => visibleSettingsTabs(settingsSection.value, canManageUsers.value))
 const NotificationSettingsPanel = defineAsyncComponent(() => import('@/components/settings/NotificationSettings.vue'))
+const AccountSecurityPanel = defineAsyncComponent(() => import('@/components/settings/AccountSecuritySettings.vue'))
 const OfficialResourcesPanel = defineAsyncComponent(() => import('@/views/OfficialResources.vue'))
 const RuntimeDiagnosticsPanel = defineAsyncComponent(() => import('@/views/RuntimeDiagnostics.vue'))
 const SecurityAuditPanel = defineAsyncComponent(() => import('@/views/SecurityAudit.vue'))
@@ -153,16 +154,18 @@ const stoppedAccounts = computed(() => accounts.value.filter((acc: any) => !acc.
 const stoppedAccountsCount = computed(() => stoppedAccounts.value.length)
 
 onMounted(async () => {
-  const ordinaryUser = userStore.userInfo?.role === 'user'
+  if (!userStore.userInfo)
+    await userStore.fetchUserInfo()
+  const isAdmin = userStore.userInfo?.role === 'admin'
   await accountStore.fetchAccounts()
   if (!currentAccountId.value && accounts.value.length > 0 && accounts.value[0]) {
     accountStore.selectAccount(String(accounts.value[0].id))
   }
   if (currentAccountId.value)
     await loadStrategyData(currentAccountId.value)
-  else if (!ordinaryUser)
+  else if (isAdmin)
     await settingStore.fetchSettings('')
-  if (!ordinaryUser && !configuration.value)
+  if (isAdmin && !configuration.value)
     await Promise.all([loadSystemConfig(), loadDevicePresets(), loadUpdateStatus()])
 })
 
@@ -2020,6 +2023,7 @@ onBeforeUnmount(() => {
         </div>
 
         <NotificationSettingsPanel v-else-if="activeTab === 'notifications'" />
+        <AccountSecurityPanel v-else-if="activeTab === 'security'" />
         <PanelUsersSettings v-else-if="activeTab === 'users' && canManageUsers" />
         <SecurityAuditPanel v-else-if="activeTab === 'security-audit' && canManageUsers" />
 

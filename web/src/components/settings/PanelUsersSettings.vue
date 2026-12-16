@@ -19,6 +19,7 @@ interface PanelUser {
   expiresAt: number | null
   accountLimit: number
   accountCount: number
+  totpEnabled?: boolean
 }
 
 const users = ref<PanelUser[]>([])
@@ -37,6 +38,7 @@ const statusFilter = ref('all')
 const page = ref(1)
 const selectedUsers = ref<string[]>([])
 const confirmDisable = ref(false)
+const resetTotpTarget = ref<PanelUser | null>(null)
 const options = { skipErrorToast: true }
 const pageSize = 30
 const statusOptions = [
@@ -135,6 +137,17 @@ function revokeSessions(id: string) {
   void submit(() => api.post(`/api/admin/users/${encodeURIComponent(id)}/revoke-sessions`, {}, options), '已注销该用户的面板会话')
 }
 
+function confirmResetTotp() {
+  const target = resetTotpTarget.value
+  if (!target)
+    return
+  void submit(
+    () => api.post(`/api/admin/users/${encodeURIComponent(target.id)}/reset-totp`, {}, options),
+    `已重置 ${target.username} 的二次验证并注销其会话`,
+    () => { resetTotpTarget.value = null },
+  )
+}
+
 function disableSelectedUsers() {
   void submit(() => api.post('/api/admin/users/disable-batch', { ids: selectedUsers.value }, options), '已停用所选用户', () => {
     selectedUsers.value = []
@@ -174,7 +187,16 @@ onMounted(loadUsers)
                 <input v-model="selectedUsers" type="checkbox" :value="user.id" :aria-label="`选择 ${user.username}`"
                   :disabled="!user.enabled || saving || (selectedUsers.length >= 50 && !selectedUsers.includes(user.id))">
               </td>
-              <td class="p-2 font-medium">{{ user.username }}</td>
+              <td class="p-2 font-medium">
+                <div class="inline-flex items-center gap-1.5">
+                  <span>{{ user.username }}</span>
+                  <span
+                    v-if="user.totpEnabled"
+                    class="inline-flex items-center rounded-full border border-emerald-500/35 bg-emerald-500/12 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+                    title="已开启二次验证"
+                  >2FA</span>
+                </div>
+              </td>
               <td class="p-2">{{ !user.enabled ? '已停用' : user.expiresAt && user.expiresAt <= Date.now() ? '已到期' : '已启用' }}</td>
               <td class="p-2 whitespace-nowrap">{{ user.expiresAt ? new Date(user.expiresAt).toLocaleString() : '长期有效' }}</td>
               <td class="p-2">{{ user.accountCount }} / {{ user.accountLimit }}</td>
@@ -182,6 +204,7 @@ onMounted(loadUsers)
                 <div class="flex flex-wrap gap-2">
                   <BaseButton size="sm" variant="secondary" :disabled="saving" @click="editUser(user)">编辑</BaseButton>
                   <BaseButton size="sm" variant="secondary" :disabled="saving" @click="revokeSessions(user.id)">注销会话</BaseButton>
+                  <BaseButton v-if="user.totpEnabled" size="sm" variant="secondary" :disabled="saving" @click="resetTotpTarget = user">重置 2FA</BaseButton>
                 </div>
               </td>
             </tr>
@@ -214,5 +237,8 @@ onMounted(loadUsers)
     <ConfirmModal :show="confirmDisable" title="停用选中的用户"
       :message="`将停用 ${selectedUsers.length} 个用户，注销面板会话并停止其挂机。`"
       confirm-text="停用" type="danger" :loading="saving" @confirm="disableSelectedUsers" @cancel="confirmDisable = false" />
+    <ConfirmModal :show="!!resetTotpTarget" title="重置用户二次验证"
+      :message="resetTotpTarget ? `将清除用户「${resetTotpTarget.username}」的二次验证绑定并注销其当前会话，用户下次登录时可重新绑定验证器。` : ''"
+      confirm-text="确认重置" type="danger" :loading="saving" @confirm="confirmResetTotp" @cancel="resetTotpTarget = null" />
   </div>
 </template>

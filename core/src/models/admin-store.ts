@@ -129,6 +129,12 @@ function changePassword(oldPassword: string, newPassword: string) {
     return changeCredentials(oldPassword, newPassword, '');
 }
 
+function verifyAdminPassword(password: string): boolean {
+    if (typeof password !== 'string' || !password || password.length > 256) return false;
+    const current = loadAdmin();
+    return security.verifyPassword(password, current.password);
+}
+
 loadAdmin();
 
-module.exports = { getAdminInfo, getCredentialFingerprint, validateAdmin, changePassword, changeCredentials };
+module.exports = { getAdminInfo, getCredentialFingerprint, validateAdmin, verifyAdminPassword, changePassword, changeCredentials };

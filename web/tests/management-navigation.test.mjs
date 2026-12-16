@@ -40,11 +40,13 @@ test('scheduler presentation handles unknown tasks and invalid times without lea
  assert.ok(!presentation.scheduledTaskTime(Date.now()).includes('Invalid'))
 })
 
-test('ordinary users get notification settings only and system settings stays last for administrators', () => {
- assert.deepEqual(tabs.visibleSettingsTabs('general',false).map(tab=>tab.key),['notifications'])
+test('ordinary users get notification and security settings only and system settings stays last for administrators', () => {
+ assert.deepEqual(tabs.visibleSettingsTabs('general',false).map(tab=>tab.key),['notifications','security'])
  assert.equal(tabs.resolveSettingsTab('general','system','account',false),'notifications')
+ assert.equal(tabs.resolveSettingsTab('general','security',null,false),'security')
  assert.equal(tabs.visibleSettingsTabs('general',true).at(-1).key,'system')
  assert.ok(tabs.visibleSettingsTabs('general',true).some(tab=>tab.key==='notifications'))
+ assert.ok(tabs.visibleSettingsTabs('general',true).some(tab=>tab.key==='security'))
 })
 
 

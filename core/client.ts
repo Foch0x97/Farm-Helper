@@ -19,7 +19,8 @@ if (isWorkerProcess) {
 } else {
     const { randomUUID } = require('node:crypto');
     const { acquireExclusiveLock } = require('@qq-farm-bot/session-contract');
-    const { getRuntimePaths } = require(`${baseDir}/config/runtime-paths`);
+    const { getRuntimePaths, getDataDir } = require(`${baseDir}/config/runtime-paths`);
+    const { cleanupStaleSqliteLocks } = require(`${baseDir}/models/panel-database`);
     const { runtimeDir } = getRuntimePaths();
     const instanceId = randomUUID();
     process.env.FARM_BACKEND_INSTANCE_ID = instanceId;
@@ -27,6 +28,7 @@ if (isWorkerProcess) {
         role: 'backend', instanceId, nonce: randomUUID(), releaseId: process.env.FARM_RELEASE_ID || 'dev',
     }, { childRegistryPath: path.join(runtimeDir, 'backend-children.json') });
     process.once('exit', () => writer.release());
+    cleanupStaleSqliteLocks(getDataDir());
 
     const {
         startAdminServer, stopAdminServer,
@@ -65,6 +67,18 @@ if (isWorkerProcess) {
     };
     process.once('SIGINT', () => { void shutdown(); });
     process.once('SIGTERM', () => { void shutdown(); });
+    if (process.env.FARM_LAUNCHER_MANAGED === '1' && process.stdin) {
+        let stdinBuf = '';
+        process.stdin.setEncoding('utf8');
+        process.stdin.on('data', (chunk: string) => {
+            stdinBuf += chunk;
+            if (/\bshutdown\b/i.test(stdinBuf)) {
+                void shutdown(0);
+            }
+        });
+        process.stdin.once('end', () => { void shutdown(0); });
+        process.stdin.resume();
+    }
 
     runtimeEngine.start({
         startAdminServer: true,

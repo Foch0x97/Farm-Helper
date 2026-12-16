@@ -50,12 +50,35 @@ const userAccountReads = new Set([
     '/friends/management',
     '/task-center',
     '/activity-center/travel',
+    '/activity-center/travel/trip',
+    '/activity-center/travel/memory',
+    '/activity-center/travel/invites',
     '/activity-center/travel/map',
     '/activity-center/travel/diaries',
     '/activity-center/travel/pass',
     '/activity-center/travel/card/holders',
+    '/activity-center/travel/card/inbox',
+    '/activity-center/charity-red-flower',
+    '/activity-center/pet-diary',
+    '/activity-center/pet-diary/records',
+    '/activity-center/pet-diary/friend',
+    '/activity-center/qingmei',
+    '/activity-center/qixi',
+    '/activity-center/season',
+    '/activity-center/stellar',
+    '/activity-center/shop',
+    '/activity-center/solar-terms',
+    '/activity-center/weather',
+    '/activity-center/weather/friends',
+    '/activities/milk-tea',
+    '/activities/muge',
     '/close-friend',
     '/rare-shop',
+    '/decor-state',
+    '/pet-shop',
+    '/pet-decor',
+    '/steal-blacklist',
+    '/plant-blacklist',
     '/account-ledger', '/status', '/diamond', '/lands', '/bag', '/bag/seeds', '/seeds', '/daily-gifts', '/analytics', '/settings', '/settings/strategy-template',
     '/pets', '/pets/protect-logs', '/dog/skill-gifts', '/collections', '/illustrated', '/farm/interaction-items',
     '/friends', '/friends/cache', '/interact-records', '/friend-interaction-items', '/friend-blacklist', '/friend-known-gids',
@@ -67,6 +90,7 @@ const userAccountWrites = new Set([
     '/friends/rankings/careers',
     '/friends/management',
     '/task-center/review',
+    '/activity-center/travel/pass/unlock',
     '/activity-center/travel/pass/claim',
     '/activity-center/travel/place',
     '/activity-center/travel/invite/send',
@@ -77,6 +101,37 @@ const userAccountWrites = new Set([
     '/activity-center/travel/dog/withdraw',
     '/activity-center/travel/dog/deploy',
     '/activity-center/travel/card/unlock',
+    '/activity-center/travel/card/gift',
+    '/activity-center/travel/card/request',
+    '/activity-center/travel/card/claim',
+    '/activity-center/travel/card/agree',
+    '/activity-center/travel/card/decline',
+    '/activity-center/travel/card/mark-read',
+    '/activity-center/travel/album/claim',
+    '/activity-center/charity-red-flower/seeds/claim',
+    '/activity-center/charity-red-flower/love/donate',
+    '/activity-center/charity-red-flower/daily-gift/claim',
+    '/activity-center/charity-red-flower/progress/claim',
+    '/activity-center/pet-diary/operate',
+    '/activity-center/qingmei/daily-seed/claim',
+    '/activity-center/qingmei/brew/start',
+    '/activity-center/qingmei/brew/continue',
+    '/activity-center/qingmei/brew/settle',
+    '/activity-center/qixi/bridge/claim',
+    '/activity-center/qixi/gift',
+    '/activity-center/pass/claim',
+    '/activity-center/constellation/light',
+    '/activity-center/shop/exchange',
+    '/activity-center/weather/research/light',
+    '/activity-center/weather/bottle/buy',
+    '/activity-center/weather/bottle/collect',
+    '/activity-center/weather/rain/summon',
+    '/activity-center/weather/shop/exchange',
+    '/activity-center/weather/friends/scan',
+    '/activity-center/weather/collect',
+    '/activity-center/weather/summon',
+    '/activity-center/weather/mischief/frog',
+    '/activity-center/weather/mischief/cloud',
     '/close-friend/apply',
     '/close-friend/accept',
     '/close-friend/reject',
@@ -84,6 +139,11 @@ const userAccountWrites = new Set([
     '/close-friend/remark',
     '/close-friend/claim',
     '/rare-shop/purchase',
+    '/decor-equip',
+    '/shop-buy',
+    '/steal-blacklist/toggle',
+    '/plant-blacklist',
+    '/plant-blacklist/batch',
     '/settings/save', '/automation', '/farm/operate', '/farm/fertilize', '/farm/fertilize-all', '/farm/interaction-items/use-batch',
     '/fertilizer/buy', '/fertilizer/check-and-buy', '/bag/use', '/bag/sell', '/bag/lock', '/seeds/purchase',
     '/pets/deploy', '/pets/withdraw', '/pets/activate', '/pets/food/use', '/pets/auto-feed/run',
@@ -99,11 +159,12 @@ const userAccountWrites = new Set([
 const userGeneralReads = new Set([
     '/game-reference',
     '/user/notifications/channels',
+    '/user/totp',
     '/close-friend/options',
     '/accounts', '/account-logs', '/settings/login-config', '/yyb-scan/config', '/auth/validate', '/user/me', '/user/vouchers', '/user/vouchers/free', '/user/notifications', '/ping',
     '/config/seeds', '/config/fruits', '/config/items', '/ranch/automation-options', '/pets/skills', '/illustrated/mutations',
 ]);
-const accountIndependentReads = new Set(['/accounts', '/auth/validate', '/user/me']);
+const accountIndependentReads = new Set(['/accounts', '/auth/validate', '/user/me', '/user/totp']);
 
 function createPanelAuth(ctx: AdminContext) {
     const adminAuth = createAuthRequired(ctx);
@@ -112,8 +173,12 @@ function createPanelAuth(ctx: AdminContext) {
         try {
             if (token && ctx.tokens.has(token)) {
                 const ref = normalizeAccountRef(req.headers['x-account-id']);
-                const ignoresAccount = req.method === 'GET' && accountIndependentReads.has(req.path)
-                    || req.method === 'POST' && req.path === '/logout';
+                const ignoresAccount = (req.method === 'GET' && (accountIndependentReads.has(req.path) || req.path === '/admin/login-entry'))
+                    || (req.method === 'POST' && (req.path === '/logout'
+                        || req.path === '/admin/login-entry'
+                        || req.path === '/user/totp/setup'
+                        || req.path === '/user/totp/enable'
+                        || req.path === '/user/totp/disable'));
                 if (!ignoresAccount && ref && ref !== 'all' && !userOwnsAccount(ctx, ADMIN_OWNER_ID, resolveAccId(ctx, ref))) {
                     return res.status(403).json({ ok: false, error: '无权访问此账号' });
                 }
@@ -124,6 +189,7 @@ function createPanelAuth(ctx: AdminContext) {
             req.panelUser = user;
             if ((req.method === 'GET' && userGeneralReads.has(req.path))
                 || (req.method === 'POST' && (req.path === '/logout' || req.path === '/user/vouchers/redeem'
+                    || req.path === '/user/totp/setup' || req.path === '/user/totp/enable' || req.path === '/user/totp/disable'
                     || req.path === '/user/notifications/read' || req.path === '/yyb-scan/config'
                     || req.path === '/yyb-scan/retry' || req.path === '/account/remark' || req.path === '/accounts/batch'
                     || req.path === '/settings/strategy-template/apply'
@@ -140,12 +206,20 @@ function createPanelAuth(ctx: AdminContext) {
             const queryId = req.query.accountId;
             const scopedLog = req.method === 'GET' && req.path === '/logs'
                 && (queryId === undefined || queryId === accountId);
-            const read = req.method === 'GET' && (userAccountReads.has(req.path) || /^\/friend\/\d+\/lands$/.test(req.path));
+            const read = req.method === 'GET' && (userAccountReads.has(req.path)
+                || /^\/friend\/\d+\/lands$/.test(req.path)
+                || /^\/activities\/(?:share-reward|autumn)\/[^/]+$/.test(req.path));
             const write = req.method === 'POST' && (userAccountWrites.has(req.path)
                 || /^\/friend\/\d+\/(?:op|delete|interaction-items\/(?:use-batch|use-farm))$/.test(req.path)
                 || /^\/ranch\/[a-z-]+(?:\/quote)?$/.test(req.path)
-                || /^\/(?:solar-calendar|collections)\/[a-z-]+$/.test(req.path));
-            if ((action || scopedLog || read || write)
+                || /^\/(?:solar-calendar|collections)\/[a-z-]+$/.test(req.path)
+                || /^\/activity-center\/solar-terms\/[^/]+\/claim$/.test(req.path)
+                || /^\/activity-center\/weather\/research\/[^/]+\/advance$/.test(req.path)
+                || /^\/activities\/(?:muge|milk-tea)\/[a-z-]+$/.test(req.path)
+                || /^\/activities\/(?:share-reward|autumn)\/[^/]+\/[a-z-]+$/.test(req.path));
+            const remove = req.method === 'DELETE'
+                && (req.path === '/plant-blacklist' || /^\/plant-blacklist\/\d+$/.test(req.path));
+            if ((action || scopedLog || read || write || remove)
                 && userOwnsAccount(ctx, user.id, accountId)) return next();
             return res.status(403).json({ ok: false, error: '无权访问此功能或账号' });
         } catch (error) {

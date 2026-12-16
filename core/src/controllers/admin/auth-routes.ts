@@ -2,7 +2,21 @@ import type { Application, Request, Response } from 'express';
 import type { AdminContext } from './context';
 import { ADMIN_OWNER_ID, panelUsers } from '../../models/panel-users';
 import { findRenewalNoticeAccount, panelNotifications } from '../../models/panel-notifications';
-import { verifyAdminTotp } from '../../models/admin-totp';
+import {
+    disableActorTotp,
+    enableActorTotp,
+    getActorTotpStatus,
+    listTotpEnabledActors,
+    resetUserTotpByAdmin,
+    startActorTotpSetup,
+    verifyActorTotp,
+} from '../../models/panel-totp';
+import {
+    getAdminEntryConfig,
+    isAdminEntryEnforced,
+    matchesAdminEntry,
+    saveAdminEntryConfig,
+} from '../../models/admin-entry';
 import { listPanelAudit, insertAudit, withPanelDatabase } from '../../models/panel-database';
 import { addPanelUserSession, getPanelUserSession, removePanelUserSession } from './panel-user-sessions';
 export {};
@@ -36,6 +50,12 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
         return authRequired(req, res, next);
     }
 
+    app.get('/api/login-entry/check', (req: Request, res: Response) => {
+        res.set('Cache-Control', 'no-store');
+        const entry = typeof req.query.entry === 'string' ? req.query.entry : '';
+        return res.json({ ok: true, data: { isAdminEntry: matchesAdminEntry(entry) } });
+    });
+
     app.post('/api/login', (req: Request, res: Response) => {
         let auditActor = 'anonymous';
         const auditAt = Date.now();
@@ -47,7 +67,7 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
                 }));
             } catch { /* Authentication responses must not disclose audit storage failures. */ }
         });
-        const { username, password, renewalCode, totp } = req.body || {};
+        const { username, password, renewalCode, totp, adminEntry } = req.body || {};
         if (typeof username !== 'string' || typeof password !== 'string'
             || !username || !password || username.length > 64 || password.length > 256) {
             return res.status(401).json({ ok: false, error: '请输入用户名和密码' });
@@ -72,6 +92,17 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
                 if (!result) return res.status(401).json({ ok: false, error: '用户名或密码错误，或用户暂不可用', errorType: 'invalid_credentials' });
                 if (result.renewal) return res.json({ ok: true, data: { renewal: result.renewal } });
                 if (renewalCode) return res.status(409).json({ ok: false, error: '账号当前有效，请返回后重新登录' });
+                try {
+                    if (!verifyActorTotp(result.user.id, totp)) {
+                        const rate = totp ? authSecurity.checkRateLimit(`panel-user:totp:${result.user.id}`) : { allowed: true };
+                        if (!rate.allowed) return res.status(429).json({
+                            ok: false, error: rate.message, errorType: 'rate_limit', remainingMs: rate.remainingMs,
+                        });
+                        return res.status(401).json({ ok: false, error: '请输入有效的六位二次验证码', errorType: 'totp_required' });
+                    }
+                } catch {
+                    return res.status(503).json({ ok: false, error: '二次验证服务暂不可用，请稍后重试' });
+                }
                 const token = issueToken();
                 auditActor = result.user.id;
                 addPanelUserSession(token, result.user.id, result.sessionRevision);
@@ -82,6 +113,14 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
                 }
                 return handleUserError(res, error);
             }
+        }
+        if (isAdminEntryEnforced() && !matchesAdminEntry(adminEntry)) {
+            authSecurity.loadLoginAttempts();
+            const rateLimit = authSecurity.checkRateLimit(clientIp);
+            if (!rateLimit.allowed) return res.status(429).json({
+                ok: false, error: rateLimit.message, errorType: 'rate_limit', remainingMs: rateLimit.remainingMs,
+            });
+            return res.status(401).json({ ok: false, error: '用户名或密码错误，或用户暂不可用', errorType: 'invalid_credentials' });
         }
         const result = adminStore.validateAdmin(String(username), String(password), clientIp);
         if (result?.error) {
@@ -99,12 +138,12 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
             return res.status(403).json({ ok: false, error: '请在本机初始化管理员密码，或配置 FARM_ADMIN_INITIAL_PASSWORD 后重启' });
         }
         try {
-            if (!verifyAdminTotp(totp)) {
+            if (!verifyActorTotp(ADMIN_OWNER_ID, totp)) {
                 const rate = totp ? authSecurity.checkRateLimit('admin:totp') : { allowed: true };
                 if (!rate.allowed) return res.status(429).json({
                     ok: false, error: rate.message, errorType: 'rate_limit', remainingMs: rate.remainingMs,
                 });
-                return res.status(401).json({ ok: false, error: '请输入有效的六位管理员验证码', errorType: 'totp_required' });
+                return res.status(401).json({ ok: false, error: '请输入有效的六位二次验证码', errorType: 'totp_required' });
             }
         } catch {
             return res.status(503).json({ ok: false, error: '管理员二次验证暂不可用，请检查服务配置' });
@@ -183,7 +222,7 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
     });
 
     app.use('/api', (req: Request, res: Response, next: any) => {
-        if (req.path === '/login' || req.path === '/game-version') return next();
+        if (req.path === '/login' || req.path === '/game-version' || req.path === '/login-entry/check') return next();
         return panelAuth(req, res, next);
     });
 
@@ -235,6 +274,100 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
     app.get('/api/user/me', (req: Request, res: Response) => {
         const user = (req as any).panelUser;
         res.json({ ok: true, data: user ? { ...user, role: 'user' } : adminStore.getAdminInfo() });
+    });
+
+    function verifyCurrentActorPassword(req: Request, password: unknown): boolean {
+        if (typeof password !== 'string' || !password) return false;
+        const user = (req as any).panelUser;
+        if (user) return panelUsers.verifyPassword(user.id, password);
+        return adminStore.verifyAdminPassword(password);
+    }
+
+    function handleTotpError(res: Response, error: any) {
+        const status = {
+            TOTP_ENV_MANAGED: 409,
+            TOTP_ALREADY_ENABLED: 409,
+            TOTP_NOT_INITIALIZED: 400,
+            TOTP_NOT_ENABLED: 400,
+            TOTP_INVALID_CODE: 400,
+            INVALID_ADMIN_ENTRY: 400,
+        }[String(error?.code)];
+        if (status) return res.status(status).json({ ok: false, error: error.message });
+        return handleApiError(res, error);
+    }
+
+    app.get('/api/user/totp', (req: Request, res: Response) => {
+        try {
+            res.set('Cache-Control', 'no-store');
+            const actor = (req as any).panelUser?.id || ADMIN_OWNER_ID;
+            return res.json({ ok: true, data: getActorTotpStatus(actor) });
+        } catch (error) {
+            return handleTotpError(res, error);
+        }
+    });
+
+    app.post('/api/user/totp/setup', (req: Request, res: Response) => {
+        try {
+            res.set('Cache-Control', 'no-store');
+            const user = (req as any).panelUser;
+            const actor = user?.id || ADMIN_OWNER_ID;
+            const label = user?.username || adminStore.getAdminInfo().username || 'admin';
+            return res.json({ ok: true, data: startActorTotpSetup(actor, label) });
+        } catch (error) {
+            return handleTotpError(res, error);
+        }
+    });
+
+    app.post('/api/user/totp/enable', (req: Request, res: Response) => {
+        try {
+            res.set('Cache-Control', 'no-store');
+            const { password, code } = req.body || {};
+            if (!verifyCurrentActorPassword(req, password)) {
+                return res.status(400).json({ ok: false, error: '当前登录密码错误，无法开启二次验证' });
+            }
+            const actor = (req as any).panelUser?.id || ADMIN_OWNER_ID;
+            const status = enableActorTotp(actor, code);
+            adminLogger.info('账号已开启二次验证', { actor });
+            return res.json({ ok: true, data: status });
+        } catch (error) {
+            return handleTotpError(res, error);
+        }
+    });
+
+    app.post('/api/user/totp/disable', (req: Request, res: Response) => {
+        try {
+            res.set('Cache-Control', 'no-store');
+            const { password, code } = req.body || {};
+            if (!verifyCurrentActorPassword(req, password)) {
+                return res.status(400).json({ ok: false, error: '当前登录密码错误，无法关闭二次验证' });
+            }
+            const actor = (req as any).panelUser?.id || ADMIN_OWNER_ID;
+            const status = disableActorTotp(actor, code);
+            adminLogger.info('账号已关闭二次验证', { actor });
+            return res.json({ ok: true, data: status });
+        } catch (error) {
+            return handleTotpError(res, error);
+        }
+    });
+
+    app.get('/api/admin/login-entry', authRequired, (_req: Request, res: Response) => {
+        try {
+            res.set('Cache-Control', 'no-store');
+            return res.json({ ok: true, data: getAdminEntryConfig() });
+        } catch (error) {
+            return handleTotpError(res, error);
+        }
+    });
+
+    app.post('/api/admin/login-entry', authRequired, (req: Request, res: Response) => {
+        try {
+            res.set('Cache-Control', 'no-store');
+            const data = saveAdminEntryConfig(req.body || {}, adminStore.getAdminInfo().username);
+            adminLogger.info('管理员专属登录入口配置已更新', { enabled: data.enabled });
+            return res.json({ ok: true, data });
+        } catch (error) {
+            return handleTotpError(res, error);
+        }
     });
 
     const notificationOwner = (req: Request) => (req as any).panelUser?.id || ADMIN_OWNER_ID;
@@ -410,7 +543,12 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
                 const owner = account.ownerId || ADMIN_OWNER_ID;
                 counts.set(owner, (counts.get(owner) ?? 0) + 1);
             }
-            const users = panelUsers.list().map(user => ({ ...user, accountCount: counts.get(user.id) ?? 0 }));
+            const totpActors = listTotpEnabledActors();
+            const users = panelUsers.list().map(user => ({
+                ...user,
+                accountCount: counts.get(user.id) ?? 0,
+                totpEnabled: totpActors.has(user.id),
+            }));
             return res.json({ ok: true, data: users });
         } catch (error) {
             return handleUserError(res, error);
@@ -483,6 +621,25 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
             }
             adminLogger.info('撤销面板用户会话', { userId: id });
             return res.json({ ok: true });
+        } catch (error) {
+            return handleUserError(res, error);
+        }
+    });
+
+    app.post('/api/admin/users/:id/reset-totp', authRequired, (req: Request, res: Response) => {
+        try {
+            const id = String(req.params.id);
+            const target = panelUsers.get(id);
+            if (!target) {
+                return res.status(404).json({ ok: false, error: '用户不存在' });
+            }
+            const reset = resetUserTotpByAdmin(id, adminStore.getAdminInfo().username);
+            panelUsers.revokeSessions(id, adminStore.getAdminInfo().username);
+            for (const socket of ctx.io?.sockets.sockets.values() ?? []) {
+                if (socket.data.panelUserId === id) socket.disconnect(true);
+            }
+            adminLogger.info('管理员重置用户二次验证', { userId: id, reset });
+            return res.json({ ok: true, data: { reset } });
         } catch (error) {
             return handleUserError(res, error);
         }
