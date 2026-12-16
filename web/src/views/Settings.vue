@@ -60,25 +60,20 @@ const AccountSecurityPanel = defineAsyncComponent(() => import('@/components/set
 const OfficialResourcesPanel = defineAsyncComponent(() => import('@/views/OfficialResources.vue'))
 const RuntimeDiagnosticsPanel = defineAsyncComponent(() => import('@/views/RuntimeDiagnostics.vue'))
 const SecurityAuditPanel = defineAsyncComponent(() => import('@/views/SecurityAudit.vue'))
-const adminCredentialsCard = ref<HTMLElement | null>(null)
 const tabStorageKey = computed(() => configuration.value ? 'configuration-active-tab' : 'general-settings-active-tab')
 const activeTab = computed(() => {
   const stored = localStorage.getItem(tabStorageKey.value) ?? localStorage.getItem('settings-active-tab')
-  return resolveSettingsTab(settingsSection.value, route.query.tab, stored === 'user' ? 'system' : stored, canManageUsers.value)
+  const tab = !configuration.value && route.hash === '#admin-credentials' && route.query.tab === 'system' ? 'security' : route.query.tab
+  return resolveSettingsTab(settingsSection.value, tab, stored === 'user' ? 'system' : stored, canManageUsers.value)
 })
 
 watch(activeTab, (tab) => {
   localStorage.setItem(tabStorageKey.value, tab)
 }, { immediate: true })
 
-watch([adminCredentialsCard, () => route.hash], ([card, hash]) => {
-  if (card && hash === '#admin-credentials')
-    card.scrollIntoView({ block: 'start' })
-}, { flush: 'post' })
-
 function setActiveTab(value: string) {
   if (tabs.value.some(tab => tab.key === value) && value !== activeTab.value)
-    void router.replace({ query: { ...route.query, tab: value } })
+    void router.replace({ query: { ...route.query, tab: value }, hash: '' })
 }
 
 watch([() => route.query.tab, () => route.query.systemTab, canManageUsers], ([tab, tool, admin]) => {
@@ -1293,53 +1288,6 @@ async function confirmBulkSave() {
 }
 
 // ==================== 系统设置 ====================
-const passwordSaving = ref(false)
-
-const passwordForm = ref({
-  username: '',
-  old: '',
-  new: '',
-  confirm: '',
-})
-
-async function handleChangePassword() {
-  if (!passwordForm.value.old || (!passwordForm.value.new && !passwordForm.value.username.trim())) {
-    showAlert('请填写完整', 'danger')
-    return
-  }
-  if (passwordForm.value.new !== passwordForm.value.confirm) {
-    showAlert('两次密码输入不一致', 'danger')
-    return
-  }
-  if (passwordForm.value.new && passwordForm.value.new.length < 6) {
-    showAlert('密码长度至少6位', 'danger')
-    return
-  }
-
-  passwordSaving.value = true
-  try {
-    const res = await userStore.changeAdminCredentials(passwordForm.value.old, passwordForm.value.new, passwordForm.value.username)
-
-    if (res.ok) {
-      showAlert('管理员登录凭据已更新，请重新登录', 'primary')
-      passwordForm.value = { username: '', old: '', new: '', confirm: '' }
-      setTimeout(() => {
-        userStore.logout()
-        window.location.href = '/login'
-      }, 1500)
-    }
-    else {
-      showAlert(`修改失败: ${res.error || '未知错误'}`, 'danger')
-    }
-  }
-  catch {
-    showAlert('无法更新登录凭据，请稍后再试', 'danger')
-  }
-  finally {
-    passwordSaving.value = false
-  }
-}
-
 const systemConfigSaving = ref(false)
 const systemConfigLoading = ref(false)
 const loginSettingsSaving = ref(false)
@@ -1537,14 +1485,12 @@ const isLoginSettingsDirty = computed(() =>
   Boolean(savedLoginSettingsSnapshot.value)
   && JSON.stringify(localLoginSettings.value) !== savedLoginSettingsSnapshot.value,
 )
-const isPasswordFormDirty = computed(() => Boolean(passwordForm.value.username || passwordForm.value.old || passwordForm.value.new || passwordForm.value.confirm))
 const hasUnsavedSettings = computed(() =>
   showModal.value
   || (Boolean(savedStrategySnapshot.value) && JSON.stringify(localStrategySettings.value) !== savedStrategySnapshot.value)
   || (Boolean(savedAutomationSnapshot.value) && JSON.stringify(localAutomationSettings.value) !== savedAutomationSnapshot.value)
   || isSystemConfigDirty.value
-  || isLoginSettingsDirty.value
-  || isPasswordFormDirty.value,
+  || isLoginSettingsDirty.value,
 )
 useUnsavedEditGuard(hasUnsavedSettings)
 
@@ -2522,54 +2468,6 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="min-w-0 space-y-4">
-              <section id="admin-credentials" ref="adminCredentialsCard" class="farm-card rounded-lg p-4">
-                <div class="mb-4 flex items-start gap-3">
-                  <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-900/25 dark:text-amber-400">
-                    <span class="i-carbon-password text-xl" />
-                  </div>
-                  <div>
-                    <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
-                      修改管理员用户名和密码
-                    </h4>
-                    <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                      当前用户名为 {{ userStore.username }}。可单独修改用户名或密码，使用默认密码时需先设置新密码。
-                    </p>
-                  </div>
-                </div>
-
-                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <BaseInput v-model="passwordForm.username" label="新用户名" :placeholder="userStore.username" />
-                  <BaseInput
-                    v-model="passwordForm.old"
-                    label="当前密码"
-                    type="password"
-                    placeholder="当前管理员密码"
-                  />
-                  <BaseInput
-                    v-model="passwordForm.new"
-                    label="新密码"
-                    type="password"
-                    placeholder="留空则保留原密码"
-                  />
-                  <BaseInput
-                    v-model="passwordForm.confirm"
-                    label="确认新密码"
-                    type="password"
-                    placeholder="再次输入新密码"
-                  />
-                </div>
-
-                <div class="mt-3 flex items-center justify-end border-t pt-3 dark:border-gray-700">
-                  <BaseButton
-                    variant="primary"
-                    size="sm"
-                    :loading="passwordSaving"
-                    @click="handleChangePassword"
-                  >
-                    修改管理员用户名和密码
-                  </BaseButton>
-                </div>
-              </section>
               <RuntimeDiagnosticsPanel id="system-runtime-diagnostics" class="system-tool-card" />
               <OfficialResourcesPanel id="system-official-resources" class="system-tool-card" />
             </div>

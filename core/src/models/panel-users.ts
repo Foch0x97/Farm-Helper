@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Database } from 'node-sqlite3-wasm';
-import { insertAudit, inPanelTransaction, readRecords, syncRecords, withPanelDatabase } from './panel-database';
+import { inPanelTransaction, insertAudit, readRecords, syncRecords, withPanelDatabase } from './panel-database';
 import type { AuditEntry } from './panel-database';
 
 const { getDataFile } = require('../config/runtime-paths');
@@ -196,12 +196,16 @@ function createPanelUserStore(filePath = getDataFile('panel-users.json'), now = 
         return applyVoucher(data, user, findAvailableVoucher(data, rawCode), renewal);
     }
 
-    function newUser(data: PanelData, input: Record<string, unknown>, reservedName: string) {
-        const username = normalizeUsername(input.username);
+    function validateUsername(username: string, reservedName: string) {
         if (!/^[a-z0-9][a-z0-9_.-]{2,31}$/.test(username)
             || username === ADMIN_OWNER_ID || username === normalizeUsername(reservedName)) {
             throw userError('用户名须为 3–32 位字母、数字、下划线、点或连字符，并以字母或数字开头');
         }
+    }
+
+    function newUser(data: PanelData, input: Record<string, unknown>, reservedName: string) {
+        const username = normalizeUsername(input.username);
+        validateUsername(username, reservedName);
         if (!Object.hasOwn(input, 'password')) throw userError('请设置密码');
         if (data.users.some(entry => entry.username === username)) throw userError('用户名已存在', 'PANEL_USER_CONFLICT');
         const password = input.password;
@@ -264,13 +268,40 @@ function createPanelUserStore(filePath = getDataFile('panel-users.json'), now = 
             save(data, auditChange('更新用户', id, actor, fields.map(key => USER_CHANGE_LABELS[key]).join('、')));
             return publicUser(next);
         },
-        revokeSessions(id: string, actor = ADMIN_OWNER_ID): void {
+        changeOwnCredentials(id: string, input: { oldPassword: string; newPassword: string; newUsername: string }, reservedName: string): void {
+            const data = read();
+            const user = data.users.find(entry => entry.id === id);
+            if (!user || !user.enabled || (user.expiresAt !== null && user.expiresAt <= now())
+                || !verifyPassword(input.oldPassword, user.passwordHash)) {
+                throw userError('当前密码不正确或账号暂不可用');
+            }
+
+            const requestedName = normalizeUsername(input.newUsername);
+            if (requestedName) {
+                validateUsername(requestedName, reservedName);
+                if (data.users.some(entry => entry.id !== id && entry.username === requestedName)) {
+                    throw userError('用户名已存在', 'PANEL_USER_CONFLICT');
+                }
+            }
+            const username = requestedName || user.username;
+            if (!input.newPassword && username === user.username) throw userError('请填写要修改的用户名或新密码');
+            if (input.newPassword) {
+                const strength = validatePasswordStrength(input.newPassword);
+                if (!strength.valid) throw userError(strength.errors.join('；'));
+                user.passwordHash = hashPassword(input.newPassword);
+            }
+            user.username = username;
+            user.sessionRevision = randomUUID();
+            save(data, auditChange('用户修改登录凭据', id, id));
+        },
+        revokeSessions(id: string, actor = ADMIN_OWNER_ID): string {
             const data = read();
             const { users } = data;
             const user = users.find(entry => entry.id === id);
             if (!user) throw userError('用户不存在', 'PANEL_USER_NOT_FOUND');
             user.sessionRevision = randomUUID();
             save(data, auditChange('撤销会话', id, actor));
+            return user.sessionRevision;
         },
         disableUsers(ids: string[], actor = ADMIN_OWNER_ID): PublicUser[] {
             const data = read();

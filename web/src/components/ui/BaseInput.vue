@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import type { StyleValue } from 'vue'
+import type { InputHTMLAttributes, StyleValue } from 'vue'
 import { NInput } from 'naive-ui/es/input'
 import { NInputNumber } from 'naive-ui/es/input-number'
 import { computed, useAttrs, useId } from 'vue'
 
 defineOptions({ inheritAttrs: false })
 
-defineProps<{
+const props = defineProps<{
   type?: string
+  inputProps?: InputHTMLAttributes
   placeholder?: string
   label?: string
   disabled?: boolean
@@ -24,7 +25,7 @@ const emit = defineEmits<{
 
 const attrs = useAttrs()
 const fieldId = useId()
-const inputProps = computed(() => ({ id: String(attrs.id || fieldId) }))
+const inputProps = computed(() => ({ ...props.inputProps, id: String(attrs.id || fieldId) }))
 const rootClass = computed(() => attrs.class)
 const rootStyle = computed(() => attrs.style as StyleValue)
 const controlAttrs = computed(() => {

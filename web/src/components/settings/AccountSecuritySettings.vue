@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import CredentialsSettings from '@/components/settings/CredentialsSettings.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
@@ -319,12 +320,16 @@ onMounted(async () => {
 
 <template>
   <div class="security-stack">
+    <h2 class="sr-only">
+      账户安全
+    </h2>
+    <CredentialsSettings v-if="userStore.userInfo" />
     <!-- 二次验证（管理员与普通用户通用） -->
     <section class="feature-surface" aria-label="二次验证设置">
       <header class="security-header">
         <div class="security-title-block">
           <div class="security-title-row">
-            <span class="i-carbon-security security-title-icon" aria-hidden="true" />
+            <span class="security-title-icon i-carbon-security" aria-hidden="true" />
             <h3 class="security-title">
               二次验证（验证器动态码）
             </h3>
@@ -348,7 +353,7 @@ onMounted(async () => {
 
       <!-- 环境变量托管 -->
       <div v-else-if="totpStatus.envManaged" class="security-callout mt-4">
-        <span class="i-carbon-information security-callout-icon" aria-hidden="true" />
+        <span class="security-callout-icon i-carbon-information" aria-hidden="true" />
         <p class="m-0">
           当前管理员二次验证由部署环境变量托管，登录时需输入验证器中的 6 位动态码。如需更换密钥，请在部署环境中更新配置后重启服务。
         </p>
@@ -497,7 +502,7 @@ onMounted(async () => {
       <header class="security-header">
         <div class="security-title-block">
           <div class="security-title-row">
-            <span class="i-carbon-locked security-title-icon" aria-hidden="true" />
+            <span class="security-title-icon i-carbon-locked" aria-hidden="true" />
             <h3 class="security-title">
               管理员专属登录入口
             </h3>
@@ -577,7 +582,7 @@ onMounted(async () => {
         </div>
 
         <div v-if="entryEnabledDraft || entryConfig.enabled" class="security-warning">
-          <span class="i-carbon-warning-alt security-warning-icon" aria-hidden="true" />
+          <span class="security-warning-icon i-carbon-warning-alt" aria-hidden="true" />
           <p class="m-0">
             请先复制或收藏专属地址再退出登录。开启后，在常规 <code>/login</code> 页面输入管理员账号将被拒绝登录。
           </p>
@@ -842,7 +847,9 @@ onMounted(async () => {
   border-radius: 10px;
   background: var(--ui-surface-solid);
   overflow: hidden;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .entry-prefix-box:focus-within {

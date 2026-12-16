@@ -190,6 +190,7 @@ function createPanelAuth(ctx: AdminContext) {
             if ((req.method === 'GET' && userGeneralReads.has(req.path))
                 || (req.method === 'POST' && (req.path === '/logout' || req.path === '/user/vouchers/redeem'
                     || req.path === '/user/totp/setup' || req.path === '/user/totp/enable' || req.path === '/user/totp/disable'
+                    || req.path === '/user/credentials'
                     || req.path === '/user/notifications/read' || req.path === '/yyb-scan/config'
                     || req.path === '/yyb-scan/retry' || req.path === '/account/remark' || req.path === '/accounts/batch'
                     || req.path === '/settings/strategy-template/apply'

@@ -17,7 +17,7 @@ import {
     matchesAdminEntry,
     saveAdminEntryConfig,
 } from '../../models/admin-entry';
-import { listPanelAudit, insertAudit, withPanelDatabase } from '../../models/panel-database';
+import { insertAudit, listPanelAudit, withPanelDatabase } from '../../models/panel-database';
 import { addPanelUserSession, getPanelUserSession, removePanelUserSession } from './panel-user-sessions';
 export {};
 
@@ -188,12 +188,22 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
+    function limitSecurityAttempts(res: Response, actor: string): boolean {
+        authSecurity.loadLoginAttempts();
+        const limit = authSecurity.checkRateLimit(`panel-security:${actor}`);
+        if (limit.allowed) return false;
+        res.status(429).json({ ok: false, error: limit.message, remainingMs: limit.remainingMs });
+        return true;
+    }
+
     app.post('/api/user/change-password', authRequired, (req: Request, res: Response) => {
         const { oldPassword, newPassword } = req.body || {};
-        if (!oldPassword || !newPassword) {
+        if (typeof oldPassword !== 'string' || !oldPassword || oldPassword.length > 256
+            || typeof newPassword !== 'string' || !newPassword || newPassword.length > 128) {
             return res.status(400).json({ ok: false, error: '请提供原密码和新密码' });
         }
-        const result = adminStore.changePassword(String(oldPassword), String(newPassword));
+        if (limitSecurityAttempts(res, ADMIN_OWNER_ID)) return;
+        const result = adminStore.changePassword(oldPassword, newPassword);
         if (result.ok) {
             ctx.tokens.clear();
             ctx.io?.disconnectSockets(true);
@@ -203,10 +213,15 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
 
     app.post('/api/admin/credentials', credentialsAuth, (req: Request, res: Response) => {
         const { oldPassword, newPassword = '', newUsername = '' } = req.body || {};
-        if (![oldPassword, newPassword, newUsername].every(value => typeof value === 'string') || !oldPassword) {
+        if (typeof oldPassword !== 'string' || !oldPassword || oldPassword.length > 256
+            || typeof newPassword !== 'string' || newPassword.length > 128
+            || typeof newUsername !== 'string' || newUsername.length > 64) {
             return res.status(400).json({ ok: false, error: '请输入当前密码' });
         }
+        if (limitSecurityAttempts(res, ADMIN_OWNER_ID)) return;
         try {
+            const entry = getAdminEntryConfig();
+            const loginPath = entry.enabled && !entry.envDisabled && entry.path ? `/${  entry.path}` : '/login';
             const reservedNames = newUsername.trim() ? panelUsers.list().map(user => user.username) : [];
             const result = adminStore.changeCredentials(oldPassword, newPassword, newUsername, reservedNames);
             if (result.ok) {
@@ -215,7 +230,7 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
                 ctx.io?.disconnectSockets(true);
                 adminLogger.info('超级管理员登录凭据已更新');
             }
-            return res.json(result);
+            return res.json(result.ok ? { ...result, loginPath } : result);
         } catch (error) {
             return handleApiError(res, error);
         }
@@ -296,6 +311,31 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
         return handleApiError(res, error);
     }
 
+    app.post('/api/user/credentials', (req: Request, res: Response) => {
+        res.set('Cache-Control', 'no-store');
+        const user = (req as any).panelUser;
+        if (!user) return res.status(403).json({ ok: false, error: '请使用普通用户账号修改本人凭据' });
+        const { oldPassword, newPassword = '', newUsername = '' } = req.body || {};
+        if (typeof oldPassword !== 'string' || !oldPassword || oldPassword.length > 256
+            || typeof newPassword !== 'string' || newPassword.length > 256
+            || typeof newUsername !== 'string' || newUsername.length > 64) {
+            return res.status(400).json({ ok: false, error: '请检查当前密码、用户名和新密码' });
+        }
+        if (Object.keys(req.body).some(key => !['oldPassword', 'newPassword', 'newUsername'].includes(key))) {
+            return res.status(400).json({ ok: false, error: '只能修改本人用户名和密码' });
+        }
+        if (limitSecurityAttempts(res, user.id)) return;
+        try {
+            panelUsers.changeOwnCredentials(user.id, { oldPassword, newPassword, newUsername }, adminStore.getAdminInfo().username);
+            for (const socket of ctx.io?.sockets.sockets.values() ?? []) {
+                if (socket.data.panelUserId === user.id) socket.disconnect(true);
+            }
+            return res.json({ ok: true });
+        } catch (error) {
+            return handleUserError(res, error);
+        }
+    });
+
     app.get('/api/user/totp', (req: Request, res: Response) => {
         try {
             res.set('Cache-Control', 'no-store');
@@ -311,6 +351,7 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
             res.set('Cache-Control', 'no-store');
             const user = (req as any).panelUser;
             const actor = user?.id || ADMIN_OWNER_ID;
+            if (limitSecurityAttempts(res, actor)) return;
             const label = user?.username || adminStore.getAdminInfo().username || 'admin';
             return res.json({ ok: true, data: startActorTotpSetup(actor, label) });
         } catch (error) {
@@ -321,12 +362,25 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/user/totp/enable', (req: Request, res: Response) => {
         try {
             res.set('Cache-Control', 'no-store');
+            const actor = (req as any).panelUser?.id || ADMIN_OWNER_ID;
+            if (limitSecurityAttempts(res, actor)) return;
             const { password, code } = req.body || {};
             if (!verifyCurrentActorPassword(req, password)) {
                 return res.status(400).json({ ok: false, error: '当前登录密码错误，无法开启二次验证' });
             }
-            const actor = (req as any).panelUser?.id || ADMIN_OWNER_ID;
             const status = enableActorTotp(actor, code);
+            const token = String(req.headers['x-admin-token'] || '');
+            if (actor === ADMIN_OWNER_ID) {
+                ctx.tokens.clear();
+                ctx.tokens.add(token);
+            } else {
+                const revision = panelUsers.revokeSessions(actor, actor);
+                addPanelUserSession(token, actor, revision);
+            }
+            for (const socket of ctx.io?.sockets.sockets.values() ?? []) {
+                const socketActor = socket.data.panelUserId || ADMIN_OWNER_ID;
+                if (socketActor === actor && socket.data.adminToken !== token) socket.disconnect(true);
+            }
             adminLogger.info('账号已开启二次验证', { actor });
             return res.json({ ok: true, data: status });
         } catch (error) {
@@ -337,11 +391,12 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/user/totp/disable', (req: Request, res: Response) => {
         try {
             res.set('Cache-Control', 'no-store');
+            const actor = (req as any).panelUser?.id || ADMIN_OWNER_ID;
+            if (limitSecurityAttempts(res, actor)) return;
             const { password, code } = req.body || {};
             if (!verifyCurrentActorPassword(req, password)) {
                 return res.status(400).json({ ok: false, error: '当前登录密码错误，无法关闭二次验证' });
             }
-            const actor = (req as any).panelUser?.id || ADMIN_OWNER_ID;
             const status = disableActorTotp(actor, code);
             adminLogger.info('账号已关闭二次验证', { actor });
             return res.json({ ok: true, data: status });

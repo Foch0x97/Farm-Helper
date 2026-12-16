@@ -136,6 +136,24 @@ test('dual-role 6-digit TOTP 2FA and toggleable admin login entry work end-to-en
     assert.equal((await call('/api/admin/login-entry', 'GET', undefined, memberToken)).status, 403);
     assert.equal((await call('/api/admin/login-entry', 'POST', { enabled: false }, memberToken)).status, 403);
 
+    const olderMemberLogin = await (await call('/api/login', 'POST', {
+        username: 'totp_member',
+        password: 'UserPass!123',
+    })).json();
+    assert.equal(olderMemberLogin.ok, true);
+    const [registration] = panelUsers.createVouchers({ type: 'registration', amount: 1, count: 1 });
+    const register = (username, password) => call('/api/register', 'POST', { username, password, code: registration.code });
+    assert.equal((await register(' TOTP_MEMBER ', 'Registration!53')).status, 409);
+    assert.equal((await register(' AdMin ', 'Registration!53')).status, 400);
+    assert.equal((await register('first_registration', '123456')).status, 400);
+    const registered = await register('First_Registration', 'Registration!53');
+    assert.equal(registered.status, 201);
+    const otherToken = (await registered.json()).data.token;
+
+    // Start a new login rate-limit window after the registration checks.
+    const attemptsFile = path.join(process.env.FARM_DATA_DIR, 'login-attempts.json');
+    fs.unlinkSync(attemptsFile);
+
     // 4. Ordinary user enables 6-digit TOTP 2FA
     const setupRes = await (await call('/api/user/totp/setup', 'POST', {}, memberToken)).json();
     assert.equal(setupRes.ok, true);
@@ -162,6 +180,10 @@ test('dual-role 6-digit TOTP 2FA and toggleable admin login entry work end-to-en
     }, memberToken)).json();
     assert.equal(enableRes.ok, true);
     assert.equal(enableRes.data.enabled, true);
+    assert.equal((await call('/api/user/me', 'GET', undefined, olderMemberLogin.data.token)).status, 401);
+    assert.equal((await call('/api/user/me', 'GET', undefined, memberToken)).status, 200);
+    const otherStatus = await (await call('/api/user/totp', 'GET', undefined, otherToken)).json();
+    assert.equal(otherStatus.data.enabled, false);
 
     // Admin user list shows totpEnabled: true for member
     const usersList = await (await call('/api/admin/users', 'GET', undefined, adminToken)).json();
@@ -197,6 +219,27 @@ test('dual-role 6-digit TOTP 2FA and toggleable admin login entry work end-to-en
     // 5. Ordinary user CANNOT reset another user's 2FA
     assert.equal((await call(`/api/admin/users/${member.id}/reset-totp`, 'POST', {}, memberToken)).status, 403);
 
+    // Self-service changes require the current password and cannot target another user.
+    const change = (body, token = memberToken) => call('/api/user/credentials', 'POST', body, token);
+    assert.equal((await change({ oldPassword: 'wrong', newUsername: 'totp_renamed' })).status, 400);
+    assert.equal((await change({ oldPassword: 'UserPass!123', newUsername: 'admin' })).status, 400);
+    assert.equal((await change({ oldPassword: 'UserPass!123', newUsername: 'totp_renamed', userId: 'other' })).status, 400);
+    assert.equal((await change({ oldPassword: 'AdminPassword!123', newUsername: 'admin_renamed' }, adminToken)).status, 403);
+    assert.equal((await call('/api/admin/credentials', 'POST', { oldPassword: 'AdminPassword!123', newUsername: 'x-admin' }, memberToken)).status, 401);
+
+    const renamed = await change({ oldPassword: 'UserPass!123', newUsername: 'totp_renamed' });
+    assert.equal(renamed.status, 200);
+    assert.equal(panelUsers.get(member.id).username, 'totp_renamed');
+    assert.equal((await call('/api/user/me', 'GET', undefined, otherToken)).status, 200);
+    assert.equal((await call('/api/user/me', 'GET', undefined, memberToken)).status, 401);
+    assert.equal((await call('/api/user/me', 'GET', undefined, memberLogin2.data.token)).status, 401);
+    assert.equal((await call('/api/user/me', 'GET', undefined, adminToken)).status, 200);
+    const renamedLogin = await call('/api/login', 'POST', {
+        username: 'totp_renamed',
+        password: 'UserPass!123',
+    });
+    assert.equal((await renamedLogin.json()).errorType, 'totp_required');
+
     // Admin CAN reset ordinary user's 2FA (and revokes old sessions)
     const resetRes = await (await call(`/api/admin/users/${member.id}/reset-totp`, 'POST', {}, adminToken)).json();
     assert.equal(resetRes.ok, true);
@@ -205,13 +248,15 @@ test('dual-role 6-digit TOTP 2FA and toggleable admin login entry work end-to-en
 
     // Ordinary user can now log in again without TOTP
     const memberLogin3 = await (await call('/api/login', 'POST', {
-        username: 'totp_member',
+        username: 'totp_renamed',
         password: 'UserPass!123',
     })).json();
     assert.equal(memberLogin3.ok, true);
+    assert.equal((await change({ oldPassword: 'UserPass!123', newPassword: 'ReplacementPass!4' }, memberLogin3.data.token)).status, 200);
+    assert.equal(panelUsers.authenticate('totp_renamed', 'UserPass!123'), null);
+    assert.equal(panelUsers.authenticate('totp_renamed', 'ReplacementPass!4').user.id, member.id);
 
     // 6. Admin enables and disables own 6-digit TOTP 2FA (reset per-IP test window cleanly)
-    const attemptsFile = path.join(process.env.FARM_DATA_DIR, 'login-attempts.json');
     if (fs.existsSync(attemptsFile)) fs.unlinkSync(attemptsFile);
     const adminNow = Date.now();
     const adminSetup = await (await call('/api/user/totp/setup', 'POST', {}, adminToken)).json();
@@ -223,6 +268,9 @@ test('dual-role 6-digit TOTP 2FA and toggleable admin login entry work end-to-en
     }, adminToken)).json();
     assert.equal(adminEnable.ok, true);
     assert.equal(adminEnable.data.enabled, true);
+    assert.equal((await call('/api/user/me', 'GET', undefined, acceptedEntry.data.token)).status, 401);
+    assert.equal((await call('/api/user/me', 'GET', undefined, adminToken)).status, 200);
+    assert.equal((await call('/api/user/me', 'GET', undefined, otherToken)).status, 200);
 
     const adminNeedTotp = await call('/api/login', 'POST', {
         username: 'admin',
@@ -261,4 +309,37 @@ test('dual-role 6-digit TOTP 2FA and toggleable admin login entry work end-to-en
         password: 'AdminPassword!123',
     })).json();
     assert.equal(adminLoginAfterDisable.ok, true);
+    const reopened = await call('/api/admin/login-entry', 'POST', { enabled: true, path: 'gate-2026-alpha' }, adminToken);
+    assert.equal(reopened.status, 200);
+    const adminChanged = await (await call('/api/admin/credentials', 'POST', {
+        oldPassword: 'AdminPassword!123',
+        newUsername: 'admin_updated',
+    }, adminToken)).json();
+    assert.equal(adminChanged.ok, true);
+    assert.equal(adminChanged.loginPath, '/gate-2026-alpha');
+    assert.equal((await call('/api/user/me', 'GET', undefined, adminToken)).status, 401);
+
+    const ownSetup = await (await call('/api/user/totp/setup', 'POST', {}, otherToken)).json();
+    assert.equal(ownSetup.ok, true);
+    const otherNow = Date.now();
+    const ownEnable = await call('/api/user/totp/enable', 'POST', {
+        password: 'Registration!53',
+        code: generateTotpCode(ownSetup.data.secret, otherNow - 30_000),
+    }, otherToken);
+    assert.equal((await ownEnable.json()).data.enabled, true);
+    const ownDisableCode = generateTotpCode(ownSetup.data.secret, otherNow);
+    assert.equal((await call('/api/user/totp/disable', 'POST', { password: 'WrongPassword!', code: ownDisableCode }, otherToken)).status, 400);
+    const ownDisable = await call('/api/user/totp/disable', 'POST', {
+        password: 'Registration!53',
+        code: ownDisableCode,
+    }, otherToken);
+    assert.equal((await ownDisable.json()).data.enabled, false);
+
+    fs.unlinkSync(attemptsFile);
+    for (let i = 0; i < 10; i++) {
+        const denied = await change({ oldPassword: 'WrongPassword!', newUsername: 'other_new' }, otherToken);
+        assert.equal(denied.status, 400);
+    }
+    assert.equal((await change({ oldPassword: 'Registration!53', newUsername: 'other_new' }, otherToken)).status, 429);
+    assert.equal((await call('/api/user/me', 'GET', undefined, otherToken)).status, 200);
 });
