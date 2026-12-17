@@ -2,7 +2,7 @@
 
 [环境要求和启动命令](../README.md#开始使用) · [面板配置](settings.md) · [数据与备份](../README.md#数据与备份)
 
-> 本指南的账户设置按当前 master 源码说明。最近正式发布版为 v1.3.0，新增的普通用户自助改名、改密入口尚未包含在该版下载文件和 Docker 镜像中。详见[未发布更新](../CHANGELOG.md#未发布)。
+> 本指南对应 v1.3.1。Windows、Linux、macOS 与 Docker 均提供本版账户安全设置。详见[更新日志](../CHANGELOG.md)。
 
 ## 首次使用
 

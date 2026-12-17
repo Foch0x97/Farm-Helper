@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载 v1.3.0</strong></a>
+  <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载 v1.3.1</strong></a>
   &nbsp;·&nbsp; <a href="#docker-compose">Docker 部署</a>
   &nbsp;·&nbsp; <a href="docs/features.md">完整功能</a>
   &nbsp;·&nbsp; <a href="CHANGELOG.md">更新日志</a>
@@ -28,7 +28,7 @@
 
 微信扫码提供应用宝、腾讯电脑管家和手游助手渠道，保存授权后支持掉线重连。面板同时提供用户与卡密管理、验证器二次验证与可选管理员专属登录入口、个人多渠道通知、运行日报，以及浅色、深色和六种主题色。
 
-当前 `master` 已补充管理员与普通用户的自助用户名、密码修改入口，统一位于「通用设置 → 账户安全」。这批变更尚未打包发布，详见[未发布更新](CHANGELOG.md#未发布)。
+v1.3.1 新增普通用户自助修改用户名和密码，管理员与普通用户统一在「通用设置 → 账户安全」操作。详见[更新日志](CHANGELOG.md)。
 
 详细操作、页面截图和开放条件放在[功能指南](docs/features.md)。消费、领奖与旅行等功能的实际验证范围见[使用限制](docs/feature-expansion.md)。
 

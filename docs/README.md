@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [更新日志](../CHANGELOG.md)
 
-当前指南跟随 master 源码更新。正式发布版和源码间的差异、Core 与 WebUI 版本见[未发布更新](../CHANGELOG.md#未发布)。
+当前指南对应 v1.3.1，Core 与 WebUI 版本及本版变更见[更新日志](../CHANGELOG.md)。
 
 ## 从这里开始
 
