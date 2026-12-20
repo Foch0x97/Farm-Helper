@@ -148,8 +148,8 @@ message ClearNewCardsReply {
 }
 
 // 领取明信片图册收集进度奖励（CardBookService.ClaimBookProgressReward）。
-// 2026-12-15 解密抓包（gate-obt 15:06/15:08）：请求体 4B 还原为 08 00 10 <档位序号 1..5>，
-// field_1 固定 0（需显式发 0，proto3 编码会省略默认值），reward 为档位序号 1..5（对应门槛 5/10/20/30/40）；
+// 对照参考项目 a86ad35 的第二档起修复：请求体为 08 <档位序号 1..5> 10 01。
+// field_1 为档位序号（对应门槛 5/10/20/30/40），reward 为图册 1。
 // 回包 album.claimed 存的也是档位序号（如领第一档后返回 [1]）。
 message ClaimBookProgressRewardRequest {
     int32 field_1 = 1;

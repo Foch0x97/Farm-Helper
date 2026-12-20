@@ -12,6 +12,7 @@ import { useActivityCenterStore } from '@/stores/activity-center'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 import ActivityDirectoryPage from './activity-center/ActivityDirectoryPage.vue'
+import CurrentActivityPage from './activity-center/CurrentActivityPage.vue'
 import MapleMarketPage from './activity-center/MapleMarketPage.vue'
 import StellarActivityPage from './activity-center/StellarActivityPage.vue'
 
@@ -109,6 +110,7 @@ onUnmounted(() => {
     @back="goBack"
     @open="openActivity"
   />
+  <CurrentActivityPage v-else-if="selectedActivity === 'qingmei' || selectedActivity === 'invite-gifts'" :key="selectedActivity" :kind="selectedActivity" @back="goBack" />
   <MapleMarketPage v-else-if="selectedActivity === 'maple' && selectedActivityEntry" :activity="selectedActivityEntry" @back="goBack" />
   <StellarActivityPage
     v-else-if="selectedActivity === 'stellar'"

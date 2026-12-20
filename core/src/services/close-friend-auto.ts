@@ -39,6 +39,7 @@ export function normalizeIntervalMinutes(automation: any = {}): number {
 }
 
 export function isCloseFriendAutomationEnabled(automation: any = {}): boolean {
+    if (automation?.firework_auto_enabled === true) return true;
     if (automation?.close_friend_auto_enabled !== true) return false;
     return automation?.close_friend_auto_place_item === true || automation?.close_friend_auto_claim_reward === true;
 }
@@ -65,6 +66,8 @@ function sameGidList(a: any, b: any): boolean {
 }
 
 export function closeFriendAutoConfigChanged(prevAutomation: any = {}, nextAutomation: any = {}): boolean {
+    if (JSON.stringify(Object.entries(prevAutomation).filter(([key]) => key.startsWith('firework_')))
+        !== JSON.stringify(Object.entries(nextAutomation).filter(([key]) => key.startsWith('firework_')))) return true;
     for (const key of CLOSE_FRIEND_AUTO_KEYS) {
         if (Boolean(prevAutomation?.[key]) !== Boolean(nextAutomation?.[key])) return true;
     }
@@ -154,7 +157,7 @@ export async function checkCloseFriendTick(automation: any = {}, overrides: any 
         return { ...summary, skipped: true, reason: 'disabled' };
     }
 
-    if (automation?.close_friend_auto_claim_reward === true) {
+    if (automation?.close_friend_auto_enabled === true && automation?.close_friend_auto_claim_reward === true) {
         let interactions: any[] = [];
         try {
             const result = await deps.fetchInteractions();
@@ -197,7 +200,7 @@ export async function checkCloseFriendTick(automation: any = {}, overrides: any 
         pruneClaimedKeys();
     }
 
-    if (automation?.close_friend_auto_place_item === true) {
+    if (automation?.close_friend_auto_enabled === true && automation?.close_friend_auto_place_item === true) {
         const gids = selectedGids(automation);
         if (gids.length === 0) {
             skipOnce('no-targets', '密友自动化未选定好友，跳过放道具');
@@ -206,7 +209,7 @@ export async function checkCloseFriendTick(automation: any = {}, overrides: any 
             try {
                 const inventory = await deps.getFriendInteractionItems();
                 items = (Array.isArray(inventory?.items) ? inventory.items : [])
-                    .filter((item: any) => String(item?.targetKind || '') === 'farm'
+                    .filter((item: any) => ![6001, 6002].includes(Number(item.itemId)) && String(item?.targetKind || '') === 'farm'
                         && /^[1-9]\d*$/.test(String(item?.itemId ?? '')));
             } catch (error: any) {
                 summary.errors++;
@@ -292,6 +295,7 @@ async function runCloseFriendScheduledTick(scheduler: any, isReady: () => boolea
         if (!isReady()) return;
         try {
             await checkCloseFriendTick(getAutomation() || {});
+            await require('./firework-auto').runFireworkAutomation(getAutomation() || {});
         } catch (error: any) {
             cfLog(`密友自动化执行异常：${error?.message || error}`, 'error', { action: 'tick' });
         }

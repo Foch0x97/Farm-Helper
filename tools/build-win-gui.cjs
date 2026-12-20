@@ -1,3 +1,4 @@
+require('../packages/session-contract/runtime.cjs').assertSupportedNodeVersion()
 const { execFileSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
 const fs = require('node:fs')
@@ -7,7 +8,6 @@ const path = require('node:path')
 const ROOT = path.resolve(__dirname, '..')
 const CORE_DIR = path.join(ROOT, 'core')
 const WEB_DIST = path.join(ROOT, 'web', 'dist')
-const CONTRACT_DIR = path.join(ROOT, 'packages', 'session-contract')
 const LAUNCHER_DIR = path.join(ROOT, 'tools', 'win-launcher')
 const ICON_ICO = path.join(ROOT, 'web', 'public', 'icon.ico')
 const ICON_PNG = path.join(ROOT, 'web', 'public', 'icon.png')
@@ -263,11 +263,6 @@ function main() {
     // 4. Stage production node_modules + @qq-farm-bot/session-contract
     const dstModules = path.join(dstCore, 'node_modules')
     copyProdDependencies(CORE_DIR, dstModules)
-    const dstContract = path.join(dstModules, '@qq-farm-bot', 'session-contract')
-    fs.rmSync(dstContract, { recursive: true, force: true })
-    fs.mkdirSync(dstContract, { recursive: true })
-    fs.copyFileSync(path.join(CONTRACT_DIR, 'package.json'), path.join(dstContract, 'package.json'))
-    copyDirDereference(path.join(CONTRACT_DIR, 'dist'), path.join(dstContract, 'dist'))
 
     // 5. Stage web/dist
     copyDirDereference(WEB_DIST, path.join(appDir, 'web', 'dist'))

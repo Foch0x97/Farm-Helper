@@ -11,6 +11,7 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import { useAccountResource } from '@/composables/useAccountResource'
+import { useTravelCollections } from '@/composables/useTravelCollections'
 import { useToastStore } from '@/stores/toast'
 import { formatClaimToast, formatPurchaseToast, formatRewardItems } from '@/utils/reward-toast'
 import { travelAsset } from '@/utils/travel-assets'
@@ -42,49 +43,42 @@ const travelTab = computed({
 })
 
 const companionTab = ref<'sent' | 'received'>('sent')
-const companionRows = computed(() => data.value?.invites?.[companionTab.value] || [])
-const selectedCompanion = ref<{ uid: string, inviteCode: string, nickname: string } | null>(null)
+const companionRows = computed(() => [...(data.value?.invites?.[companionTab.value] || [])].sort((a, b) => Number(!!b.panelOnline) - Number(!!a.panelOnline)))
+const selectedCompanion = ref<{ uid: string, inviteCode: string, nickname: string, durationMin: number } | null>(null)
 const dogId = ref<string | number>('')
 const foodId = ref<string | number>('')
 const toyId = ref<string | number>('0')
 const count = ref<string | number>(1)
 const inviteUid = ref('')
 const pending = ref<PendingAction | null>(null)
-const collectionSnapshot = ref<Record<string, any> | null>(null)
-
-async function loadCollections() {
-  const id = accountId.value
-  if (!id) {
-    collectionSnapshot.value = null
-    return
-  }
-  try {
-    const response = await api.get('/api/collections', {
-      headers: { 'x-account-id': id },
-      timeout: 30000,
-      skipErrorToast: true,
-    } as any)
-    if (id === accountId.value && response.data?.ok)
-      collectionSnapshot.value = response.data.data || null
-  }
-  catch { /* Keep bag-count fallback if collections snapshot is unavailable. */ }
-}
+const { snapshot: collectionSnapshot, refresh: loadCollections } = useTravelCollections(accountId)
 
 watch(accountId, () => {
   pending.value = null
   selectedCompanion.value = null
-  collectionSnapshot.value = null
+  dogId.value = ''
+  foodId.value = ''
+  toyId.value = '0'
+  count.value = 1
 })
 
-watch([travelTab, accountId], ([tab, id]) => {
-  if (tab === 'memories' && id && !collectionSnapshot.value)
+watch([travelTab, accountId, loading], ([tab, id, readingTravel]) => {
+  if (['map', 'memories', 'diaries'].includes(tab) && id && !readingTravel)
     void loadCollections()
 }, { immediate: true })
 
 const albumTravelData = computed(() => {
-  const base = data.value
-  if (!base)
-    return base
+  const raw = data.value
+  if (!raw)
+    return raw
+  const cards = new Map((raw.collection?.cards || []).map((card: any) => [String(card.id), card]))
+  const base: Record<string, any> = {
+    ...raw,
+    cities: (raw.cities || []).map((city: any) => ({
+      ...city,
+      cards: (city.cards || []).map((card: any) => cards.get(String(card.id)) || card),
+    })),
+  }
   const snap = collectionSnapshot.value
   if (!snap)
     return base
@@ -119,6 +113,13 @@ const albumTravelData = computed(() => {
   }
 })
 
+async function refreshAll() {
+  const requestedAccount = accountId.value
+  await load()
+  if (requestedAccount === accountId.value && ['map', 'memories', 'diaries'].includes(travelTab.value))
+    await loadCollections()
+}
+
 const pendingLetters = computed(() => (data.value?.letters || []).filter((letter: any) => Number(letter.state) === 1))
 const isTraveling = computed(() => (data.value?.dogs || []).some((dog: any) => dog.busy) || Number(data.value?.trip?.remainingSec || 0) > 0)
 const availableDogs = computed(() => (data.value?.dogs || [])
@@ -141,6 +142,35 @@ const toys = computed(() => [
   { label: '不带玩具', value: '0' },
   ...(data.value?.toys || []).map((toy: any) => ({ label: `${toy.name} ×${toy.count}`, value: toy.id })),
 ])
+const selectedFood = computed(() => (data.value?.foods || []).find((food: any) => String(food.id) === String(foodId.value)))
+const neededFoodCount = computed(() => selectedFood.value ? Math.max(1, Math.ceil(Number(selectedCompanion.value?.durationMin || 0) / Math.max(1, Number(selectedFood.value.travelMinutes || 1)))) : 1)
+watch([selectedFood, selectedCompanion], () => {
+  count.value = Math.max(Number(count.value) || 1, neededFoodCount.value)
+})
+const foodSupply = computed(() => {
+  const food = selectedFood.value
+  const quantity = Number(count.value)
+  if (selectedCompanion.value && food && !(Number(food.travelMinutes) > 0))
+    return { error: '当前食物旅行时长未获取，请刷新后重试' }
+  if (!Number.isInteger(quantity) || quantity < neededFoodCount.value || quantity > 99)
+    return { error: `请填写 ${neededFoodCount.value}～99 份食物` }
+  const missing = Math.max(0, quantity - Number(food?.owned ?? food?.count ?? 0))
+  if (!food || !missing)
+    return { missing: 0, cost: 0, error: '' }
+  const cost = missing * Number(food.shop?.price)
+  const currencyId = Number(food.shop?.currencyId)
+  const currencyName = ({ 1001: '金币', 1002: '点券', 1004: '钻石' } as Record<number, string>)[currencyId]
+  const walletKey = ({ 1001: 'gold', 1002: 'coupon', 1004: 'diamond' } as Record<number, string>)[currencyId]
+  const balance = Number(walletKey ? data.value?.wallet?.[walletKey] : undefined)
+  const error = !food.shop?.goodsId || !currencyName || !Number.isSafeInteger(cost) || cost <= 0
+    ? '当前食物补购报价未获取，请刷新后重试'
+    : !food.unlocked
+        ? '食物尚未解锁'
+        : missing > Number(food.shop?.oneBuyCount || 99)
+          ? '缺少食物超过本轮可购买数量'
+          : !Number.isFinite(balance) || balance < cost ? `${currencyName}不足，无法补购缺少的 ${missing} 份食物` : ''
+  return { missing, cost, currencyId, currencyName, error }
+})
 
 function dogPortrait(dog: any) {
   return String(dog?.avatar || '').trim() || travelAsset(dog?.image)
@@ -181,11 +211,14 @@ function joinCompanion(invite: any) {
     uid: String(invite.uid),
     inviteCode: String(invite.inviteCode),
     nickname: String(invite.nickname || invite.uid),
+    durationMin: Number(invite.durationMin || 0) || Math.ceil(Number(invite.durationSec || 0) / 60),
   }
   travelTab.value = 'trip'
 }
 
 function queueDepart() {
+  if (foodSupply.value.error)
+    return
   const chosenDog = selectedDog.value
   const chosenFood = (data.value?.foods || []).find((food: any) => String(food.id) === String(foodId.value))
   const body: Record<string, any> = {
@@ -197,6 +230,10 @@ function queueDepart() {
   if (selectedCompanion.value) {
     body.companionUid = selectedCompanion.value.uid
     body.inviteCode = selectedCompanion.value.inviteCode
+  }
+  if (foodSupply.value.missing) {
+    body.buyMissingFood = true
+    body.expectedFoodCost = { goodsId: chosenFood.shop.goodsId, currencyId: foodSupply.value.currencyId, total: foodSupply.value.cost, count: foodSupply.value.missing }
   }
   const isGuarding = Boolean(chosenDog?.guarding)
   pending.value = {
@@ -211,6 +248,8 @@ function queueDepart() {
     body,
     meta: { dogName: chosenDog?.name || '', foodName: chosenFood?.name || '', foodCount: body.foodCount },
   }
+  if (foodSupply.value.missing)
+    pending.value.label += `，补购 ${foodSupply.value.missing} 份食物，消耗 ${foodSupply.value.cost} ${foodSupply.value.currencyName}`
 }
 
 async function refreshSlice(slice: 'trip' | 'memory' | 'invites') {
@@ -255,6 +294,7 @@ async function refreshSlice(slice: 'trip' | 'memory' | 'invites') {
         collections: fresh.collections ?? current.collections,
         wallet: fresh.wallet ?? current.wallet,
       }
+      await loadCollections(true)
       return
     }
     data.value = {
@@ -274,6 +314,7 @@ async function refreshSlice(slice: 'trip' | 'memory' | 'invites') {
       foods: fresh.foods ?? current.foods,
       toys: fresh.toys ?? current.toys,
       letters: fresh.letters ?? current.letters,
+      claimHistory: fresh.claimHistory ?? current.claimHistory,
       wallet: fresh.wallet ?? current.wallet,
       invites: {
         ...(current.invites || {}),
@@ -292,7 +333,7 @@ async function refreshSlice(slice: 'trip' | 'memory' | 'invites') {
 
 function resolveRefresh(action: string): boolean | (() => Promise<void>) {
   if (action === 'settle/claim')
-    return true
+    return refreshAll
   if (action === 'invite/send')
     return () => refreshSlice('invites')
   if (action === 'album/claim' || action.startsWith('card/'))
@@ -379,10 +420,10 @@ async function execute() {
       result = await act('/api/activity-center/travel/place', request.body || {}, { reload: () => refreshSlice('trip') })
     }
     else if (request.action === 'collection/upgrade') {
-      result = await act('/api/collections/upgrade', request.body || {}, { reload: loadCollections })
+      result = await act('/api/collections/upgrade', request.body || {}, { reload: () => loadCollections(true) })
     }
     else if (request.action === 'collection/display') {
-      result = await act('/api/collections/display', request.body || {}, { reload: loadCollections })
+      result = await act('/api/collections/display', request.body || {}, { reload: () => loadCollections(true) })
     }
     else {
       result = await act(`/api/activity-center/travel/${request.action}`, request.body || {}, { reload: resolveRefresh(request.action) })
@@ -408,7 +449,7 @@ async function execute() {
         <BaseButton variant="secondary" to="/activity?activity=pet-journey">
           川蜀纪行
         </BaseButton>
-        <BaseButton variant="secondary" :loading="loading" :disabled="busy" @click="load">
+        <BaseButton variant="secondary" :loading="loading" :disabled="busy" @click="refreshAll">
           刷新
         </BaseButton>
       </div>
@@ -530,7 +571,13 @@ async function execute() {
             <BaseSelect v-model="toyId" label="旅行玩具" :options="toys" />
           </div>
           <div class="travel-pack-card__foot">
-            <BaseButton :disabled="busy || !data.available || !dogId || !foodId" @click="queueDepart">
+            <p v-if="foodSupply.error" class="feature-error" role="status">
+              {{ foodSupply.error }}
+            </p>
+            <p v-else-if="foodSupply.missing" class="feature-muted">
+              需补购 {{ foodSupply.missing }} 份，消耗 {{ foodSupply.cost }} {{ foodSupply.currencyName }}。确认后购买并出发。
+            </p>
+            <BaseButton :disabled="busy || !data.available || !dogId || !foodId || !!foodSupply.error" @click="queueDepart">
               <template v-if="selectedDog?.guarding">
                 {{ selectedCompanion ? `收回守护并与 ${selectedCompanion.nickname} 结伴出发` : '收回守护并出发' }}
               </template>
@@ -544,6 +591,7 @@ async function execute() {
 
       <TravelFoodShop
         v-else-if="travelTab === 'shop'"
+        :key="accountId"
         :foods="data.foods || []"
         :wallet="data.wallet"
         :busy="busy"
@@ -584,6 +632,7 @@ async function execute() {
               <h3>{{ invite.nickname || invite.uid || '同游邀请' }}</h3>
               <p class="feature-muted">
                 {{ invite.statusText || '待确认' }}
+                <span v-if="invite.panelOnline"> · 我的在线账号</span>
               </p>
             </div>
             <BaseButton
@@ -607,6 +656,24 @@ async function execute() {
       </template>
 
       <template v-else-if="travelTab === 'diaries'">
+        <h3>实际领取奖励</h3>
+        <p v-if="!data.claimHistory?.length" class="feature-muted">
+          暂无本助手记录的领取回执。日记内容不重复计入奖励。
+        </p>
+        <div v-else class="travel-list">
+          <article v-for="trip in data.claimHistory" :key="trip.trip" class="feature-item">
+            <strong>{{ new Date(trip.at * 1000).toLocaleString('zh-CN', { hour12: false }) }} · 旅行奖励</strong>
+            <div class="mt-3 flex flex-wrap gap-3">
+              <span v-for="item in trip.rewards" :key="item.id" class="inline-flex items-center gap-2">
+                <img v-if="item.image" :src="item.image" alt="" class="h-8 w-8 object-contain" loading="lazy">
+                {{ item.name || `道具 ${item.id}` }} ×{{ item.count }}
+              </span>
+            </div>
+            <p class="feature-muted mt-2">
+              {{ trip.receipts.filter((row: any) => row.kind === 'letter').length }} 封来信 · {{ trip.receipts.some((row: any) => row.kind === 'settle') ? '已含结算' : '尚无结算回执' }}
+            </p>
+          </article>
+        </div>
         <h3>游历日记</h3>
         <p v-if="!data.diaries?.length" class="feature-muted">
           还没有旅行日记。
@@ -631,7 +698,7 @@ async function execute() {
               >{{ segment.text }}</span>
             </p>
             <p v-if="diary.rewards?.length" class="feature-muted">
-              获得奖励：{{ formatRewardItems(diary.rewards) }}
+              日记记录：{{ formatRewardItems(diary.rewards) }}
             </p>
           </article>
         </div>

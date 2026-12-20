@@ -1,7 +1,8 @@
-export {};
 import { YybScanReconnect } from './yyb-scan-reconnect';
 import { ADMIN_OWNER_ID, panelUsers } from '../models/panel-users';
+import { canUseGamePlatform } from '../config/game-platforms';
 import type { Account } from '../types/account';
+export {};
 const { fork } = require('node:child_process');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
@@ -90,7 +91,8 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
             const current = lookupAccount(String(account?.id || ''));
             if (!current || current.createdAt !== account.createdAt || pendingEntitlementStops.has(String(account.id))
                 || (retryEntitlementStops.size > 0 && retryEntitlementStops.has(accountSessionKey(current)))) return false;
-            return !current.ownerId || current.ownerId === ADMIN_OWNER_ID || ownerIsActive(panelUsers.get(current.ownerId));
+            const user = current.ownerId && current.ownerId !== ADMIN_OWNER_ID ? panelUsers.get(current.ownerId) : null;
+            return !current.ownerId || current.ownerId === ADMIN_OWNER_ID || (ownerIsActive(user) && canUseGamePlatform(user, current.platform));
         } catch {
             return false;
         }
@@ -145,7 +147,8 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
         for (const key of confirmedEntitlementStops) if (!existingKeys.has(key)) confirmedEntitlementStops.delete(key);
         for (const account of accounts) {
             const key = accountSessionKey(account);
-            const ownerActive = !account.ownerId || account.ownerId === ADMIN_OWNER_ID || ownerIsActive(users.get(account.ownerId) ?? null, now);
+            const user = account.ownerId ? users.get(account.ownerId) : null;
+            const ownerActive = !account.ownerId || account.ownerId === ADMIN_OWNER_ID || (ownerIsActive(user ?? null, now) && canUseGamePlatform(user, account.platform));
             if (ownerActive) confirmedEntitlementStops.delete(key);
             if (ownerActive && !retryEntitlementStops.has(key)) continue;
             cancelPendingStart(account.id);

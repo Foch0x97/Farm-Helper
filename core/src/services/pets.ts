@@ -317,6 +317,7 @@ async function applyPetMaturityGuard(
 
     const activeDogId = normalizeId(before?.current_dog_id ?? before?.currentDogId);
     // 当其他宠物正在上场时保留手动选择，仅控制指定的宠物。
+    if (protect && activeDogId === dogId) { onDispatched?.(); return 'unchanged'; }
     if (protect ? !!activeDogId : activeDogId !== dogId) return 'unchanged';
     if (protect && !getRawDogs(before).some(dog =>
         normalizeId(dog?.id) === dogId && normalizeId(dog?.owned ?? dog?.field_7) === 1)) {

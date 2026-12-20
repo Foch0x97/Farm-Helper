@@ -8,10 +8,17 @@ import { useToastStore } from '@/stores/toast'
 import { formatPurchaseToast } from '@/utils/reward-toast'
 
 interface Goods { index: number, itemId: number, remaining: number, totalLimit: number, priceId: number, price: number, name?: string, image?: string }
-const { accountId, data, error, loading, busy, load, act } = useAccountResource<{ goods: Goods[], nextRefreshTime: number }>('/api/rare-shop')
+const { accountId, data, error, loading, busy, load, act } = useAccountResource<{ goods: Goods[], nextRefreshTime: number, adRemaining: number }>('/api/rare-shop')
 const toast = useToastStore()
 const quantities = ref<Record<number, number>>({})
 const chosen = ref<Goods | null>(null)
+async function refreshShelf() {
+  try {
+    await act('/api/rare-shop/refresh', {})
+    toast.success('稀有货架已刷新')
+  }
+  catch { /* The shared resource displays the failure. */ }
+}
 watch(accountId, () => {
   chosen.value = null
 })
@@ -36,9 +43,12 @@ async function purchase() {
 </script>
 
 <template>
-  <section class="feature-surface">
-    <header class="feature-heading">
-      <div><h2>稀有商店</h2></div><BaseButton variant="secondary" :loading="loading" :disabled="busy" @click="load">
+  <section class="commerce-panel">
+    <header class="flex justify-end gap-2">
+      <BaseButton variant="secondary" :disabled="busy || loading || !data || data.adRemaining <= 0" @click="refreshShelf">
+        广告刷新
+      </BaseButton>
+      <BaseButton variant="secondary" :loading="loading" :disabled="busy" @click="load">
         刷新
       </BaseButton>
     </header>
@@ -60,9 +70,6 @@ async function purchase() {
         </div>
       </article>
     </div>
-    <p class="feature-muted">
-      广告刷新需在游戏内完成，完成后点击刷新同步。
-    </p>
     <ConfirmModal :show="!!chosen" title="购买稀有商品" :message="chosen ? `购买 ${chosen.name || chosen.itemId} × ${quantities[chosen.index] || 1}，预计消耗 ${chosen.price * (quantities[chosen.index] || 1)}。` : ''" :loading="busy" @cancel="chosen = null" @confirm="purchase" />
   </section>
 </template>

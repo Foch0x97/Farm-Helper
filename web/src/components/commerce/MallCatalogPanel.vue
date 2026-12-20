@@ -29,7 +29,7 @@ const query = ref('')
 const clock = ref(Date.now())
 let timer: number | undefined
 
-const ACTIVITY_ITEM_IDS = new Set([1028, 1029, 1030, 80101, 80102, 80103, 90031, 90032, 90033, 90034, 90041, 29004, 29005, 101305, 101613, 101618, 101619, 6001, 6002, 26030, 90042])
+const ACTIVITY_ITEM_IDS = new Set([1050, 20017, 40017, 1028, 1029, 1030, 80101, 80102, 80103, 90031, 90032, 90033, 90034, 90041, 29004, 29005, 101305, 101613, 101618, 101619, 6001, 6002, 26030, 90042])
 
 const filters = computed<Array<{ key: FilterKey, label: string }>>(() => {
   if (shop === 'shops') {

@@ -76,12 +76,8 @@ async function confirmBuy() {
 </script>
 
 <template>
-  <section class="feature-surface pet-decor-panel" aria-label="宠物装扮">
-    <header class="feature-heading">
-      <div>
-        <h2>宠物装扮</h2>
-        <p>浏览宠物商店在售皮肤与限时活动时装，价格与持有状态实时同步游戏商店。</p>
-      </div>
+  <section class="commerce-panel pet-decor-panel" aria-label="宠物装扮">
+    <header class="flex justify-end">
       <div class="feature-actions">
         <BaseButton variant="secondary" :loading="loading" :disabled="busy" @click="load">
           刷新

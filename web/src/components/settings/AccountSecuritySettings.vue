@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import CredentialsSettings from '@/components/settings/CredentialsSettings.vue'
+import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
@@ -326,22 +327,11 @@ onMounted(async () => {
     <CredentialsSettings v-if="userStore.userInfo" />
     <!-- 二次验证（管理员与普通用户通用） -->
     <section class="feature-surface" aria-label="二次验证设置">
-      <header class="security-header">
-        <div class="security-title-block">
-          <div class="security-title-row">
-            <span class="security-title-icon i-carbon-security" aria-hidden="true" />
-            <h3 class="security-title">
-              二次验证（验证器动态码）
-            </h3>
-          </div>
-          <p class="security-desc">
-            支持 Google Authenticator、Microsoft Authenticator 等标准 TOTP 验证器，开启后登录需输入 6 位动态数字。
-          </p>
-        </div>
+      <SettingsSectionHeader title="二次验证（验证器动态码）" icon="i-carbon-security" description="支持 Google Authenticator、Microsoft Authenticator 等标准 TOTP 验证器，开启后登录需输入 6 位动态数字。">
         <span class="status-pill" :class="`tone-${totpBadge.tone}`">
           {{ totpBadge.label }}
         </span>
-      </header>
+      </SettingsSectionHeader>
 
       <p v-if="totpError" role="alert" class="feature-error mt-3">
         {{ totpError }}
@@ -499,22 +489,11 @@ onMounted(async () => {
 
     <!-- 管理员专属登录入口（仅超级管理员可见） -->
     <section v-if="isAdmin" class="feature-surface" aria-label="管理员专属登录入口">
-      <header class="security-header">
-        <div class="security-title-block">
-          <div class="security-title-row">
-            <span class="security-title-icon i-carbon-locked" aria-hidden="true" />
-            <h3 class="security-title">
-              管理员专属登录入口
-            </h3>
-          </div>
-          <p class="security-desc">
-            手动开启后，仅可通过自定义路径页面登录超级管理员账号；普通登录页（/login）继续供普通用户登录与注册。
-          </p>
-        </div>
+      <SettingsSectionHeader title="管理员专属登录入口" icon="i-carbon-locked" description="手动开启后，仅可通过自定义路径页面登录超级管理员账号；普通登录页（/login）继续供普通用户登录与注册。">
         <span class="status-pill" :class="`tone-${entryBadge.tone}`">
           {{ entryBadge.label }}
         </span>
-      </header>
+      </SettingsSectionHeader>
 
       <p v-if="entryError" role="alert" class="feature-error mt-3">
         {{ entryError }}
@@ -598,46 +577,6 @@ onMounted(async () => {
   min-width: 0;
   flex-direction: column;
   gap: 16px;
-}
-
-.security-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.security-title-block {
-  min-width: 0;
-  flex: 1 1 260px;
-}
-
-.security-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.security-title-icon {
-  flex: none;
-  color: var(--ui-primary);
-  font-size: 18px;
-}
-
-.security-title {
-  margin: 0;
-  color: var(--ui-ink);
-  font-size: 16px;
-  font-weight: var(--fw-600);
-  line-height: 1.35;
-}
-
-.security-desc {
-  margin: 6px 0 0;
-  color: var(--ui-muted);
-  font-size: 13px;
-  line-height: 1.55;
 }
 
 .status-pill {

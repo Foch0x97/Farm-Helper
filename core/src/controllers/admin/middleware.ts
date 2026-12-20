@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import type { AdminContext } from './context';
 import { ADMIN_OWNER_ID } from '../../models/panel-users';
 import { getPanelUserSession } from './panel-user-sessions';
+import { canUseGamePlatform } from '../../config/game-platforms';
 export {};
 
 const crypto = require('node:crypto');
@@ -63,6 +64,7 @@ const userAccountReads = new Set([
     '/activity-center/pet-diary/records',
     '/activity-center/pet-diary/friend',
     '/activity-center/qingmei',
+    '/activity-center/invite-gifts',
     '/activity-center/qixi',
     '/activity-center/season',
     '/activity-center/stellar',
@@ -70,8 +72,6 @@ const userAccountReads = new Set([
     '/activity-center/solar-terms',
     '/activity-center/weather',
     '/activity-center/weather/friends',
-    '/activities/milk-tea',
-    '/activities/muge',
     '/close-friend',
     '/rare-shop',
     '/decor-state',
@@ -115,6 +115,7 @@ const userAccountWrites = new Set([
     '/activity-center/pet-diary/operate',
     '/activity-center/qingmei/daily-seed/claim',
     '/activity-center/qingmei/brew/start',
+    '/activity-center/invite-gifts/exchange',
     '/activity-center/qingmei/brew/continue',
     '/activity-center/qingmei/brew/settle',
     '/activity-center/qixi/bridge/claim',
@@ -139,6 +140,7 @@ const userAccountWrites = new Set([
     '/close-friend/remark',
     '/close-friend/claim',
     '/rare-shop/purchase',
+    '/rare-shop/refresh',
     '/decor-equip',
     '/shop-buy',
     '/steal-blacklist/toggle',
@@ -157,6 +159,7 @@ const userAccountWrites = new Set([
     '/activity-center/maple-market/share', '/activity-center/maple-market/exchange',
 ]);
 const userGeneralReads = new Set([
+    '/settings/system-config', '/settings/device-presets',
     '/game-reference',
     '/user/notifications/channels',
     '/user/totp',
@@ -164,7 +167,7 @@ const userGeneralReads = new Set([
     '/accounts', '/account-logs', '/settings/login-config', '/yyb-scan/config', '/auth/validate', '/user/me', '/user/vouchers', '/user/vouchers/free', '/user/notifications', '/ping',
     '/config/seeds', '/config/fruits', '/config/items', '/ranch/automation-options', '/pets/skills', '/illustrated/mutations',
 ]);
-const accountIndependentReads = new Set(['/accounts', '/auth/validate', '/user/me', '/user/totp']);
+const accountIndependentReads = new Set(['/accounts', '/auth/validate', '/user/me', '/user/totp', '/settings/system-config', '/settings/device-presets', '/settings/login-config']);
 
 function createPanelAuth(ctx: AdminContext) {
     const adminAuth = createAuthRequired(ctx);
@@ -189,6 +192,7 @@ function createPanelAuth(ctx: AdminContext) {
             req.panelUser = user;
             if ((req.method === 'GET' && userGeneralReads.has(req.path))
                 || (req.method === 'POST' && (req.path === '/logout' || req.path === '/user/vouchers/redeem'
+                    || req.path === '/accounts' || req.path === '/settings/system-config' || req.path === '/settings/system-config/reset'
                     || req.path === '/user/totp/setup' || req.path === '/user/totp/enable' || req.path === '/user/totp/disable'
                     || req.path === '/user/credentials'
                     || req.path === '/user/notifications/read' || req.path === '/yyb-scan/config'
@@ -197,6 +201,7 @@ function createPanelAuth(ctx: AdminContext) {
                     || /^\/user\/vouchers\/free\/[0-9a-f-]{36}\/claim$/.test(req.path)))) return next();
             if (req.method === 'PATCH' && (req.path === '/user/notifications/channels' || req.path === '/user/notifications/preferences' || req.path === '/user/notifications/pushplus')) return next();
             if (req.method === 'GET' && /^\/user\/notifications\/[a-f0-9-]{36}\/renewal$/.test(req.path)) return next();
+            if (req.method === 'POST' && (['/qq-native-login/tasks', '/qq-login/tasks'].includes(req.path) || /^\/qq(?:-native)?-login\/tasks\/[a-f0-9]{64}\/(?:status|code|cancel)$/.test(req.path))) return next();
             if ((req.method === 'POST' && req.path === '/yyb-scan/tasks')
                 || (req.method === 'GET' && /^\/yyb-scan\/tasks\/[a-f0-9]{64}\/(?:qr|status)$/.test(req.path))
                 || (req.method === 'POST' && /^\/yyb-scan\/tasks\/[a-f0-9]{64}\/complete$/.test(req.path))
@@ -208,20 +213,21 @@ function createPanelAuth(ctx: AdminContext) {
             const scopedLog = req.method === 'GET' && req.path === '/logs'
                 && (queryId === undefined || queryId === accountId);
             const read = req.method === 'GET' && (userAccountReads.has(req.path)
-                || /^\/friend\/\d+\/lands$/.test(req.path)
-                || /^\/activities\/(?:share-reward|autumn)\/[^/]+$/.test(req.path));
+                || /^\/friend\/\d+\/lands$/.test(req.path));
             const write = req.method === 'POST' && (userAccountWrites.has(req.path)
                 || /^\/friend\/\d+\/(?:op|delete|interaction-items\/(?:use-batch|use-farm))$/.test(req.path)
                 || /^\/ranch\/[a-z-]+(?:\/quote)?$/.test(req.path)
                 || /^\/(?:solar-calendar|collections)\/[a-z-]+$/.test(req.path)
                 || /^\/activity-center\/solar-terms\/[^/]+\/claim$/.test(req.path)
-                || /^\/activity-center\/weather\/research\/[^/]+\/advance$/.test(req.path)
-                || /^\/activities\/(?:muge|milk-tea)\/[a-z-]+$/.test(req.path)
-                || /^\/activities\/(?:share-reward|autumn)\/[^/]+\/[a-z-]+$/.test(req.path));
+                || /^\/activity-center\/weather\/research\/[^/]+\/advance$/.test(req.path));
             const remove = req.method === 'DELETE'
                 && (req.path === '/plant-blacklist' || /^\/plant-blacklist\/\d+$/.test(req.path));
-            if ((action || scopedLog || read || write || remove)
-                && userOwnsAccount(ctx, user.id, accountId)) return next();
+            if ((action || scopedLog || read || write || remove) && userOwnsAccount(ctx, user.id, accountId)) {
+                const account = getAccountList(ctx).find(entry => String(entry.id) === accountId);
+                if ((write || (action && req.path.endsWith('/start'))) && !canUseGamePlatform(user, account?.platform))
+                    return res.status(403).json({ ok: false, error: '管理员尚未允许此用户使用该平台' });
+                return next();
+            }
             return res.status(403).json({ ok: false, error: '无权访问此功能或账号' });
         } catch (error) {
             return handleApiError(res, error);

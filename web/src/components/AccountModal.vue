@@ -18,7 +18,7 @@ const props = defineProps<{
 
 const emit = defineEmits(['close', 'saved'])
 const userStore = useUserStore()
-const wechatOnly = computed(() => userStore.userInfo?.role === 'user')
+const ordinaryUser = computed(() => userStore.userInfo?.role === 'user')
 
 const loading = ref(false)
 const errorMessage = ref('')
@@ -27,8 +27,7 @@ const loginSettingsLoaded = ref(false)
 const loginSettings = ref({
   wechatQrLogin: true,
   qqQrLogin: false,
-  napCatEndpoint: '',
-  napCatSignature: '',
+  qqCodeLogin: false,
 })
 let loginSettingsRequestVersion = 0
 const qqTaskId = ref('')
@@ -38,14 +37,19 @@ const qqLoading = ref(false)
 const qqQrUrl = ref('')
 let qqPollTimer: ReturnType<typeof setTimeout> | undefined
 let qqFlowVersion = 0
+const qqTaskEndpoint = '/api/qq-login/tasks'
 let qqPollController: AbortController | undefined
 let qqPollInFlight: Promise<void> | undefined
 let qqPollKey = ''
 let qqPendingCode = ''
+let qqAutoName = false
 let qrNameSubmitTimer: ReturnType<typeof setTimeout> | undefined
 
-const wechatQrLoginEnabled = computed(() => loginSettingsLoaded.value && (loginSettings.value.wechatQrLogin || (wechatOnly.value && !!props.editData)))
-const qqQrLoginEnabled = computed(() => loginSettingsLoaded.value && loginSettings.value.qqQrLogin)
+const wechatQrLoginEnabled = computed(() => loginSettingsLoaded.value && loginSettings.value.wechatQrLogin && (!props.editData || props.editData.platform === 'wx'))
+const qqCodeLoginEnabled = computed(() => loginSettingsLoaded.value && loginSettings.value.qqCodeLogin)
+const qqQrLoginEnabled = computed(() => loginSettingsLoaded.value && loginSettings.value.qqQrLogin && (!props.editData || props.editData.platform === 'qq'))
+
+const isQqTab = computed(() => activeLoginTab.value === 'qq_qr')
 
 // 表单数据
 const form = reactive({
@@ -95,12 +99,8 @@ function clearQrNameSubmitTimer() {
 
 async function addQqQrAccount(code: string, nickname: string) {
   qqPendingCode = code
-  const name = form.name.trim() || nickname
-  if (!name) {
-    qqStatus.value = '登录授权已完成，等待填写账号备注'
-    qqError.value = '未获取到 QQ 昵称，请填写账号备注'
-    return
-  }
+  qqAutoName = !form.name.trim() && !props.editData?.name && !nickname
+  const name = form.name.trim() || props.editData?.name || nickname || 'QQ账号'
   form.name = name
   await submitPendingQqAccount()
 }
@@ -108,15 +108,17 @@ async function addQqQrAccount(code: string, nickname: string) {
 async function submitPendingQqAccount() {
   const name = form.name.trim() || props.editData?.name || ''
   const code = qqPendingCode
-  if (!name || !code || !props.show || activeLoginTab.value !== 'qq_qr')
+  if (!name || !code || loading.value || !props.show || !isQqTab.value)
     return
 
   qqPendingCode = ''
   qqError.value = ''
   qqStatus.value = props.editData ? '正在重新登录...' : '正在添加账号...'
-  const saved = await addAccount({ name, code, platform: 'qq', loginType: 'manual' }, !!props.editData)
-  if (!saved && props.show && activeLoginTab.value === 'qq_qr')
-    qqPendingCode = code
+  const saved = await addAccount({ name, code, autoName: qqAutoName, platform: 'qq', loginType: 'manual' }, !!props.editData)
+  if (!saved && props.show && isQqTab.value) {
+    qqStatus.value = '本次授权已提交，请刷新二维码后重试'
+    qqError.value = '请重新扫码，已提交的授权不会再次使用'
+  }
 }
 
 async function loadLoginSettings() {
@@ -129,19 +131,17 @@ async function loadLoginSettings() {
     const data = response.data?.data
     loginSettings.value = {
       wechatQrLogin: typeof data?.wechatQrLogin === 'boolean' ? data.wechatQrLogin : true,
-      qqQrLogin: typeof data?.qqQrLogin === 'boolean' ? data.qqQrLogin : false,
-      napCatEndpoint: typeof data?.napCatEndpoint === 'string' ? data.napCatEndpoint : '',
-      napCatSignature: typeof data?.napCatSignature === 'string' ? data.napCatSignature : '',
+      qqQrLogin: data?.qqQrLogin === true,
+      qqCodeLogin: data?.qqCodeLogin === true,
     }
   }
   catch {
     if (requestVersion !== loginSettingsRequestVersion)
       return
     loginSettings.value = {
-      wechatQrLogin: !wechatOnly.value,
+      wechatQrLogin: !ordinaryUser.value,
       qqQrLogin: false,
-      napCatEndpoint: '',
-      napCatSignature: '',
+      qqCodeLogin: !ordinaryUser.value,
     }
   }
   finally {
@@ -149,9 +149,9 @@ async function loadLoginSettings() {
       loginSettingsLoaded.value = true
       if (activeLoginTab.value === 'wx_qr' && !loginSettings.value.wechatQrLogin)
         activeLoginTab.value = 'code'
-      if (activeLoginTab.value === 'qq_qr' && !loginSettings.value.qqQrLogin)
-        activeLoginTab.value = 'code'
-      if (activeLoginTab.value === 'qq_qr' && loginSettings.value.qqQrLogin && !qqTaskId.value)
+      if (!props.editData && !loginSettings.value.qqCodeLogin && loginSettings.value.wechatQrLogin)
+        form.platform = 'wx'
+      if (isQqTab.value && qqQrLoginEnabled.value && !qqTaskId.value)
         void startQqLogin()
     }
   }
@@ -169,6 +169,7 @@ async function submitManual() {
     return
   }
   form.name = form.name.trim()
+  clearQrNameSubmitTimer()
 
   let code = form.code.trim()
   const match = code.match(/[?&]code=([^&]+)/i)
@@ -226,9 +227,9 @@ async function getQqCodeAndAdd(taskId: string, flowVersion: number) {
   if (!isQqFlowActive(taskId, flowVersion))
     return
   qqLoading.value = true
-  qqStatus.value = '正在获取小程序授权 Code...'
+  qqStatus.value = '正在获取小程序授权 Code…'
   try {
-    const response = await api.post(`/api/qq-login/tasks/${taskId}/code`, undefined, { timeout: 120000 } as any)
+    const response = await api.post(`${qqTaskEndpoint}/${taskId}/code`, undefined, { timeout: 120000, skipErrorToast: true } as any)
     if (!isQqFlowActive(taskId, flowVersion))
       return
     const payload = ensureQqApiOk(response, '获取小程序授权 Code 失败')
@@ -239,8 +240,11 @@ async function getQqCodeAndAdd(taskId: string, flowVersion: number) {
     await addQqQrAccount(code, nickname)
   }
   catch (error: any) {
-    if (isQqFlowActive(taskId, flowVersion))
+    if (isQqFlowActive(taskId, flowVersion)) {
       qqError.value = getApiErrorMessage(error, '获取小程序授权 Code 失败')
+      qqStatus.value = 'QQ 登录未完成'
+      qqQrUrl.value = ''
+    }
   }
   finally {
     if (isQqFlowActive(taskId, flowVersion))
@@ -248,11 +252,11 @@ async function getQqCodeAndAdd(taskId: string, flowVersion: number) {
   }
 }
 
-async function cancelQqLoginTask(taskId: string) {
+async function cancelQqLoginTask(taskId: string, endpoint = qqTaskEndpoint) {
   if (!taskId)
     return
   try {
-    const response = await api.post(`/api/qq-login/tasks/${taskId}/cancel`, undefined, {
+    const response = await api.post(`${endpoint}/${taskId}/cancel`, undefined, {
       timeout: 120000,
       skipErrorToast: true,
     } as any)
@@ -268,7 +272,7 @@ async function pollQqLoginRequest(taskId: string, flowVersion: number) {
   const controller = new AbortController()
   qqPollController = controller
   try {
-    const response = await api.post(`/api/qq-login/tasks/${taskId}/status`, undefined, {
+    const response = await api.post(`${qqTaskEndpoint}/${taskId}/status`, undefined, {
       timeout: 120000,
       signal: controller.signal,
       skipErrorToast: true,
@@ -298,10 +302,14 @@ async function pollQqLoginRequest(taskId: string, flowVersion: number) {
     }
     else if (['cancelled', 'expired', 'failed'].includes(status)) {
       qqError.value = '二维码已失效，请重新获取'
+      qqStatus.value = 'QQ 登录已停止，请刷新二维码重试'
+      qqQrUrl.value = ''
       return
     }
-    if (!status) {
+    if (!['waiting_scan', 'scanned'].includes(status)) {
       qqError.value = 'QQ 登录状态异常，请重新获取二维码'
+      qqStatus.value = 'QQ 登录已停止，请刷新二维码重试'
+      qqQrUrl.value = ''
       return
     }
     qqPollTimer = setTimeout(() => void pollQqLogin(taskId, flowVersion), 1200)
@@ -310,6 +318,8 @@ async function pollQqLoginRequest(taskId: string, flowVersion: number) {
     if (!isQqFlowActive(taskId, flowVersion) || error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED')
       return
     qqError.value = getApiErrorMessage(error, 'QQ 登录状态检查失败')
+    qqStatus.value = 'QQ 登录未完成'
+    qqQrUrl.value = ''
   }
   finally {
     if (qqPollController === controller)
@@ -346,23 +356,27 @@ async function pollQqLogin(taskId: string, flowVersion: number) {
 }
 
 async function startQqLogin() {
-  if (!qqQrLoginEnabled.value) {
-    activeLoginTab.value = 'code'
+  if (qqLoading.value)
     return
-  }
+  if (!isQqTab.value || !qqQrLoginEnabled.value)
+    return
   resetQqLogin()
+  errorMessage.value = ''
   const flowVersion = qqFlowVersion
+  const endpoint = qqTaskEndpoint
   qqLoading.value = true
   try {
-    const response = await api.post('/api/qq-login/tasks')
+    const response = await api.post(endpoint, { accountId: props.editData?.id }, { skipErrorToast: true } as any)
     const payload = ensureQqApiOk(response, 'QQ 登录二维码获取失败')
     const task = payload?.data
     const taskId = String(task?.task_id || '')
     const qrImage = String(task?.qr_image || '')
     if (!taskId || !qrImage)
       throw new Error('未创建 QQ 登录任务')
-    if (flowVersion !== qqFlowVersion)
+    if (flowVersion !== qqFlowVersion) {
+      void cancelQqLoginTask(taskId, endpoint)
       return
+    }
     qqTaskId.value = taskId
     qqQrUrl.value = qrImage
     qqStatus.value = '等待 QQ 扫码'
@@ -402,21 +416,20 @@ watch(() => props.show, (newVal) => {
 })
 
 watch(activeLoginTab, (tab) => {
-  if (tab === 'wx_qr' && !wechatQrLoginEnabled.value)
+  resetQqLogin()
+  if (tab === 'wx_qr' && !wechatQrLoginEnabled.value) {
     activeLoginTab.value = 'code'
-  else if (tab === 'qq_qr' && qqQrLoginEnabled.value && !qqTaskId.value)
+  }
+  else if (isQqTab.value && qqQrLoginEnabled.value) {
     void startQqLogin()
-  else if (tab === 'qq_qr' && !qqQrLoginEnabled.value)
-    activeLoginTab.value = 'code'
-  if (tab !== 'qq_qr')
-    resetQqLogin()
+  }
 })
 
 watch(() => form.name, (name) => {
   clearQrNameSubmitTimer()
   if (!name.trim())
     return
-  if (activeLoginTab.value !== 'qq_qr' || !qqPendingCode)
+  if (!isQqTab.value || !qqPendingCode)
     return
   qrNameSubmitTimer = setTimeout(() => void submitPendingQqAccount(), 800)
 })
@@ -446,19 +459,19 @@ onBeforeUnmount(() => {
           {{ errorMessage }}
         </div>
 
-        <NTabs v-if="loginSettingsLoaded && !wechatOnly" v-model:value="activeLoginTab" class="mb-4" type="line">
+        <NTabs v-if="loginSettingsLoaded" v-model:value="activeLoginTab" class="mb-4" type="line">
           <NTab name="code">
             输入 Code 登录
           </NTab>
           <NTab v-if="wechatQrLoginEnabled" name="wx_qr">
             微信登录
           </NTab>
-          <NTab v-if="qqQrLoginEnabled" name="qq_qr">
-            QQ扫码登录
+          <NTab v-if="qqCodeLoginEnabled && (!props.editData || props.editData.platform === 'qq')" name="qq_qr">
+            QQ 扫码登录
           </NTab>
         </NTabs>
 
-        <div v-if="!wechatOnly && activeLoginTab === 'code'" class="space-y-4">
+        <div v-if="activeLoginTab === 'code'" class="space-y-4">
           <BaseInput
             v-if="!editData"
             v-model="form.name"
@@ -477,10 +490,10 @@ onBeforeUnmount(() => {
 
           <NRadioGroup v-if="!editData" v-model:value="form.platform" name="account-platform">
             <div class="flex gap-5">
-              <NRadio value="qq">
+              <NRadio v-if="qqCodeLoginEnabled" value="qq">
                 QQ 小程序
               </NRadio>
-              <NRadio value="wx">
+              <NRadio v-if="wechatQrLoginEnabled" value="wx">
                 微信小程序
               </NRadio>
             </div>
@@ -488,7 +501,7 @@ onBeforeUnmount(() => {
 
           <div class="flex justify-end gap-2 pt-4">
             <BaseButton variant="outline" @click="close">
-              取消
+              关闭
             </BaseButton>
             <BaseButton variant="primary" :loading="loading" @click="submitManual">
               {{ editData ? '保存' : '添加' }}
@@ -496,37 +509,50 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <YybScanLogin
-          v-else-if="show && (wechatOnly || activeLoginTab === 'wx_qr') && wechatQrLoginEnabled"
+          v-else-if="show && activeLoginTab === 'wx_qr' && wechatQrLoginEnabled"
           v-model:remark="form.name"
           :account-id="editData?.id ? String(editData.id) : undefined"
-          :renewal-only="wechatOnly && !!editData"
-          :save-new-defaults="!wechatOnly"
+          :renewal-only="ordinaryUser && !!editData"
+          :save-new-defaults="!ordinaryUser"
           @close="close"
         />
-        <p v-else-if="wechatOnly && loginSettingsLoaded" class="text-sm">微信扫码添加当前不可用。</p>
-        <div v-else-if="activeLoginTab === 'qq_qr'" class="space-y-4" role="tabpanel" aria-label="QQ扫码登录">
+
+        <div v-else-if="isQqTab" class="scan-login-panel" role="tabpanel" aria-label="QQ 扫码登录">
           <BaseInput
             v-model="form.name"
             label="账号备注（可留空）"
-            placeholder="留空时使用 QQ 昵称"
+            :placeholder="props.editData ? '留空时保留现有备注' : '留空时使用 QQ 昵称'"
             class="farm-input"
           />
-          <div class="min-h-64 flex flex-col items-center justify-center gap-3">
+          <NRadioGroup :value="qqQrLoginEnabled ? 'napcat' : null" name="qq-authorization-channel" aria-label="QQ 扫码方式">
+            <div class="flex flex-wrap gap-x-5 gap-y-2">
+              <NRadio value="native" disabled>
+                内置
+              </NRadio>
+              <NRadio v-if="qqQrLoginEnabled" value="napcat">
+                NapCat
+              </NRadio>
+            </div>
+          </NRadioGroup>
+          <div v-if="qqQrLoginEnabled" class="scan-login-stage flex flex-col items-center gap-3 py-2 text-center text-sm">
             <div v-if="qqQrUrl" class="bg-white p-2">
-              <img :src="qqQrUrl" alt="QQ登录二维码" class="h-52 w-52">
+              <img :src="qqQrUrl" alt="QQ登录二维码" class="scan-login-qr object-contain">
             </div>
-            <div v-else class="h-52 w-52 flex items-center justify-center text-sm opacity-60">
-              {{ qqLoading ? '正在获取二维码...' : '二维码不可用' }}
+            <div v-else-if="qqLoading" class="scan-login-qr flex items-center justify-center opacity-60">
+              {{ qqStatus || '正在获取二维码…' }}
             </div>
-            <p class="text-sm" :style="{ color: 'var(--theme-text)' }">
+            <p v-if="qqQrUrl || (!qqLoading && qqStatus)" role="status">
               {{ qqStatus }}
             </p>
-            <p v-if="qqError" class="text-sm text-red-500">
-              {{ qqError }}
-            </p>
           </div>
-          <div class="flex justify-end gap-2">
-            <BaseButton variant="outline" :loading="qqLoading" @click="startQqLogin">
+          <p v-if="!qqQrLoginEnabled" class="text-sm opacity-70">
+            当前没有可用的 QQ 扫码方式。
+          </p>
+          <p v-if="qqError" class="text-sm text-red-500" role="alert">
+            {{ qqError }}
+          </p>
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-2">
+            <BaseButton v-if="qqQrLoginEnabled" variant="outline" :loading="qqLoading" @click="startQqLogin">
               刷新二维码
             </BaseButton>
             <BaseButton variant="outline" @click="close">
@@ -539,12 +565,48 @@ onBeforeUnmount(() => {
   </NModal>
 </template>
 
+<style scoped src="./scan-login-layout.css"></style>
+
 <style scoped>
 .account-modal-card {
+  --account-qr-size: 208px;
   width: min(448px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: 16px auto;
+  display: flex;
+  flex-direction: column;
 }
 
 .account-modal-content {
-  max-height: calc(90vh - 100px);
+  max-height: calc(100dvh - 100px);
+  min-height: 0;
+  overscroll-behavior: contain;
+  padding-inline: 0;
+  scrollbar-gutter: stable both-edges;
+}
+.account-modal-card :deep(.n-card-header) {
+  flex: none;
+}
+.account-modal-card :deep(.n-card__content) {
+  min-height: 0;
+}
+@media (max-height: 800px) {
+  .account-modal-card {
+    --account-qr-size: 176px;
+  }
+}
+@media (max-height: 660px) {
+  .account-modal-card {
+    --account-qr-size: 144px;
+  }
+  .account-modal-card :deep(.n-card-header) {
+    padding: 14px 20px;
+  }
+  .account-modal-card :deep(.n-card__content) {
+    padding: 0 20px 14px;
+  }
+  .account-modal-content {
+    max-height: calc(100dvh - 84px);
+  }
 }
 </style>

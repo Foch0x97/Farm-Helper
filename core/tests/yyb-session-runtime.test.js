@@ -12,6 +12,8 @@ function load(relative, overrides, extras = {}) {
         module, exports: module.exports, __dirname: path.dirname(filename), __filename: filename,
         require(name) {
             if (Object.hasOwn(overrides, name)) return overrides[name];
+            if (name === '../config/game-platforms') return require('../dist/config/game-platforms');
+            if (name === '../utils/login-code') return require('../dist/utils/login-code');
             if (name.startsWith('node:')) return require(name);
             throw new Error(`Unexpected dependency: ${name}`);
         }, ...extras,
@@ -176,10 +178,10 @@ test('expired users stop active and retained sessions, then can restart manually
     let tick;
     const owner = { id: 'member', enabled: true, expiresAt: 200 };
     const accounts = [
-        { id: '1', createdAt: 10, ownerId: 'member' },
+        { id: '1', createdAt: 10, ownerId: 'member', platform: 'wx' },
         { id: '2', createdAt: 20, ownerId: 'admin' },
         { id: '3', createdAt: 30, ownerId: 'disabled' },
-        { id: '4', createdAt: 40, ownerId: 'member' },
+        { id: '4', createdAt: 40, ownerId: 'member', platform: 'wx' },
     ];
     const users = [owner, { id: 'disabled', enabled: false, expiresAt: null }];
     const workers = {};
@@ -259,6 +261,16 @@ test('expired users stop active and retained sessions, then can restart manually
     assert.deepEqual(stops, ['3', '1', '4', '1']);
     assert.equal(workers['1'], undefined);
     assert.equal(starts.length, 3);
+    assert.equal(await provider.startWorker(accounts[0]), true);
+    owner.allowedPlatforms = ['qq'];
+    assert.equal(reconnect.canReconnect('1'), false);
+    tick();
+    await new Promise(setImmediate);
+    assert.equal(workers['1'], undefined);
+    await assert.rejects(provider.startWorker(accounts[0]), /归属用户不可用/);
+    owner.allowedPlatforms = ['wx'];
+    tick();
+    assert.equal(workers['1'], undefined);
     assert.equal(await provider.startWorker(accounts[0]), true);
     await engine.detachAllWorkers();
     assert.equal(tick, undefined);

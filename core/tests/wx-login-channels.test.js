@@ -41,6 +41,20 @@ function makeLoginBuffer(hostAppId = APPSTORE_APP_ID) {
     ]).toString('base64');
 }
 
+test('手游助手仅确认登录而未轮换凭据或返回有效期时，不延后原刷新计划', async t => {
+    const loginBuffer = makeLoginBuffer();
+    mockFetch(t, async url => ({ status: 200, headers: new Headers(), arrayBuffer: async () => Buffer.from(JSON.stringify(
+        new URL(url).pathname === '/v3/syzs_refresh_token' ? { code: 0 } : { code: 0, extInfo: { listS: { login_buffer: { value: [loginBuffer] } } } },
+    )) }));
+    const original = { openid: 'test-openid', accessToken: 'test-access', refreshToken: 'test-refresh', loginType: 'WX', expiresIn: 7200, expiresAt: 1797000000000, observedAt: 1796992800000 };
+    let rotated = 0;
+    const result = await gameassistChannel.refresh(original, { jar: new CookieJar(), state: '', timeoutMs: 1000, onRotated: () => { rotated++; } });
+    assert.equal(result.expiresAt, original.expiresAt);
+    assert.equal(result.observedAt, original.observedAt);
+    assert.equal(result.loginBuffer, loginBuffer);
+    assert.equal(rotated, 0);
+});
+
 function withIsolatedIdentity(t) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-wx-id-'));
     const prevEnv = process.env.WX_DEVICE_IDENTITY_FILE;
@@ -230,7 +244,8 @@ test('Appstore 403 -107 reconnects dropped keepAlive, clears one-time oauthCode,
     await assert.rejects(() => service.confirm(session), err => {
         assert.match(err.message, /HTTP 403/);
         assert.match(err.message, /-107/);
-        assert.match(err.message, /wx-import-identity\.cjs/);
+        assert.match(err.message, /本次登录未完成/);
+        assert.doesNotMatch(err.message, /wx-import-identity\.cjs/);
         return true;
     });
     assert.equal(subs.length, 1);
@@ -330,4 +345,32 @@ test('GameAssist keeps /syzs/subscribe PING alive across syzs_oauth callback, re
     const refreshed = await gameassistChannel.refresh(session.credentials.gameassist, { jar: new CookieJar(), state: '', timeoutMs: 5000 });
     assert.equal(refreshed.loginBuffer, loginBuffer);
     assert.equal(refreshed.loginType, 'WX');
+});
+
+test('应用宝和手游助手合法 JSON/HTML 回调可完成换buffer，不重放OAuth或丢掉昵称', async t => {
+    for (const channel of ['yyb', 'gameassist']) await t.test(channel, async t => {
+        withIsolatedIdentity(t);
+        const subs = stubSubscribeOpener(t), calls = [];
+        const loginBuffer = makeLoginBuffer();
+        mockFetch(t, async url => {
+            const parsed = new URL(String(url)); calls.push(parsed.pathname);
+            if (parsed.pathname.endsWith('_oauth')) {
+                const payload = channel === 'yyb'
+                    ? JSON.stringify({ code: 0, userInfo: { openId: 'test-openid', accessToken: 'test-access', refreshToken: 'test-refresh', nickname: '测试昵称', expiresIn: 600, scope: 'snsapi_runtime_pcsdk' } })
+                    : 'setCookie("openid", "test-openid");setCookie("accesstoken", "test-access");setCookie("nickname", "测试昵称");';
+                return { status: 200, headers: new Headers(), arrayBuffer: async () => Buffer.from(payload) };
+            }
+            if (parsed.pathname.endsWith('get_wx_login_buffer_auth'))
+                return { status: 200, headers: new Headers(), arrayBuffer: async () => Buffer.from(JSON.stringify({ code: 0, ext_info: { list_s: { login_buffer: { value: [loginBuffer] } } } })) };
+            throw new Error('Unexpected test request');
+        });
+        const session = { channel, cookies: new Map(), jar: new CookieJar(), uuid: 'test-uuid', oauthState: channel === 'yyb' ? 'a'.repeat(32) : '23.5', oauthCode: 'one-time-code' };
+        const service = new MultiChannelLoginService();
+        assert.equal((await service.confirm(session)).loginBuffer, loginBuffer);
+        assert.equal(session.nickname, '测试昵称');
+        assert.equal(calls.length, 2);
+        assert.equal(subs[0].isOpen(), false);
+        await service.confirm(session);
+        assert.equal(calls.length, 2);
+    });
 });

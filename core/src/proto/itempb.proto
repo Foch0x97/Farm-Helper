@@ -35,7 +35,7 @@ message UseRequest {
 message UseTarget {
     int64 host_gid = 1;
     repeated int64 land_ids = 2 [packed = true];
-    int64 use_config_id = 3;
+    optional int64 use_config_id = 3;
 }
 
 message UseReply {

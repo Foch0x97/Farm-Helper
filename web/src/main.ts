@@ -43,3 +43,8 @@ window.onerror = (message, _source, _lineno, _colno, error) => {
 }
 
 app.mount('#app')
+
+if (import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigator) {
+  // 不阻塞首屏，也不触发自动刷新。原有新版提示继续负责页面更新。
+  void navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {})
+}

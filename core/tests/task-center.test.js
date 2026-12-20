@@ -8,6 +8,7 @@ const test = require('node:test');
 const { beginTask, recoverInterruptedTasks } = require('../dist/models/task-journal');
 const { saveRoutineSnapshot } = require('../dist/models/routine-snapshots');
 const { getTaskCenter, reviewTask } = require('../dist/services/task-center');
+const { reviewAutomaticSpending } = require('../dist/services/automatic-spending');
 
 test('task center reads offline history and ranch holds without mixing accounts', async t => {
     const data = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-task-center-'));
@@ -33,6 +34,10 @@ test('task center reads offline history and ranch holds without mixing accounts'
     fs.mkdirSync(ranchDir);
     fs.writeFileSync(path.join(ranchDir, createHash('sha256').update('fixture-a').digest('hex') + '.json'), JSON.stringify([ranchHold]));
     const offline = async () => { throw new Error('offline'); };
+    const spendingDir = path.join(data, 'automatic-spending');
+    fs.mkdirSync(spendingDir);
+    const spendingFile = path.join(spendingDir, createHash('sha256').update('fixture-a').digest('hex') + '.json');
+    fs.writeFileSync(spendingFile, JSON.stringify([{ id: 'spend-a', scope: 'travel', target: 'food:1', day: '2026-12-17', state: 'pending', uncertain: true, costs: { 1001: 10 }, createdAt: Date.now() }]));
     const result = await getTaskCenter('fixture-a', offline);
     assert.equal(result.schedules, null);
     assert.equal(result.history[0].state, 'uncertain');
@@ -40,7 +45,13 @@ test('task center reads offline history and ranch holds without mixing accounts'
     assert.equal(result.history[0].label, '其他游戏操作');
     assert.deepEqual(result.routines.rows.map(row => row.space), ['farm', 'ranch']);
     assert.deepEqual(result.ranchPending, [{ id: 'hold', label: '升级设施', createdAt: 5, message: '待核对' }]);
-    assert.deepEqual(await getTaskCenter('fixture-b', offline), { history: [], schedules: null, routines: null, ranchPending: [] });
+    assert.equal(result.spendingPending[0].id, 'spend-a');
+    assert.equal(result.spendingPending[0].target, undefined);
+    assert.throws(() => reviewAutomaticSpending('fixture-b', 'spend-a'), /不存在/);
+    reviewAutomaticSpending('fixture-a', 'spend-a');
+    assert.equal(JSON.parse(fs.readFileSync(spendingFile))[0].state, 'spent');
+    assert.deepEqual(JSON.parse(fs.readFileSync(spendingFile))[0].costs, { 1001: 10 });
+    assert.deepEqual(await getTaskCenter('fixture-b', offline), { history: [], schedules: null, routines: null, ranchPending: [], spendingPending: [] });
     reviewTask('fixture-b', id);
     assert.equal((await getTaskCenter('fixture-a', offline)).history[0].state, 'uncertain');
     reviewTask('fixture-a', id);

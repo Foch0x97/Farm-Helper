@@ -10,6 +10,13 @@ try {
     winston = null;
 }
 
+function systemLogTimestamp(): string {
+    let timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    try { timeZone = require('../config/config').CONFIG?.timeZone || timeZone; }
+    catch { /* The configuration may still be initializing. */ }
+    return new Intl.DateTimeFormat('sv-SE', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date()) + ' [' + timeZone + ']';
+}
+
 const DIAGNOSTIC_CODE_KEY_RE = /^(?:disconnect|close|error|http|status|exit|reason)Code$/i;
 const SENSITIVE_KEY_RE = /code|token|password|passwd|auth|ticket|cookie|session/i;
 
@@ -55,7 +62,7 @@ function appendFallbackLog(level: string, moduleName: string, message: string, m
     try {
         const dir = ensureFallbackLogDir();
         const payload = {
-            ts: new Date().toISOString(),
+            ts: systemLogTimestamp(),
             level,
             module: moduleName,
             message: redactString(message),
@@ -80,7 +87,7 @@ interface ModuleLogger {
 
 function createConsoleFallback(moduleName: string): ModuleLogger {
     const write = (level: string, message: string, meta: any) => {
-        const ts = new Date().toISOString();
+        const ts = systemLogTimestamp();
         const safeMsg = redactString(message);
         const safeMeta = sanitizeMeta(meta);
         appendFallbackLog(level, moduleName, safeMsg, safeMeta);
@@ -115,6 +122,8 @@ function getRootLogger(): any {
     const level = String(process.env.LOG_LEVEL || 'info').toLowerCase();
     const { combine, timestamp, errors, json, colorize, printf } = winston.format;
 
+    const systemTimestamp = () => timestamp({ format: systemLogTimestamp });
+
     rootLogger = winston.createLogger({
         level,
         defaultMeta: { app: 'qq-farm-bot' },
@@ -122,7 +131,7 @@ function getRootLogger(): any {
             new winston.transports.Console({
                 format: combine(
                     colorize(),
-                    timestamp(),
+                    systemTimestamp(),
                     errors({ stack: true }),
                     printf((info: any) => {
                         const moduleName = info.module ? `[${info.module}] ` : '';
@@ -141,12 +150,12 @@ function getRootLogger(): any {
             }),
             new winston.transports.File({
                 filename: path.join(logDir, 'combined.log'),
-                format: combine(timestamp(), errors({ stack: true }), json()),
+                format: combine(systemTimestamp(), errors({ stack: true }), json()),
             }),
             new winston.transports.File({
                 filename: path.join(logDir, 'error.log'),
                 level: 'error',
-                format: combine(timestamp(), errors({ stack: true }), json()),
+                format: combine(systemTimestamp(), errors({ stack: true }), json()),
             }),
         ],
     });

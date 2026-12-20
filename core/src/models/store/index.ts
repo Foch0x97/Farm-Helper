@@ -52,11 +52,11 @@ module.exports = {
     setPlantBlacklist: accountConfig.setPlantBlacklist,
     getDefaultAccountConfig: accountConfig.getDefaultAccountConfig,
 
+    getLoginSettings: globalConfig.getLoginSettings,
+    setLoginSettings: globalConfig.setLoginSettings,
     // Global config
     getUI: globalConfig.getUI,
     setUITheme: globalConfig.setUITheme,
-    getLoginSettings: globalConfig.getLoginSettings,
-    setLoginSettings: globalConfig.setLoginSettings,
     getOfflineReminder: globalConfig.getOfflineReminder,
     setOfflineReminder: globalConfig.setOfflineReminder,
 

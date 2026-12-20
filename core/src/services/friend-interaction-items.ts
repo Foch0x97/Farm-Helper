@@ -24,7 +24,7 @@ const { getBag, getBagItems } = require('./warehouse');
 const SPECIAL_INTERACTION_TYPE = 'additemuseitem';
 const MAX_BATCH_LANDS = 48;
 const MAX_SIGNED_INT64 = 9223372036854775807n;
-const FRIEND_FARM_ITEM_IDS: Set<number> = new Set([5005]);
+const FRIEND_FARM_ITEM_IDS: Set<number> = new Set([5005, 6001, 6002]);
 
 /**
  * 可以对自己农场使用的互动道具白名单。
@@ -143,6 +143,7 @@ function eligibleStacksForItem(bagItems: any[], itemId: number, info: any, baseC
             && toNum(stack?.uid) > 0
             && toNum(stack?.count) > 0
             && !stack?.locked
+            && (getStackExpireTime(stack) <= 0 || getStackExpireTime(stack) > Number(baseContext?.nowSec || 0))
         ))
         .map((stack: any) => ({
             raw: stack,
@@ -345,7 +346,10 @@ async function sendFriendFarmItemUse(itemId: number, stack: any, friendGid: stri
         target: { host_gid: friendGid, use_config_id: 0 },
     });
     const body = Buffer.from(types.UseRequest.encode(request).finish());
-    const { body: replyBody } = await sendMsgAsync('gamepb.itempb.ItemService', 'Use', body);
+    const { body: replyBody } = await sendMsgAsync('gamepb.itempb.ItemService', 'Use', body).catch((cause: any) => {
+        if (cause?.name === 'GatewayError') cause.confirmedRejected = true;
+        throw cause;
+    });
     return types.UseReply.decode(replyBody);
 }
 
@@ -628,7 +632,11 @@ async function performFriendFarmInteractionItem(friendGidInput: unknown, itemIdI
         if (actualGid !== '0' && actualGid !== friendGid) {
             throw businessError('FRIEND_INTERACTION_HOST_MISMATCH', '进入的好友农场与所选 GID 不一致');
         }
-        await sendFriendFarmItemUse(itemId, stack, friendGid);
+        const receipt = await sendFriendFarmItemUse(itemId, stack, friendGid);
+        if ([6001, 6002].includes(itemId) && !(receipt.used_items || []).some((item: any) =>
+            int64String(item.id) === String(itemId) && int64String(item.uid) === int64String(stack.raw.uid) && int64String(item.count) === '1')) {
+            throw businessError('FRIEND_INTERACTION_RECEIPT_PENDING', '烟花使用结果尚未确认，请先核对库存，暂不重复使用');
+        }
         const itemName = String(info.name || `物品${itemId}`);
         return {
             hostGid: friendGid,

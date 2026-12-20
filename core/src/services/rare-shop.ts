@@ -1,19 +1,9 @@
 export {};
-/**
- * 稀有商店（游戏内「商店 → 稀有」，shop_id=8）。
- *
- * 协议来自 2026-12-04 抓包：
- * - ShopService.RefreshShopInfo({ shop_id: 8 }) 读当前 4 格货架；
- * - IaaService.RequestAd / ReportAd：看广告刷新链路。服务端以广告平台回执判定「已观看」，
- *   纯协议客户端无法真实播放，该入口暂不可用（refreshWithAd 直接返回友好提示）；
- * - ShopService.RefreshShopBuy({ shop_id: 8, source: 1, index, count }) 购买。
- *
- * 所有写操作串行，避免并发请求撞上同一份货架状态。
- */
+/** 稀有商店。读写串行化，广告刷新按服务端换架结果确认。 */
 
 const { sendMsgAsync } = require('../utils/network');
 const { types } = require('../utils/proto');
-const { toLong, toNum, log } = require('../utils/utils');
+const { toLong, toNum } = require('../utils/utils');
 
 const SHOP_SERVICE = 'gamepb.shoppb.ShopService';
 const IAA_SERVICE = 'gamepb.iaapb.IaaService';
@@ -72,7 +62,7 @@ async function getShopInfo(): Promise<any> {
 async function requestAd(): Promise<string> {
     const body = types.RequestAdRequest.encode(types.RequestAdRequest.create({
         ad_unit_id: toLong(AD_UNIT_ID),
-        scene: 0,
+        scene: 1,
     })).finish();
     const { body: replyBody } = await sendMsgAsync(IAA_SERVICE, 'RequestAd', body);
     const reply = types.RequestAdReply.decode(replyBody);
@@ -91,22 +81,26 @@ async function reportAd(token: string): Promise<void> {
     if (reply?.success !== true) throw businessError('RARE_SHOP_AD_REPORT_FAILED', '广告观看未确认，稀有商店尚未刷新');
 }
 
-/**
- * 看广告刷新：目前不可用，直接返回友好提示，不再发起注定失败的协议请求。
- *
- * 背景（Issue #61 + 实测）：真实客户端流程是 RequestAd → 真看激励视频 →
- * 广告平台 S2S 回调游戏服 → 服务端推送 RefreshShopRefreshedNotify。纯协议客户端没有
- * 真实播放，拿不到广告平台回执：ReportAd 要么被网关以 1044006 拒绝，要么返回成功
- * 但服务端同样不换架。重试、等待、修改 result / ad_unit_id 都无效。
- */
+/** 广告刷新在服务端确认货架变更后返回，结果不明时提示重新读取。 */
 async function refreshWithAd(): Promise<any> {
     return serialize(async () => {
-        log('稀有商店', '看广告刷新不可用：纯协议客户端无法真实播放广告，服务端只认广告平台回执', {
-            module: 'shop', event: '稀有商店广告刷新', result: 'skipped',
-        });
-        throw businessError('RARE_SHOP_AD_UNAVAILABLE',
-            '看广告刷新暂不可用：服务端只认手机端真实播放的广告回执，本工具无法代看广告。'
-            + '请在游戏内看完广告完成换架，回来点击「重新读取」即可同步最新货架；自动购买不受影响。');
+        const before = await getShopInfo();
+        if (before.adRemaining <= 0) throw businessError('RARE_SHOP_AD_PERIOD_USED', '本轮刷新次数已用完');
+        let token: string;
+        try { token = await requestAd(); }
+        catch (error: any) {
+            if (Number(error.code) === 1004019) throw businessError('RARE_SHOP_AD_PERIOD_USED', '本轮刷新次数已用完');
+            throw error;
+        }
+        await reportAd(token);
+        const deadline = Date.now() + 12_000;
+        do {
+            const after = await getShopInfo();
+            if (after.status !== before.status || after.nextRefreshTime !== before.nextRefreshTime
+                || JSON.stringify(after.goods) !== JSON.stringify(before.goods)) return after;
+            await new Promise(resolve => setTimeout(resolve, 500));
+        } while (Date.now() < deadline);
+        throw businessError('RARE_SHOP_AD_NOT_CONFIRMED', '刷新结果尚未确认，请稍后重新读取货架，勿重复提交');
     });
 }
 
@@ -147,7 +141,7 @@ async function buySlot(indexInput: unknown, countInput: unknown, expected?: any)
 
         const body = types.RefreshShopBuyRequest.encode(types.RefreshShopBuyRequest.create({
             shop_id: toLong(RARE_SHOP_ID),
-            source: toLong(BUY_SOURCE),
+            source: toLong(before.status > 0 ? before.status : BUY_SOURCE),
             index: toLong(index),
             count: toLong(count),
         })).finish();

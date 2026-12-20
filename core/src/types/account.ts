@@ -8,6 +8,7 @@ export interface Account {
   qq: string;
   avatar: string;
   nick?: string;
+  autoName?: boolean;
   gameGid?: number;
   pendingWxIdentity?: boolean;
   ownerId?: string;

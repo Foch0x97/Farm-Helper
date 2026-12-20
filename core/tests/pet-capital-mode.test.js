@@ -48,6 +48,7 @@ function farm({ lead = 10, matureIn = 30, activeDog = 0, automaticHarvest = true
         '../../utils/request-context': { runWithRequestClass: (_name, task) => task() },
         '../stats': { recordOperation() {} },
         '../scheduler': { createScheduler: () => ({
+            setIntervalTask(name, ms, task) { timers.set(name, { at: clock + ms, task }); },
             setTimeoutTask(name, ms, task) { timers.set(name, { at: clock + ms, task }); },
             clear(name) { timers.delete(name); },
             has(name) { return timers.has(name); },
@@ -84,6 +85,7 @@ function farm({ lead = 10, matureIn = 30, activeDog = 0, automaticHarvest = true
         },
         '../pets': { applyPetMaturityGuard: async (dogId, protect, isCurrent, onDispatched) => {
             assert.equal(isCurrent(), true);
+            if (protect && activeDog === dogId) { onDispatched(); return 'unchanged'; }
             if (protect ? activeDog !== 0 : activeDog !== dogId) return 'unchanged';
             activeDog = protect ? dogId : 0;
             if (protect) onDispatched();
@@ -94,6 +96,7 @@ function farm({ lead = 10, matureIn = 30, activeDog = 0, automaticHarvest = true
     service.startFarmCheckLoop({ externalScheduler: true });
     return {
         service, calls, config,
+        async refreshGuard() { await timers.get('pet_guard_snapshot').task(); },
         setClock(ms) { clock = now + ms; },
         get wakeIn() { return (timers.get('farm_push_check')?.at ?? Infinity) - now; },
         async advance(ms) {
@@ -136,13 +139,36 @@ test('capital mode wakes before maturity and recalls its own dog five seconds af
     assert.equal(h.wakeIn, Infinity);
 });
 
-test('an already deployed manual dog is neither replaced nor recalled', async () => {
-    const h = farm({ activeDog: 90031 });
+test('a different manual dog is neither replaced nor recalled', async () => {
+    const h = farm({ activeDog: 90032 });
     await h.service.checkFarm();
     await h.advance(20000);
     await h.advance(30000);
     assert.deepEqual(h.calls, [['harvest', 30000]]);
     assert.equal(h.wakeIn, Infinity);
+});
+
+test('capital mode manages the selected dog already on the field', async () => {
+    const h = farm({ activeDog: 90031 });
+    await h.service.checkFarm();
+    assert.deepEqual(h.calls, [['recall', 0]]);
+    await h.advance(20000);
+    await h.advance(30000);
+    await h.advance(35000);
+    assert.deepEqual(h.calls, [['recall', 0], ['deploy', 20000], ['harvest', 30000], ['recall', 35000]]);
+});
+
+test('capital mode reads and protects manual crops with automatic planting and harvest disabled', async () => {
+    const h = farm();
+    h.config.farm = false;
+    await h.refreshGuard();
+    assert.equal(h.wakeIn, 20000);
+    await h.advance(20000);
+    h.setClock(30000);
+    await h.service.runFarmOperation('harvest');
+    await h.advance(35000);
+    assert.deepEqual(h.calls, [['deploy', 20000], ['harvest', 30000], ['recall', 35000]]);
+    assert.equal(h.calls.some(call => call[0] === 'plant'), false);
 });
 
 test('safety recall works without a harvest and rearms at actual maturity after a long lead', async () => {

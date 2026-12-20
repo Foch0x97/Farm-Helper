@@ -3,8 +3,8 @@ import { computed, ref } from 'vue'
 import api from '@/api'
 import { formatClaimToast, formatExchangeToast } from '@/utils/reward-toast'
 
-export type ActivityTabKey = 'pet-travel' | 'maple' | 'travel' | 'constellation' | 'shop' | 'solar'
-export type ActivityGameplayKey = 'pet-travel' | 'maple' | 'stellar'
+export type ActivityTabKey = 'qingmei' | 'invite-gifts' | 'pet-travel' | 'maple' | 'travel' | 'constellation' | 'shop' | 'solar'
+export type ActivityGameplayKey = 'qingmei' | 'invite-gifts' | 'pet-travel' | 'maple' | 'stellar'
 export type ActivityVariant = 'blue' | 'violet' | 'gold' | 'green'
 export type ActivityRecord = Record<string, unknown>
 
@@ -620,7 +620,7 @@ function normalizeSolarTerms(value: unknown): SolarTermsDto | null {
 }
 
 export function normalizeActivityDirectory(value: unknown): ActivityDirectoryItemDto[] {
-  const detailTargets = ['pet-travel', 'maple', 'travel', 'constellation', 'shop', 'solar']
+  const detailTargets = ['qingmei', 'invite-gifts', 'pet-travel', 'maple', 'travel', 'constellation', 'shop', 'solar']
   return records(value).map((entry) => {
     const detailTarget = text(entry.detailTarget, entry.detail_target)
     const normalizedDetailTarget = detailTargets.includes(detailTarget)
@@ -642,11 +642,15 @@ export function normalizeActivityDirectory(value: unknown): ActivityDirectoryIte
       name: text(entry.name, entry.title),
       startTime: toMilliseconds(first(entry.startTime, entry.start_time, entry.beginTime, entry.begin_time)),
       endTime: toMilliseconds(first(entry.endTime, entry.end_time)),
-      gameplayKey: gameplayKey === 'pet-travel' || normalizedDetailTarget === 'pet-travel'
-        ? 'pet-travel' as const
-        : gameplayKey === 'maple' || normalizedDetailTarget === 'maple'
-          ? 'maple' as const
-          : gameplayKey === 'stellar' || normalizedDetailTarget ? 'stellar' as const : null,
+      gameplayKey: gameplayKey === 'qingmei' || normalizedDetailTarget === 'qingmei'
+        ? 'qingmei' as const
+        : gameplayKey === 'invite-gifts' || normalizedDetailTarget === 'invite-gifts'
+          ? 'invite-gifts' as const
+          : gameplayKey === 'pet-travel' || normalizedDetailTarget === 'pet-travel'
+            ? 'pet-travel' as const
+            : gameplayKey === 'maple' || normalizedDetailTarget === 'maple'
+              ? 'maple' as const
+              : gameplayKey === 'stellar' || normalizedDetailTarget ? 'stellar' as const : null,
       gameplayTargets: gameplayTargets.length > 0 ? gameplayTargets : normalizedDetailTarget ? [normalizedDetailTarget] : [],
       detailTarget: normalizedDetailTarget,
     }

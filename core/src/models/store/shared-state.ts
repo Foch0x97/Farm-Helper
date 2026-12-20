@@ -1,4 +1,4 @@
-import type { AccountConfig, AutomationConfig, BagSeedFallbackStrategy, FertilizerLandType, FertilizerMode, GlobalConfig, IntervalConfig, LoginSettings, OfflineReminder, PlantingStrategy, QuietHoursConfig } from '../../types/config';
+import type { AccountConfig, AutomationConfig, BagSeedFallbackStrategy, FertilizerLandType, FertilizerMode, GlobalConfig, IntervalConfig, OfflineReminder, PlantingStrategy, QuietHoursConfig } from '../../types/config';
 import { normalizeNotificationTypes } from '../../config/notification-types';
 import { PUSHOO_CHANNELS } from '../../config/push-channels';
 export {};
@@ -42,14 +42,11 @@ const DEFAULT_OFFLINE_REMINDER: OfflineReminder = {
     offlineDeleteSec: 0,
 };
 
-const DEFAULT_LOGIN_SETTINGS: LoginSettings = {
-    wechatQrLogin: true,
-    qqQrLogin: false,
-    napCatEndpoint: '',
-    napCatSignature: '',
-};
 
 const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
+    runtimeOverrides: {},
+    plantingLandOverrides: {},
+    twoByTwoRegion: [],
     automation: {
         ...RANCH_AUTOMATION_DEFAULTS,
         farm: true,
@@ -116,11 +113,21 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         travel_auto_activate_collection: true,
         travel_auto_claim_card: false,
         travel_auto_guard_swap: false,
+        travel_auto_dog_priority: [],
+        travel_auto_budget_enabled: false,
+        travel_auto_limits: { 1001: 0, 1002: 0, 1004: 0 },
+        travel_auto_reserves: { 1001: 0, 1002: 0, 1004: 0 },
+        firework_auto_enabled: false,
+        firework_auto_gids: [],
+        firework_auto_item_id: 0,
+        firework_auto_daily_limit: 1,
+        firework_auto_reserve: 0,
         travel_auto_buy_food: false,
         travel_auto_buy_allow_gold: true,
         travel_auto_buy_allow_coupon: false,
         travel_auto_buy_allow_diamond: false,
         travel_auto_invite: false,
+        travel_auto_join: false,
         travel_auto_invite_uids: [],
         close_friend_auto_enabled: false,
         close_friend_auto_interval_minutes: 30,
@@ -382,7 +389,19 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation[key] = normalizeTravelInviteUids(srcAutomation[key]);
             continue;
         }
+        if (key === 'travel_auto_dog_priority') {
+            automation[key] = require('../../config/travel-automation').normalizeTravelDogPriority(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'travel_auto_limits' || key === 'travel_auto_reserves') {
+            automation[key] = require('../../config/travel-automation').normalizeTravelAmounts(srcAutomation[key]);
+            continue;
+        }
         if (key === 'close_friend_auto_gids') {
+            automation[key] = normalizeCloseFriendAutoGids(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'firework_auto_gids') {
             automation[key] = normalizeCloseFriendAutoGids(srcAutomation[key]);
             continue;
         }
@@ -406,6 +425,9 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
     return {
         ...DEFAULT_ACCOUNT_CONFIG,
         ...base,
+        runtimeOverrides: require('../../config/account-runtime').normalizeAccountRuntime(base.runtimeOverrides),
+        plantingLandOverrides: require('../../config/planting-overrides').normalizePlantingOverrides(base.plantingLandOverrides),
+        twoByTwoRegion: require('../../config/planting-overrides').normalizePlantingRegion(base.twoByTwoRegion),
         automation,
         intervals: { ...(base.intervals || DEFAULT_ACCOUNT_CONFIG.intervals) },
         friendQuietHours: { ...DEFAULT_ACCOUNT_CONFIG.friendQuietHours, ...(base.friendQuietHours || {}) },
@@ -530,8 +552,20 @@ function applyAutomationPatch(target: AutomationConfig, rawAutomation: Record<st
             target.fertilizer_smart_seconds = Math.max(30, Math.min(3600, Number(v) || 300));
         } else if (k === 'travel_auto_invite_uids') {
             target.travel_auto_invite_uids = normalizeTravelInviteUids(v);
+        } else if (k === 'travel_auto_dog_priority') {
+            target.travel_auto_dog_priority = require('../../config/travel-automation').normalizeTravelDogPriority(v);
+        } else if (k === 'travel_auto_limits' || k === 'travel_auto_reserves') {
+            target[k] = require('../../config/travel-automation').normalizeTravelAmounts(v);
         } else if (k === 'close_friend_auto_gids') {
             target.close_friend_auto_gids = normalizeCloseFriendAutoGids(v);
+        } else if (k === 'firework_auto_gids') {
+            target.firework_auto_gids = normalizeCloseFriendAutoGids(v);
+        } else if (['firework_auto_item_id', 'firework_auto_daily_limit', 'firework_auto_reserve'].includes(k)) {
+            const value = Number(v);
+            if (!Number.isSafeInteger(value) || value < 0 || value > (k === 'firework_auto_daily_limit' ? 20 : 1_000_000)
+                || k === 'firework_auto_item_id' && ![0, 6001, 6002].includes(value))
+                throw Object.assign(new Error('烟花自动互动设置无效'), { code: 'INVALID_CONFIG' });
+            (target as any)[k] = value;
         } else if (k === 'close_friend_auto_interval_minutes') {
             target.close_friend_auto_interval_minutes = normalizeCloseFriendAutoInterval(v);
         } else {
@@ -549,6 +583,9 @@ function applyAutomationPatch(target: AutomationConfig, rawAutomation: Record<st
 }
 
 function mergeAccountConfigPatch(cfg: AccountConfig, src: Record<string, any>, options: AccountConfigMergeOptions = {}): AccountConfig {
+    if (Object.hasOwn(src, 'plantingLandOverrides')) cfg.plantingLandOverrides = require('../../config/planting-overrides').normalizePlantingOverrides(src.plantingLandOverrides);
+    if (Object.hasOwn(src, 'twoByTwoRegion')) cfg.twoByTwoRegion = require('../../config/planting-overrides').normalizePlantingRegion(src.twoByTwoRegion);
+    if (Object.hasOwn(src, 'runtimeOverrides')) cfg.runtimeOverrides = require('../../config/account-runtime').normalizeAccountRuntime(src.runtimeOverrides);
     if (src.automation && typeof src.automation === 'object') {
         applyAutomationPatch(cfg.automation, src.automation, options);
     }
@@ -743,7 +780,6 @@ const globalConfig: GlobalConfig = {
     ui: {
         theme: 'light',
     },
-    loginSettings: { ...DEFAULT_LOGIN_SETTINGS },
     offlineReminder: { ...DEFAULT_OFFLINE_REMINDER },
     systemConfig: null,
 };
@@ -772,6 +808,7 @@ function loadGlobalConfig(): void {
                 if (!sid) continue;
                 globalConfig.accountConfigs[sid] = normalizeAccountConfig(cfg, DEFAULT_ACCOUNT_CONFIG);
             }
+            if (data.loginSettings && typeof data.loginSettings === 'object') globalConfig.loginSettings = data.loginSettings;
             globalConfig.ui = { ...globalConfig.ui, ...(data.ui || {}) };
             const theme = String(globalConfig.ui.theme || '').toLowerCase();
             globalConfig.ui.theme = theme === 'light' ? 'light' : 'dark';
@@ -781,22 +818,6 @@ function loadGlobalConfig(): void {
                 globalConfig.offlineReminder = data.offlineReminder;
             }
 
-            if (data.loginSettings && typeof data.loginSettings === 'object') {
-                globalConfig.loginSettings = {
-                    wechatQrLogin: typeof data.loginSettings.wechatQrLogin === 'boolean'
-                        ? data.loginSettings.wechatQrLogin
-                        : DEFAULT_LOGIN_SETTINGS.wechatQrLogin,
-                    qqQrLogin: typeof data.loginSettings.qqQrLogin === 'boolean'
-                        ? data.loginSettings.qqQrLogin
-                        : DEFAULT_LOGIN_SETTINGS.qqQrLogin,
-                    napCatEndpoint: typeof data.loginSettings.napCatEndpoint === 'string'
-                        ? data.loginSettings.napCatEndpoint.trim()
-                        : DEFAULT_LOGIN_SETTINGS.napCatEndpoint,
-                    napCatSignature: typeof data.loginSettings.napCatSignature === 'string'
-                        ? data.loginSettings.napCatSignature.trim()
-                        : DEFAULT_LOGIN_SETTINGS.napCatSignature,
-                };
-            }
 
             if (data.systemConfig && typeof data.systemConfig === 'object') {
                 const srcDevice = (data.systemConfig.deviceInfo && typeof data.systemConfig.deviceInfo === 'object')
@@ -817,7 +838,6 @@ function loadGlobalConfig(): void {
                     clientVersionUpdatedAt: deviceClientVersionUpdatedAt,
                     wxClientVersion: wxVersion.clientVersion,
                     wxClientVersionUpdatedAt: wxVersion.clientVersionUpdatedAt,
-                    platform: String(data.systemConfig.platform || 'qq').trim(),
                     os: deviceOs,
                     timeZone: normalizeTimeZone(data.systemConfig.timeZone || DEFAULT_TIME_ZONE),
                     deviceInfo: {
@@ -861,7 +881,6 @@ module.exports = {
     DEFAULT_KNOWN_FRIEND_GID_SYNC_COOLDOWN_SEC,
     DEFAULT_FRIENDS_LIST_CACHE_TTL_SEC,
     DEFAULT_OFFLINE_REMINDER,
-    DEFAULT_LOGIN_SETTINGS,
     DEFAULT_ACCOUNT_CONFIG,
     ALLOWED_AUTOMATION_KEYS,
     // Mutable shared state (by reference)

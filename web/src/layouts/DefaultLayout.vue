@@ -22,6 +22,8 @@ const scrolled = ref(false)
 const scrollEl = ref<HTMLElement | null>(null)
 const pageTabsTarget = ref<HTMLElement | null>(null)
 provide('page-tabs-target', pageTabsTarget)
+const pageFooterTarget = ref<HTMLElement | null>(null)
+provide('page-footer-target', pageFooterTarget)
 
 function measureScrollbar() {
   const el = scrollEl.value
@@ -69,8 +71,8 @@ useResizeObserver(scrollEl, measureScrollbar)
           </div>
         </div>
         <div
-          ref="scrollEl"
           id="workspace-content"
+          ref="scrollEl"
           tabindex="-1"
           class="page-scroll custom-scrollbar flex flex-1 flex-col"
           :class="[
@@ -85,6 +87,7 @@ useResizeObserver(scrollEl, measureScrollbar)
             </div>
           </RouterView>
         </div>
+        <div ref="pageFooterTarget" class="page-footer-host" />
       </div>
     </main>
 
@@ -115,13 +118,11 @@ useResizeObserver(scrollEl, measureScrollbar)
 
 .navigation-overlay {
   background: rgba(30, 39, 32, 0.32);
-
-
 }
 
 /* 页头和内容共用左右留白，顶栏透出页面原有的渐变背景。 */
 .app-content {
-  --page-pad: clamp(24px, 4vw, 64px);
+  --page-pad: var(--workspace-pad);
   --sticky-top: 0px;
 }
 
@@ -130,13 +131,13 @@ useResizeObserver(scrollEl, measureScrollbar)
   z-index: 20;
   flex-shrink: 0;
   margin-right: var(--scrollbar-w, 0px);
-  padding: 28px var(--page-pad) 0;
+  padding: var(--workspace-gap) var(--page-pad) 0;
   background: var(--ui-bg);
 }
 
 .page-header-content {
   width: 100%;
-  max-width: 1320px;
+  max-width: var(--workspace-max-width);
   margin-inline: auto;
 }
 
@@ -146,6 +147,25 @@ useResizeObserver(scrollEl, measureScrollbar)
 
 .page-tabs-host:empty {
   display: none;
+}
+
+.page-footer-host {
+  flex: 0 0 auto;
+  padding: 14px var(--page-pad);
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+  z-index: 15;
+}
+.page-footer-host:empty {
+  display: none;
+}
+.app-content:has(.page-footer-host:not(:empty)) .page-scroll {
+  padding-bottom: 24px;
+}
+@media (max-width: 1023px) {
+  .page-footer-host {
+    padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
 }
 
 .page-scroll {
@@ -159,8 +179,8 @@ useResizeObserver(scrollEl, measureScrollbar)
 .page-scroll > :deep(*) {
   flex: 0 0 auto;
   width: 100%;
-  max-width: 1320px;
-  margin-block-start: 28px;
+  max-width: var(--workspace-max-width);
+  margin-block-start: var(--workspace-gap);
   margin-inline: auto;
 }
 

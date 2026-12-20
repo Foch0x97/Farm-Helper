@@ -367,7 +367,11 @@ async function copyToken() {
   >
     <!-- Brand -->
     <div class="sidebar-brand h-15 flex items-center justify-between px-4">
-      <NTooltip :disabled="!isSidebarCollapsed" placement="right" :show-arrow="false" :theme-overrides="sidebarTooltipTheme">
+      <button v-if="isSidebarCollapsed" type="button" class="sidebar-brand-toggle" aria-label="展开侧栏" title="展开侧栏" aria-controls="app-sidebar" :aria-expanded="false" @click="appStore.toggleSidebarCollapsed()">
+        <BrandMark class="sidebar-brand-toggle__logo" :size="32" />
+        <span class="sidebar-brand-toggle__expand i-carbon-side-panel-open" aria-hidden="true" />
+      </button>
+      <NTooltip v-else :disabled="!isSidebarCollapsed" placement="right" :show-arrow="false" :theme-overrides="sidebarTooltipTheme">
         <template #trigger>
           <a
             class="sidebar-brand__identity min-w-0 flex items-center gap-2.5"
@@ -376,7 +380,7 @@ async function copyToken() {
             rel="noopener noreferrer"
             aria-label="经典农场助手项目主页（新标签页打开）"
           >
-            <BrandMark class="brand-mark" :size="28" />
+            <BrandMark class="brand-mark" :size="32" />
             <span v-show="!isSidebarCollapsed" class="min-w-0 truncate text-sm font-display font-semibold">
               经典农场助手
             </span>
@@ -384,9 +388,9 @@ async function copyToken() {
         </template>
         经典农场助手项目主页
       </NTooltip>
-      <NTooltip v-if="isDesktop" :disabled="!isSidebarCollapsed" placement="right" :show-arrow="false" :theme-overrides="sidebarTooltipTheme">
+      <NTooltip v-if="isDesktop && !isSidebarCollapsed" :disabled="!isSidebarCollapsed" placement="right" :show-arrow="false" :theme-overrides="sidebarTooltipTheme">
         <template #trigger>
-          <NButton class="sidebar-collapse" quaternary circle aria-controls="app-sidebar" :aria-expanded="!isSidebarCollapsed" :aria-label="isSidebarCollapsed ? '展开侧栏' : '收起侧栏'" :title="isSidebarCollapsed ? '展开侧栏' : '收起侧栏'" @click="appStore.toggleSidebarCollapsed()">
+          <NButton class="sidebar-collapse sidebar-square" quaternary aria-controls="app-sidebar" :aria-expanded="!isSidebarCollapsed" :aria-label="isSidebarCollapsed ? '展开侧栏' : '收起侧栏'" :title="isSidebarCollapsed ? '展开侧栏' : '收起侧栏'" @click="appStore.toggleSidebarCollapsed()">
             <span :class="isSidebarCollapsed ? 'i-carbon-side-panel-open' : 'i-carbon-side-panel-close'" aria-hidden="true" />
           </NButton>
         </template>
@@ -394,9 +398,8 @@ async function copyToken() {
       </NTooltip>
       <!-- Mobile Close Button -->
       <NButton
-        class="lg:hidden"
+        class="sidebar-square lg:hidden"
         quaternary
-        circle
         aria-label="关闭侧栏"
         @click="appStore.closeSidebar"
       >
@@ -546,7 +549,7 @@ async function copyToken() {
 
       <!-- Re-login prompt when account is stopped/disconnected -->
       <NTooltip
-        v-if="currentAccount && connectionStatus.text === '未连接' && (userStore.userInfo?.role !== 'user' || currentAccount.platform === 'wx')"
+        v-if="currentAccount && connectionStatus.text === '未连接'"
         :disabled="!isSidebarCollapsed"
         placement="right"
         :show-arrow="false"
@@ -825,6 +828,43 @@ async function copyToken() {
 </template>
 
 <style scoped>
+.sidebar-brand-toggle,
+.sidebar-square {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 9px;
+}
+.sidebar-brand-toggle {
+  display: grid;
+  place-items: center;
+  position: relative;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text);
+  cursor: pointer;
+}
+.sidebar-brand-toggle__expand {
+  position: absolute;
+  font-size: 22px;
+  opacity: 0;
+}
+.sidebar-brand-toggle:hover,
+.sidebar-brand-toggle:focus-visible {
+  background: var(--ui-surface-soft);
+}
+.sidebar-brand-toggle:hover .sidebar-brand-toggle__logo,
+.sidebar-brand-toggle:focus-visible .sidebar-brand-toggle__logo {
+  opacity: 0;
+}
+.sidebar-brand-toggle:hover .sidebar-brand-toggle__expand,
+.sidebar-brand-toggle:focus-visible .sidebar-brand-toggle__expand {
+  opacity: 1;
+}
+.sidebar-brand-toggle:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 2px;
+}
 .app-sidebar {
   color: var(--ui-ink);
   border-right: 1px solid var(--ui-border);

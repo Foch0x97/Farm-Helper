@@ -18,7 +18,8 @@ export function mountTaskCenterRoutes(app: Application, ctx: AdminContext): void
         const id = getAccId(ctx, req);
         if (!id) return res.status(400).json({ ok: false, error: '请选择账号' });
         try {
-            reviewTask(id, req.body?.id);
+            if (req.body?.kind === 'automatic-spending') require('../../services/automatic-spending').reviewAutomaticSpending(id, String(req.body?.id || ''));
+            else reviewTask(id, req.body?.id);
             return res.json({ ok: true });
         } catch (error) { handleApiError(res, error); }
     });

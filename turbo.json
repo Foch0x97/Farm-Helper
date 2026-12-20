@@ -9,7 +9,7 @@
     },
     "@qq-farm-bot/session-contract#build": {
       "dependsOn": ["prepare:dist"],
-      "inputs": ["src/**", "tsconfig.json", "package.json"],
+      "inputs": ["src/**", "runtime.cjs", "tsconfig.json", "package.json"],
       "outputs": ["dist/**"]
     },
     "qq-farm-bot-web#build": {

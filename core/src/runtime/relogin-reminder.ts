@@ -12,7 +12,7 @@ interface ReloginReminderOptions {
     store: any;
     sendPushooMessage: (payload: any) => Promise<any>;
     log: (tag: string, msg: string, extra?: any) => void;
-    inbox?: Pick<typeof panelNotifications, 'add' | 'getPushplusToken'>;
+    inbox?: Pick<typeof panelNotifications, 'add' | 'getPushplusToken'> & Partial<Pick<typeof panelNotifications, 'inbox'>>;
     personalPush?: typeof sendPersonalPush;
 }
 
@@ -57,7 +57,7 @@ function createReloginReminderService(options: ReloginReminderOptions) {
             const channels = personalChannels.readPersonalChannels(ownerId).filter((c:any)=>c.enabled);
             if (channels.length) {
                 const results = await sendPushChannels(channels, {title,content},sendPushooMessage);
-                for(const result of results) logDelivery(expected.id,'notification_push', '个人通知'+(result.ok?'发送成功':'发送失败')+'（'+result.channel+'）',!result.ok);
+                for(const result of results) logDelivery(expected.id,'notification_push', `个人通知${result.ok?'发送成功':'发送失败'}（${result.channel}）`,!result.ok);
                 return;
             }
             // An intentionally empty or disabled configuration must not resurrect legacy delivery.
@@ -88,9 +88,10 @@ function createReloginReminderService(options: ReloginReminderOptions) {
         if ((accountId && !account) || (expected && !matchesDeliveryAccount(account, expected))) return;
         const ownerId = account?.ownerId || ADMIN_OWNER_ID;
         if (ownerId !== ADMIN_OWNER_ID) {
-            const candidate = payload.candidates ? payload.candidates[0] : payload;
+            const allowed = inbox.inbox?.(ownerId).preferences.notificationTypes;
+            const candidate = payload.candidates ? payload.candidates.find(item => !allowed || !Object.hasOwn(allowed,item.type) || allowed[item.type] !== false) : payload;
             if (candidate?.title && candidate.content) {
-                const id = addInbox(ownerId, { accountId, accountCreatedAt: account?.createdAt, type: 'event', title: candidate.title, text: candidate.content, dedupeKey: 'dedupeKey' in candidate ? candidate.dedupeKey : undefined });
+                const id = addInbox(ownerId, { accountId, accountCreatedAt: account?.createdAt, type: 'event', eventType: 'type' in candidate && Object.hasOwn(normalizeNotificationTypes(),String(candidate.type)) ? candidate.type as keyof ReturnType<typeof normalizeNotificationTypes> : undefined, title: candidate.title, text: candidate.content, dedupeKey: 'dedupeKey' in candidate ? candidate.dedupeKey : undefined });
                 if (id) await pushToOwner(ownerId, account, candidate.title, candidate.content);
             }
             return;
@@ -105,8 +106,8 @@ function createReloginReminderService(options: ReloginReminderOptions) {
         const content = String(notification.content || '').trim();
         const title = accountName ? `${baseTitle} ${accountName}` : baseTitle;
         if (payload.candidates && title && content) {
-            const id = addInbox(ownerId, { accountId, accountCreatedAt: account?.createdAt, type: 'event', title, text: content, dedupeKey: 'dedupeKey' in notification ? notification.dedupeKey : undefined });
-            if (id && account) await pushToOwner(ownerId, account, title, content);
+            const id = addInbox(ownerId, { accountId, accountCreatedAt: account?.createdAt, type: 'event', eventType: 'type' in notification && Object.hasOwn(normalizeNotificationTypes(),String(notification.type)) ? notification.type as keyof ReturnType<typeof normalizeNotificationTypes> : undefined, title, text: content, dedupeKey: 'dedupeKey' in notification ? notification.dedupeKey : undefined });
+            if (!id) return;
         }
         if (account && !matchesDeliveryAccount(findAccount(accountId), account)) return;
         const logLabel = String(payload.logLabel || '事件提醒').trim() || '事件提醒';
@@ -125,7 +126,7 @@ function createReloginReminderService(options: ReloginReminderOptions) {
                 const suffix = targets.length > 1 ? `（${result.channel}）` : '';
                 logDelivery(accountId, 'notification_push', `${logLabel}发送${result.ok ? '成功' : '失败'}${suffix}`, !result.ok);
             }
-        } catch (e: any) {
+        } catch {
             logDelivery(accountId, 'notification_push', `${logLabel}发送异常`, true);
         }
     }
@@ -143,17 +144,20 @@ function createReloginReminderService(options: ReloginReminderOptions) {
                 : reason === 'wx_reconnect_exhausted' ? '微信自动重连次数已用完，请在面板检查账号状态。'
                     : '游戏账号已断开连接，请在面板查看状态。';
             const title = `${accountName || `账号 ${accountId}`} · ${renewal ? '微信重新授权' : '下线提醒'}`;
-            const noticeId = addInbox(ownerId, { accountId, accountCreatedAt: account.createdAt, type: renewal ? 'renewal' : 'offline', text, title });
+            const adminConfig = ownerId === ADMIN_OWNER_ID && store.getOfflineReminder ? store.getOfflineReminder() : null;
+            if (adminConfig?.notificationTypes?.offline === false) return;
+            const noticeId = addInbox(ownerId, { accountId, accountCreatedAt: account.createdAt, type: renewal ? 'renewal' : 'offline', eventType: 'offline', text, title });
             const link = renewal && noticeId ? renewalNoticeUrl(noticeId) : null;
-            if (noticeId && renewal) {
+            const pushAllowed = ownerId !== ADMIN_OWNER_ID || adminConfig?.notificationTypes?.offline !== false;
+            if (noticeId && renewal && pushAllowed) {
                 void require('../services/renewal-qr').requestRenewalQr(accountId,ownerId,account.createdAt).catch(()=>logDelivery(accountId,'notification_qr','重新授权二维码发送或验证未完成',true));
             }
-            if (noticeId) {
+            if (noticeId && ownerId !== ADMIN_OWNER_ID) {
                 await pushToOwner(ownerId, account, title, link ? `${text}\n${link}` : text);
             }
-            if (ownerId !== ADMIN_OWNER_ID || !matchesDeliveryAccount(findAccount(accountId), account)) return;
+            if (!noticeId || ownerId !== ADMIN_OWNER_ID || !matchesDeliveryAccount(findAccount(accountId), account)) return;
 
-            const cfg = store.getOfflineReminder ? store.getOfflineReminder() : null;
+            const cfg = adminConfig;
             if (!cfg) {
                 logDelivery(accountId, 'notification_push', '未找到下线提醒配置');
                 return;
@@ -169,7 +173,7 @@ function createReloginReminderService(options: ReloginReminderOptions) {
             }
 
             await sendConfiguredPush({ title: baseTitle, content: link ? `${content}\n${link}` : content, accountId, accountName, logLabel: '下线提醒' }, account);
-        } catch (e: any) {
+        } catch {
             logDelivery(String(payload.accountId || ''), 'notification_offline', '下线提醒处理异常', true);
         }
     }

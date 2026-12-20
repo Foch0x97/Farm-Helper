@@ -1,6 +1,6 @@
 import pendingContent from '../activity-data/pending-content.json';
 
-type ActivityDetailTarget = 'travel' | 'constellation' | 'shop' | 'solar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'maple' | 'pet-travel';
+type ActivityDetailTarget = 'invite-gifts' | 'travel' | 'constellation' | 'shop' | 'solar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'maple' | 'pet-travel';
 
 interface ActivityGameplayContext {
     season?: any;
@@ -33,6 +33,7 @@ const GAMEPLAY_ADAPTERS: readonly ActivityGameplayAdapter[] = [
         priority: 1,
         activityIds: () => pendingContent.activities.find(entry => entry.gameplayKey === 'maple')?.activityIds || [],
     },
+    { gameplayKey: 'invite-gifts', detailTarget: 'invite-gifts' as ActivityDetailTarget, priority: 1, activityIds: () => ['2026121600','2026121601','2026121602','2026121603'] },
     { gameplayKey: 'muge', detailTarget: 'muge', priority: 1, activityIds: () => ['2026111700', '2026111702', '2026111703', '2026111704', '2026111705'] },
     { gameplayKey: 'wish', detailTarget: 'wish', priority: 1, activityIds: () => ['2026092400', '2026092401'] },
     { gameplayKey: 'happy', detailTarget: 'happy', priority: 2, activityIds: () => ['2026092500', '2026092501', '2026110104'] },
@@ -94,9 +95,9 @@ const GAMEPLAY_ADAPTERS: readonly ActivityGameplayAdapter[] = [
         detailTarget: 'qingmei',
         priority: 60,
         activityIds: context => [
-            '2026081200',
-            '2026081201',
-            '2026081202',
+            '2026121700',
+            '2026121701',
+            '2026121702',
             context.qingMei?.dailyActivityId,
             context.qingMei?.activityId,
         ],

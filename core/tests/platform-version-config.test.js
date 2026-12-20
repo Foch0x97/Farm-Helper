@@ -6,6 +6,11 @@ const { EventEmitter } = require('node:events');
 const { createRequire } = require('node:module');
 const { Worker } = require('node:worker_threads');
 const test = require('node:test');
+const os = require('node:os');
+const temporaryData = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-platform-versions-'));
+process.env.FARM_DATA_DIR = path.join(temporaryData, 'data');
+process.env.FARM_RUNTIME_DIR = path.join(temporaryData, 'runtime');
+test.after(() => fs.rmSync(temporaryData, { recursive: true, force: true }));
 const config = require('../dist/config/config');
 
 function load(file, overrides = {}) {
@@ -64,14 +69,27 @@ test('QQ and WeChat overrides persist independently, including writes from older
     assert.equal(h.store.getSystemConfig().serverUrl, defaults.serverUrl);
 });
 
+test('obsolete panel platform is removed on load and cannot be saved by older clients', () => {
+    const defaults = config.getDefaultSystemConfig();
+    const h = memoryStore({ ...defaults, platform: 'wx' });
+    assert.equal(Object.hasOwn(h.store.getSystemConfig(), 'platform'), false);
+    h.store.setSystemConfig({ ...defaults, platform: 'wx' });
+    assert.equal(Object.hasOwn(h.saved().systemConfig, 'platform'), false);
+    h.reload();
+    assert.equal(Object.hasOwn(h.store.getSystemConfig(), 'platform'), false);
+    assert.equal(h.store.getSystemConfig().clientVersion, defaults.clientVersion);
+    assert.equal(h.store.getSystemConfig().wxClientVersion, defaults.wxClientVersion);
+});
+
 test('configuration snapshots and worker starts carry both versions with each account platform', () => {
     const saved = config.getRuntimeConfig();
     try {
+        const member = require('../dist/models/panel-users').panelUsers.create({ username: 'test_member', password: 'TestMember!123' });
         config.updateRuntimeConfig({ clientVersion: 'qq-config', wxClientVersion: 'wx-config', serverUrl: 'wss://gateway.example.invalid' });
         const { createRuntimeState } = require('../dist/runtime/runtime-state');
         const state = createRuntimeState({ store: {
             getConfigSnapshot: () => ({ automation: {} }),
-            getAccounts: () => ({ accounts: [{ id: 'qq', ownerId: 'admin' }, { id: 'wx', ownerId: 'member' }] }),
+            getAccounts: () => ({ accounts: [{ id: 'qq', ownerId: 'admin' }, { id: 'wx', ownerId: member.id }] }),
         } });
         const { createWorkerManager } = load('runtime/worker-manager.js', {
             '../services/scheduler': { createScheduler: () => ({ clear() {} }) },
@@ -87,19 +105,22 @@ test('configuration snapshots and worker starts carry both versions with each ac
             workers: {}, globalLogs: [], log() {}, addAccountLog() {},
             buildConfigSnapshotForAccount: state.buildConfigSnapshotForAccount,
         });
+        assert.equal(manager.startWorker({ id: 'invalid', name: '测试', platform: 'qq', code: '-3000' }), false);
+        assert.equal(children.length, 0);
         for (const platform of ['qq', 'wx']) manager.startWorker({ id: platform, name: platform, platform, code: 'synthetic' });
         assert.equal(children.length, 2);
         for (const [index, platform] of ['qq', 'wx'].entries()) {
             const start = children[index].messages[0];
             const sync = children[index].messages[1];
             assert.equal(start.config.platform, platform);
-            assert.equal(start.config.systemClientVersion, 'qq-config');
-            assert.equal(start.config.systemWxClientVersion, 'wx-config');
+            const expected = platform === 'qq' ? config.getRuntimeConfig() : config.getDefaultSystemConfig();
+            assert.equal(start.config.systemClientVersion, expected.clientVersion);
+            assert.equal(start.config.systemWxClientVersion, expected.wxClientVersion);
             const expectedGateway = platform === 'qq' ? 'wss://gateway.example.invalid' : config.getDefaultSystemConfig().serverUrl;
             assert.equal(start.config.systemServerUrl, expectedGateway);
             assert.equal(sync.config.systemServerUrl, expectedGateway);
-            assert.deepEqual(start.config.systemDeviceInfo, { ...saved.deviceInfo, clientVersion: 'qq-config' });
-            assert.equal(sync.config.systemWxClientVersion, 'wx-config');
+            assert.deepEqual(start.config.systemDeviceInfo, expected.deviceInfo);
+            assert.equal(sync.config.systemWxClientVersion, expected.wxClientVersion);
         }
     } finally { config.updateRuntimeConfig(saved); }
 });
@@ -146,12 +167,12 @@ test('saving or resetting connection settings never restarts live QQ or WeChat a
         const routes = new Map();
         const h = memoryStore(null);
         const { mountAccountRoutes } = load('controllers/admin/account-routes.js', { '../../models/store': h.store });
-        let broadcasts = 0;
+        const broadcasts = [];
         mountAccountRoutes({ get() {}, post: (route, handler) => routes.set(route, handler), delete() {}, put() {} }, { provider: {
-            getAccounts: () => ({ accounts: [{ id: 'qq' }, { id: 'wx' }] }),
+            getAccounts: () => ({ accounts: [{ id: 'qq' }, { id: 'wx' }, { id: 'foreign', ownerId: 'member' }] }),
             isAccountRunning: () => true,
             restartAccount: () => assert.fail('Must not replay a used Code or disconnect another platform'),
-            broadcastConfig: () => broadcasts++,
+            broadcastConfig: id => broadcasts.push(id),
         } });
         let response;
         const res = { json: value => { response = value; } };
@@ -161,7 +182,7 @@ test('saving or resetting connection settings never restarts live QQ or WeChat a
         routes.get('/api/settings/system-config/reset')({}, res);
         assert.equal(response.ok, true);
         assert.equal(response.data.current.wxClientVersion, config.DEFAULT_WX_CLIENT_VERSION);
-        assert.equal(broadcasts, 2);
+        assert.deepEqual(broadcasts, ['qq', 'wx', 'qq', 'wx']);
     } finally { config.updateRuntimeConfig(saved); }
 });
 

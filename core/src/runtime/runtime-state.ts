@@ -1,7 +1,8 @@
 import { ADMIN_OWNER_ID } from '../models/panel-users';
+import { runtimeForOwner } from '../config/user-runtime';
 export {};
 const { EventEmitter } = require('node:events');
-const { getDefaultSystemConfig, getRuntimeConfig } = require('../config/config');
+const { getDefaultSystemConfig } = require('../config/config');
 const { createModuleLogger } = require('../services/logger');
 const { getTodayKey, loadPersistedStats } = require('../services/stats');
 const { formatSystemDateTime24 } = require('../utils/utils');
@@ -60,11 +61,12 @@ function createRuntimeState(options: RuntimeStateOptions) {
 
     function buildConfigSnapshotForAccount(accountId: string): any {
         const { ui: _ui, ...accountConfig } = store.getConfigSnapshot(accountId);
-        const runtime = getRuntimeConfig();
         const account = store.getAccounts?.()?.accounts?.find((entry: { id: string }) => entry.id === accountId);
+        const runtime = runtimeForOwner(account?.ownerId || ADMIN_OWNER_ID, accountConfig.runtimeOverrides);
         const memberAccount = account?.ownerId && account.ownerId !== ADMIN_OWNER_ID;
         return {
             ...accountConfig,
+            travelOnlinePeerGids: require('./account-peers').onlineTravelPeerGids(accountId, store.getAccounts?.()?.accounts || [], workers),
             systemTimeZone: runtime.timeZone,
             // Panel-wide custom gateways must never receive another user's game login Code.
             systemServerUrl: memberAccount ? getDefaultSystemConfig().serverUrl : runtime.serverUrl,

@@ -100,6 +100,12 @@ function createTravelService(deps: any) {
     const fail = (message: string, code = 'TRAVEL_UNAVAILABLE') => {
         throw businessError(code, message);
     };
+    const receipts = deps.travelReceipts || require('../travel-receipts').currentTravelReceipts();
+    const tripReceiptKey = (data: any) => {
+        const begin = [data?.trip?.begin_time, data?.trip?.field_3, data?.letters?.[0]?.begin_time].map(value => Number(num(value))).find(value => value > 0);
+        const settled = settleKey(data);
+        return begin ? `begin:${begin}` : settled ? `settle:${settled}` : '';
+    };
 
     /**
      * 已领过的结算单标识（进程内缓存）。
@@ -174,7 +180,7 @@ function createTravelService(deps: any) {
         const errorCode = Number(meta?.error_code ?? 0);
         if (errorCode !== 0) {
             const detail = String(meta?.error_message || '');
-            fail(`${method} 被服务端拒绝（code=${errorCode}${detail ? ` ${detail}` : ''}）`, 'TRAVEL_REJECTED');
+            throw Object.assign(businessError('TRAVEL_REJECTED', `${method} 被服务端拒绝（code=${errorCode}${detail ? ` ${detail}` : ''}）`), { confirmedRejected: true });
         }
         const replyType = types[replyName];
         if (!replyType) fail(`协议类型缺失: ${replyName}`, 'TRAVEL_PROTO_MISSING');
@@ -643,6 +649,7 @@ function createTravelService(deps: any) {
         const endTime = Number(str(row?.end_time) || 0);
         const now = getServerTimeSec();
         return {
+            panelOnline: require('../travel-auto').isOnlineTravelPeer(uid),
             uid,
             nickname,
             avatar: String(friend.avatar || ''),
@@ -679,6 +686,7 @@ function createTravelService(deps: any) {
             statusText: hours > 0 ? `邀请结伴同游 · 约 ${hours} 小时` : '邀请结伴同游',
             durationSec,
             durationMin,
+            panelOnline: require('../travel-auto').isOnlineTravelPeer(uid),
             inviteCode: String(row?.invite_code || ''),
             beginTime: 0,
             endTime: 0,
@@ -737,16 +745,15 @@ function createTravelService(deps: any) {
         const readAll = scope === 'all';
         const readTrip = readAll || scope === 'trip';
         const readMemory = readAll || scope === 'memory';
-        const [data, bagItems, guardDogId, cardQuota, diaries, bookState, mapData, cardInbox] = await Promise.all([
-            readTrip ? readInfo() : Promise.resolve(null),
-            readBagItems(),
-            readTrip ? readGuardDogId() : Promise.resolve(''),
-            readMemory ? readCardQuota() : Promise.resolve(null),
-            readAll ? readDiaries() : Promise.resolve([]),
-            readMemory ? readCardBookState() : Promise.resolve({ cards: new Map(), claimedAlbums: new Set<number>(), albumKnown: false }),
-            readAll ? getTravelMap() : Promise.resolve({ raw: 0, cities: [] }),
-            readMemory ? readCardInbox() : Promise.resolve([]),
-        ]);
+        // Keep a travel snapshot from sending a burst of reads over the game connection.
+        const data = readTrip ? await readInfo() : null;
+        const bagItems = await readBagItems();
+        const guardDogId = readTrip ? await readGuardDogId() : '';
+        const cardQuota = readMemory ? await readCardQuota() : null;
+        const diaries = readAll ? await readDiaries() : [];
+        const bookState = readMemory ? await readCardBookState() : { cards: new Map(), claimedAlbums: new Set<number>(), albumKnown: false };
+        const mapData = readAll ? await getTravelMap() : { raw: 0, cities: [] };
+        const cardInbox = readMemory ? await readCardInbox() : [];
         const bookMeta = bookState.cards;
         const claimedAlbums = bookState.claimedAlbums;
         const albumKnown = bookState.albumKnown;
@@ -758,7 +765,7 @@ function createTravelService(deps: any) {
             (mapData?.cities || []).map((row: any) => [String(row.id), { visits: Number(row.visits) || 0, arriveAt: Number(row.arriveAt) || 0 }]),
         );
         const counts = countById(bagItems);
-        const invites = readAll ? await readInvites(false) : { sent: [], received: [], degraded: false };
+        const invites = readAll ? await readInvites(true) : { sent: [], received: [], degraded: false };
         const now = getServerTimeSec();
         const trip = tripDto(data);
         const windows = typeof deps.getActivityWindows === 'function' ? await deps.getActivityWindows() : [];
@@ -945,9 +952,11 @@ function createTravelService(deps: any) {
             /** 行囊购买弹层的钱包余额：1001 金币 / 1004 钻石 / 1005 金豆豆 */
             wallet: {
                 gold: counts.get('1001') || 0,
+                coupon: counts.get('1002') || 0,
                 diamond: counts.get('1004') || 0,
                 goldBean: counts.get('1005') || 0,
             },
+            claimHistory: receipts.summary(),
             /**
              * 宠物寄信的信纸模板（catalog.letters），与「游历日记」不是一回事：
              * 日记是每次旅行结束生成的记录（GetDiaries），这里只是信纸样式表。
@@ -982,7 +991,7 @@ function createTravelService(deps: any) {
     }
 
     /**
-     * 出发：食物 + 玩具（可不带）+ 狗。数量固定按 1 投入，服务端回包给出实际剩余。
+     * 出发：食物 + 玩具（可不带）+ 狗。食物份数以已确认的行囊输入为准。
      *
      * 玩具是可选行囊位：自动化在「玩具库存全为 0」时不带玩具出发，
      * 所以这里允许 toyId 为空串 / 0 / null，空值时请求里直接省略 toy 子消息。
@@ -1027,6 +1036,33 @@ function createTravelService(deps: any) {
             invite_code: companionUid ? inviteCode : '',
         });
         return serializeMutation(async () => {
+            let supply: any = null;
+            if (input?.buyMissingFood === true) {
+                const state = await buildTravelActivity('trip');
+                const dog = state.dogs.find((row: any) => String(row.id) === picking.dogId);
+                if (state.trip.remainingSec > 0 || state.dogs.some((row: any) => row.busy) || !dog?.unlocked
+                    || dog.busy || dog.resting || dog.fatigued || dog.guarding)
+                    fail('当前宠物不能出发，已停止补购食物', 'TRAVEL_INPUT_INVALID');
+                const food = state.foods.find((row: any) => String(row.id) === picking.foodId);
+                const missing = Math.max(0, picking.foodCount - Number(food?.owned || 0));
+                if (missing > 0) {
+                    const shop = food?.shop;
+                    const cost = require('../../config/travel-automation').travelFoodCost(food, missing);
+                    const expected = input.expectedFoodCost;
+                    if (!food?.unlocked || !shop || !cost || missing > shop.oneBuyCount
+                        || !expected || String(expected.goodsId) !== String(shop.goodsId)
+                        || Number(expected.count) !== missing || String(expected.currencyId) !== cost.id || Number(expected.total) !== cost.amount)
+                        fail('食物缺口或价格已变化，请刷新后重新确认补购', 'TRAVEL_INPUT_INVALID');
+                    const wallet = require('../../config/travel-automation').travelWallet(state.wallet);
+                    if (wallet[cost.id] === undefined || wallet[cost.id] < cost.amount)
+                        fail('补购食物的余额不足', 'TRAVEL_INPUT_INVALID');
+                    await purchaseTravelFood(shop.goodsId, missing);
+                    const after = await buildTravelActivity('trip');
+                    if (Number(after.foods.find((row: any) => String(row.id) === picking.foodId)?.owned || 0) < picking.foodCount)
+                        fail('补购结果尚未确认，已停止出发，请刷新核对库存', 'TRAVEL_SUPPLY_PENDING');
+                    supply = { foodId: picking.foodId, count: missing, cost };
+                }
+            }
             let reply: any;
             let autoSettled = false;
             try {
@@ -1059,7 +1095,7 @@ function createTravelService(deps: any) {
                     && trip.dog_states.some((slot: any) => num(slot?.state) === 2));
             if (!departed) fail('出发未被服务端接受，请刷新后重试', 'TRAVEL_REJECTED');
             const dto = tripDto(data);
-            return autoSettled ? { ...dto, autoSettled: true } : dto;
+            return { ...dto, ...(autoSettled ? { autoSettled: true } : {}), ...(supply ? { supply } : {}) };
         });
     }
 
@@ -1380,7 +1416,7 @@ function createTravelService(deps: any) {
 
     /**
      * 领取明信片图册收集进度奖励（CardBookService.ClaimBookProgressReward）。
-     * 2026-12-15 解密抓包实证：请求体 4B 为 08 00 10 <档位序号 1..5>（field_1 固定 0，reward 为 1 起档位序号）；
+     * 对照参考项目 a86ad35 修正：field_1 为档位序号 1..5，reward 为图册 1。
      * 回包 { items: 奖励道具, album: { book: 1, claimed: [已领档位序号] } }。
      */
     async function claimTravelAlbumReward(rewardIdInput: unknown) {
@@ -1397,13 +1433,12 @@ function createTravelService(deps: any) {
             const replyType = types.CardBookClaimBookProgressRewardReply;
             if (!replyType)
                 fail('协议类型缺失: ClaimBookProgressReward', 'TRAVEL_PROTO_MISSING');
-            // proto3 会省略默认值 0，这里按解密抓包原样显式编码 field_1=0, field_2=tierIndex（08 00 10 <tier>）
-            const payload = Buffer.from([0x08, 0x00, 0x10, tierIndex]);
+            const payload = Buffer.from([0x08, tierIndex, 0x10, 0x01]);
             const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, 'ClaimBookProgressReward', payload);
             const errorCode = Number(meta?.error_code ?? 0);
             if (errorCode !== 0) {
                 const detail = String(meta?.error_message || '');
-                if (/已领取|已领过|already|重复/.test(detail) || errorCode === 1000032) {
+                if (/已领取|已领过|already\s+claimed/i.test(detail)) {
                     claimedAlbumLocal.add(rewardTarget);
                     return { ok: true, alreadyClaimed: true, tier: tierIndex, rewardId: rewardTarget, target: rewardTarget, rewards: [], claimed: [...claimedAlbumLocal] };
                 }
@@ -1479,6 +1514,7 @@ function createTravelService(deps: any) {
      */
     async function claimTravelLetter() {
         return serializeMutation(async () => {
+            const before = plainReply(await readInfo());
             const reply = await rpc('ClaimLetter', 'TravelClaimLetterRequest', 'TravelClaimLetterReply', { letter_state: 1 });
             const rewards = (reply?.rewards || []).map((item: any) => ({
                 id: str(item.id),
@@ -1492,11 +1528,14 @@ function createTravelService(deps: any) {
                     name: dto.name || String(catalog.item_names?.[item.id] || cardById.get(item.id)?.name || ''),
                 };
             });
+            const letter = (before.letters || []).find((row: any) => Number(row.state) === 1);
+            if (letter) receipts.record('letter', `${tripReceiptKey(before)}:${str(letter.letter_id)}:${str(letter.created_at)}`, tripReceiptKey(before), rewardItems, getServerTimeSec());
             return { ok: true, rewards, rewardItems };
         });
     }
 
     async function claimSettleOnce(): Promise<{ claimed: boolean; trip: any; rewards: any[] }> {
+        const before = await readInfo().then(plainReply).catch(() => null);
         let reply: any;
         try {
             reply = await rpc('ClaimSettle', 'TravelClaimSettleRequest', 'TravelClaimSettleReply', {});
@@ -1511,6 +1550,7 @@ function createTravelService(deps: any) {
         }
         const data = plainReply(reply);
         markSettleClaimed(data);
+        receipts.record('settle', settleKey(data) || settleKey(before), tripReceiptKey(before) || tripReceiptKey(data), extractPendingRewards(data), getServerTimeSec());
         return { claimed: true, trip: tripDto(data), rewards: extractPendingRewards(data) };
     }
 
@@ -1523,6 +1563,10 @@ function createTravelService(deps: any) {
         });
     }
 
+    async function purchaseTravelFood(goodsId: unknown, count: number) {
+        return rpc('BuyGoods', 'BuyGoodsRequest', 'BuyGoodsReply', { goods_id: Number(goodsId), num: count }, true);
+    }
+
     async function buyTravelFood(goodsIdInput: unknown, countInput: unknown) {
         const goodsId = str(goodsIdInput);
         const food = (catalog.foods || []).find((row: any) => str(row.shop?.goods_id) === goodsId);
@@ -1533,10 +1577,7 @@ function createTravelService(deps: any) {
         if (!Number.isFinite(count) || count < 1 || count > maxCount)
             fail(`购买数量需在 1 ~ ${maxCount} 之间`, 'TRAVEL_INPUT_INVALID');
         return serializeMutation(async () => {
-            const reply = await rpc('BuyGoods', 'BuyGoodsRequest', 'BuyGoodsReply', {
-                goods_id: Number(goodsId),
-                num: count,
-            }, true);
+            const reply = await purchaseTravelFood(goodsId, count);
             const decodeFailed = reply?.__decodeFailed === true;
             const gained = decodeFailed
                 ? []

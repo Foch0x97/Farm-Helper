@@ -132,10 +132,10 @@ async function claimBenefit(canSubmit?: () => boolean): Promise<void> {
         const claimed = outcome.claimed === true;
         const ad = outcome.adBenefit;
         const done = (claimed && !ad) || (ad?.claimed && (claimed || !outcome.hasGift));
-        const result = claimed ? 'ok' : outcome.hasGift || !ad ? 'none' : '';
+        const result = claimed || !outcome.skipped ? 'ok' : outcome.hasGift || !ad ? 'none' : '';
         benefit = { ...benefit, doneToday: !!done, lastAt: now, nextCheckAt: done ? 0 : now + RETRY_MS, result, lastError: '' };
         if (ad?.available && canSubmit?.() !== false) postToMaster({ type: 'ranch_ad_benefit_notice', dateKey: ad.dateKey });
-        if (claimed && !outcome.skipped) {
+        if (!outcome.skipped) {
             recordAccountReceipt('牧场 · 每日福利', outcome.rewards);
             log('牧场', `每日福利已领取：${rewardText(outcome.rewards)}`, { module: 'ranch', event: 'ranch_daily_benefit', result: 'ok' });
         } else if (result === 'none' && previous !== 'none') {

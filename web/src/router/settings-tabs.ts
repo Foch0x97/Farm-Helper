@@ -5,7 +5,7 @@ export const settingsTabs = {
     { key: 'notifications', label: '通知设置', icon: 'i-carbon-notification' },
     { key: 'security', label: '账户安全', icon: 'i-carbon-locked' },
     { key: 'security-audit', label: '安全审计', icon: 'i-carbon-security', adminOnly: true },
-    { key: 'system', label: '系统设置', icon: 'i-carbon-settings', adminOnly: true },
+    { key: 'system', label: '系统设置', icon: 'i-carbon-settings' },
   ],
   configuration: [
     { key: 'strategy', label: '策略设置', icon: 'i-carbon-settings-adjust' },
@@ -16,6 +16,8 @@ export const settingsTabs = {
 export type SettingsSection = keyof typeof settingsTabs
 
 export function visibleSettingsTabs(section: SettingsSection, canManageUsers: boolean) {
+  if (section === 'general' && !canManageUsers)
+    return [{ key: 'personal', label: '通用设置', icon: 'i-carbon-settings' }]
   return settingsTabs[section].filter(tab => !('adminOnly' in tab && tab.adminOnly) || canManageUsers)
 }
 

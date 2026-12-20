@@ -55,6 +55,7 @@ export interface TokenResponse {
     openid: string;
     loginType: string;
     expiresIn: number;
+    expiresInProvided: boolean;
 }
 
 /** 刷新 / check_login 的回包解析：同时兼容 snake_case 与 syzs 的 camelCase。 */
@@ -69,6 +70,7 @@ export function parseTokenResponse(data: any): TokenResponse {
         openid: firstString(info, 'open_id', 'openId'),
         loginType: firstString(info, 'login_type', 'loginType'),
         expiresIn: expiresIn > 0 ? expiresIn : 7200,
+        expiresInProvided: expiresIn > 0,
     };
 }
 

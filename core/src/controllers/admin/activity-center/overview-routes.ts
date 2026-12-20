@@ -1,6 +1,8 @@
 import type { ActivityRouteContext } from './types';
 
 export function mountActivityOverviewRoutes({ app, ctx, withAccount, mountGet }: ActivityRouteContext): void {
+    mountGet('/api/activity-center/invite-gifts', 'getInviteGifts');
+    app.post('/api/activity-center/invite-gifts/exchange',withAccount((id,req)=>ctx.provider.exchangeInviteGift(id,req.body?.id,req.body?.count,req.body?.price)));
     mountGet('/api/activity-center/activities', 'getActivityDirectorySnapshot');
     mountGet('/api/activity-center/ranch-activities', 'getRanchActivityDirectorySnapshot');
     mountGet('/api/activity-center/snapshot', 'getActivityCenterSnapshot');

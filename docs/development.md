@@ -87,3 +87,10 @@ pnpm build
 | `Illustrated.json` 的 `param`、`type`、`illustrated_type`、`sort` | 依次用于匹配果实 ID、区分果实分类、区分图鉴类型和控制展示顺序。 |
 | `BuffCfg.json` 的 `source_type`、`source_param` | 加成来源和生效等级。 |
 | `BuffCfg.json` 的 `attr_id`、`attr_value` | 加成属性和值。数值大于 10 时按千分值显示概率，例如 100 显示为 10%；其余值按数量显示。 |
+
+
+## 运行基线与共享契约
+
+最低版本规则集中在 packages/session-contract/runtime.cjs，TypeScript 导出与未构建的管理工具共用此入口。后端、会话宿主及打包工具在打开数据前校验版本。四个工作区包的 engines 与该规则有一致性测试；Turbo 缓存也包含该文件。
+
+源码入口与 IPC 接口继续分工，会话协议无需因运行时升级而更改。在线旧宿主仍按已有维护提示处理，后续启动的服务执行新版本检查。

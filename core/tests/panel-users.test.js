@@ -111,7 +111,7 @@ test('panel users and administrators can only access their own game accounts', a
     saveAccounts({ accounts: [
         { id: '1', name: 'A', platform: 'wx', qq: '10101', code: 'test-private-code', ownerId: data.id },
         { id: '2', name: 'B' },
-        { id: '3', name: 'C', ownerId: renewUser.id },
+        { id: '3', name: 'C', platform: 'wx', ownerId: renewUser.id },
         { id: '4', name: 'D' },
     ], nextId: 5 });
     const app = express();
@@ -208,7 +208,7 @@ test('panel users and administrators can only access their own game accounts', a
     assert.equal(visible[0].loginSource, 'code');
     assert.equal((await ordinary('/api/admin/credentials', { method: 'POST' })).status, 401);
     const loginOptions = await (await ordinary('/api/settings/login-config')).json();
-    assert.deepEqual(Object.keys(loginOptions.data).sort(), ['qqQrLogin', 'wechatQrLogin']);
+    assert.deepEqual(Object.keys(loginOptions.data).sort(), ['qqCodeLogin', 'qqNativeQrLogin', 'wechatQrLogin']);
     const remarkRequest = (id, name) => ordinary('/api/account/remark', {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-account-id': '1' },
         body: JSON.stringify({ id, name }),

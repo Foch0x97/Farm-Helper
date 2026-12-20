@@ -24,15 +24,15 @@ function mount(name, api, exports, role='user') {
   '@/composables/useUnsavedEditGuard':{useUnsavedEditGuard:()=>{}},
  })
 }
-test('personal notification preferences use the same owner-scoped endpoints for administrators and users',async()=>{
+test('per-type notification preferences persist using the owner-scoped endpoint',async()=>{
  for (const role of ['admin','user']) {
   const calls=[]
   const p=mount('NotificationSettings',{
-   get:async url=>{calls.push(url);return {data:{ok:true,data:{preferences:{offline:true,event:true}}}}},
-   patch:async(url,body)=>{calls.push(url);assert.deepEqual(body,{event:false});return {data:{ok:true,data:{offline:true,event:false}}}},
+   get:async url=>{calls.push(url);return {data:{ok:true,data:{preferences:{notificationTypes:{dailyReport:true}}}}}},
+   patch:async(url,body)=>{calls.push(url);assert.deepEqual(body,{notificationTypes:{dailyReport:false}});return {data:{ok:true,data:{notificationTypes:{dailyReport:false}}}} },
   },'load,savePreference,preferences,isAdmin',role)
-  await p.load();await p.savePreference('event',false)
-  assert.equal(p.preferences.value.event,false)
+  await p.load();await p.savePreference('dailyReport',false)
+  assert.equal(p.preferences.value.notificationTypes.dailyReport,false)
   assert.equal(p.isAdmin.value,role==='admin')
   assert.deepEqual(calls,['/api/user/notifications','/api/user/notifications/preferences'])
  }

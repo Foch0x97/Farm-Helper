@@ -25,6 +25,11 @@ textarea * {
 }
 
 :root {
+  /* Global workspace density: 2K desktop baseline; narrower or shorter windows compact spacing. */
+  --workspace-max-width: 1760px;
+  --workspace-pad: clamp(20px, 2.5vw, 64px);
+  --workspace-gap: clamp(16px, 2vh, 28px);
+  --workspace-card-pad: clamp(16px, 1.7vw, 24px);
   color-scheme: light;
   --ui-bg: #f5f5f7;
   --ui-bg-soft: #ededf0;
@@ -1380,7 +1385,7 @@ button:focus-visible, a:focus-visible, [role="checkbox"]:focus-visible { outline
   *, *::before, *::after { scroll-behavior:auto !important; animation-duration:.01ms !important; transition-duration:.01ms !important; }
 }
 
-.feature-surface { padding:24px; border:1px solid var(--ui-border); border-radius:20px; background:var(--ui-surface-solid); color:var(--ui-ink); display:flex; flex-direction:column; gap:20px; min-width:0; }
+.feature-surface { padding:var(--workspace-card-pad); border:1px solid var(--ui-border); border-radius:20px; background:var(--ui-surface-solid); color:var(--ui-ink); display:flex; flex-direction:column; gap:20px; min-width:0; }
 .feature-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:start; gap:12px 16px; }
 .feature-heading :is(h2, h3, h4) { font-size:20px; font-weight:650; margin:0 0 6px; }
 .feature-heading p,.feature-muted { color:var(--ui-muted); font-size:13px; line-height:1.65; }
@@ -1396,3 +1401,34 @@ button:focus-visible, a:focus-visible, [role="checkbox"]:focus-visible { outline
 .v-binder-follower-content:has(> .n-base-select-menu[style*="display: none"]) {
   display: none;
 }
+
+/* Shared frame for account-scoped configuration toggles. */
+.configuration-switch {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--ui-surface-solid);
+}
+.configuration-switch > .base-switch { width: 100%; }
+
+@media (min-width: 1024px) and (max-height: 800px) {
+  :root {
+    --workspace-gap: 16px;
+    --workspace-card-pad: 18px;
+    --workspace-pad: 24px;
+  }
+  .feature-surface {
+    gap: 16px;
+  }
+  .feature-item {
+    padding: 12px;
+  }
+}
+
+.commerce-panel { min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+.commerce-panel > header { margin-bottom: -8px; }
+.farm-card > .panel-sticky { border-top-left-radius: inherit; border-top-right-radius: inherit; }

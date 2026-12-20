@@ -7,9 +7,11 @@ const protobuf = require('protobufjs');
 const network = require('../dist/utils/network');
 const captured = [];
 let forcedInfoReply = null;
+let infoReplyQueue = [];
 const originalSend = network.sendMsgAsync;
 network.sendMsgAsync = async (service, method, body) => {
     captured.push({ service, method, body: Buffer.from(body) });
+    if (method === 'RefreshShopInfo' && infoReplyQueue.length) return { body: infoReplyQueue.shift() };
     if (method === 'RefreshShopInfo' && forcedInfoReply) return { body: Buffer.from(forcedInfoReply, 'hex') };
     if (method === 'RequestAd') {
         const { types } = require('../dist/utils/proto');
@@ -121,22 +123,16 @@ test('已售罄的货架不再下单', async () => {
     }
 });
 
-test('看广告刷新不可用：直接快速失败并给出友好提示，不发任何协议请求', async () => {
+test('广告刷新核对场景、回执和货架变化', async () => {
     await loadProto();
-    captured.length = 0;
-    const startedAt = Date.now();
-    await assert.rejects(() => rareShop.refreshWithAd(), (error) => {
-        assert.equal(error.code, 'RARE_SHOP_AD_UNAVAILABLE');
-        const message = String(error?.message || '');
-        assert.match(message, /暂不可用/);
-        assert.match(message, /真实播放的广告回执/);
-        assert.match(message, /游戏内看完广告/);
-        assert.match(message, /自动购买不受影响/);
-        return true;
-    });
-    assert.ok(Date.now() - startedAt < 2000, '应立即失败，不空等');
-    assert.deepEqual(captured, [], '广告刷新不可用时不应发出 RequestAd / ReportAd / RefreshShopInfo 请求');
+    captured.length=0;
+    infoReplyQueue=[1,2].map(status=>Buffer.from(types.RefreshShopInfoReply.encode(types.RefreshShopInfoReply.create({status,ad_remaining:1})).finish()));
+    try {
+        assert.equal((await rareShop.refreshWithAd()).status,2);
+        const request=captured.find(x=>x.method==='RequestAd');
+        assert.equal(Number(types.RequestAdRequest.decode(request.body).scene),1);
+        assert.ok(captured.some(x=>x.method==='ReportAd'));
+    } finally { infoReplyQueue=[]; }
 });
-
 
 test.after(()=>{network.sendMsgAsync=originalSend});

@@ -3,7 +3,7 @@ import type { Account, AccountsData } from '../../types/account';
 import { ADMIN_OWNER_ID } from '../panel-users';
 import type { Database } from 'node-sqlite3-wasm';
 import type { AuditEntry } from '../panel-database';
-import { insertAudit, inPanelTransaction, readRecords, syncRecords, withPanelDatabase } from '../panel-database';
+import { inPanelTransaction, insertAudit, readRecords, syncRecords, withPanelDatabase } from '../panel-database';
 import { openPanelSecret, sealPanelSecret } from '../panel-secrets';
 export {};
 
@@ -118,6 +118,8 @@ function normalizeAccount(raw: any): Account {
     if (source.pendingWxIdentity === true) account.pendingWxIdentity = true;
     const nick = String(source.nick || '').trim();
     if (nick) account.nick = nick;
+    if (source.autoName === true && !nick) account.autoName = true;
+    if (source.autoName === true && nick) account.name = nick;
     return account;
 }
 
@@ -127,13 +129,14 @@ function addOrUpdateAccount(acc: Partial<Account> & { avatarUrl?: string }, owne
     let touchedAccountId = '';
     const source: any = acc || {};
     const cleanAccount: any = {};
-    for (const key of ['id', 'name', 'code', 'platform', 'uin', 'qq', 'avatar', 'avatarUrl', 'nick', 'gameGid', 'pendingWxIdentity']) {
+    for (const key of ['id', 'name', 'code', 'platform', 'uin', 'qq', 'avatar', 'avatarUrl', 'nick', 'gameGid', 'pendingWxIdentity', 'autoName']) {
         if (source[key] !== undefined) cleanAccount[key] = source[key];
     }
     acc = cleanAccount;
     if (acc.id) {
         const idx = data.accounts.findIndex(a => a.id === acc.id);
         if (idx >= 0) {
+            if (acc.name !== undefined && acc.autoName === undefined) cleanAccount.autoName = false;
             data.accounts[idx] = { ...data.accounts[idx], ...acc, name: acc.name !== undefined ? acc.name : data.accounts[idx].name, updatedAt: Date.now() };
             touchedAccountId = String(data.accounts[idx].id || '');
         }
@@ -147,6 +150,7 @@ function addOrUpdateAccount(acc: Partial<Account> & { avatarUrl?: string }, owne
             platform: acc.platform || 'qq',
             ownerId: ownerOnCreate,
             pendingWxIdentity: acc.pendingWxIdentity,
+            autoName: acc.autoName,
             uin: acc.uin ? String(acc.uin) : '',
             qq: acc.qq ? String(acc.qq) : (acc.uin ? String(acc.uin) : ''),
             avatar: acc.avatar || acc.avatarUrl || '',
@@ -158,7 +162,7 @@ function addOrUpdateAccount(acc: Partial<Account> & { avatarUrl?: string }, owne
         ensureAccountConfig(touchedAccountId);
     }
     saveAccounts(data);
-    return data;
+    return getAccounts();
 }
 
 function deleteAccount(id: unknown): AccountsData {

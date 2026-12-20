@@ -76,7 +76,7 @@ jobs:
             --tag farm-helper:latest .
       - uses: actions/setup-node@v4
         with:
-          node-version: 20.19.6
+          node-version: 22.24.0
       - name: 验证 Compose 双服务
         env:
           FARM_IMAGE: farm-helper:latest

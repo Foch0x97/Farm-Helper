@@ -6,6 +6,23 @@ export type RanchFeedStage = typeof RANCH_FEED_STAGES[number];
 export const RANCH_NEAR_HARVEST_MS = 10 * 60_000;
 
 export const RANCH_AUTOMATION_DEFAULTS = {
+    ranch_market_all_goods: false,
+    ranch_market_ticket: false,
+    ranch_market_per_goods: 1,
+    ranch_market_budget_enabled: false,
+    ranch_market_daily_poop: 0,
+    ranch_market_daily_ticket: 0,
+    ranch_market_daily_pinecone: 0,
+    ranch_market_keep_poop: 0,
+    ranch_market_keep_ticket: 0,
+    ranch_market_keep_pinecone: 0,
+    ranch_can_limits_enabled: false,
+    ranch_can_daily_normal_minutes: 0,
+    ranch_can_daily_organic_minutes: 0,
+    ranch_can_keep_normal_minutes: 0,
+    ranch_can_keep_organic_minutes: 0,
+    ranch_can_keep_normal_items: 0,
+    ranch_can_keep_organic_items: 0,
     ranch_harvest: true,
     ranch_produce: true,
     ranch_buy: true,
@@ -27,6 +44,7 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_feed_organic_stage: 'near_harvest' as RanchFeedStage,
     ranch_clean: true,
     ranch_stroke: true,
+    ranch_friend_enabled: true,
     ranch_friend_steal: true,
     ranch_friend_produce: false,
     ranch_friend_clean: true,
@@ -58,7 +76,8 @@ export const RANCH_AUTOMATION_DEFAULTS = {
 
 export type RanchAutomationConfig = typeof RANCH_AUTOMATION_DEFAULTS;
 export const RANCH_SWITCH_KEYS = Object.keys(RANCH_AUTOMATION_DEFAULTS).filter(key =>
-    !key.startsWith('ranch_quiet_') && typeof RANCH_AUTOMATION_DEFAULTS[key as keyof RanchAutomationConfig] === 'boolean');
+    !key.startsWith('ranch_quiet_') && !['ranch_market_all_goods', 'ranch_market_budget_enabled', 'ranch_can_limits_enabled'].includes(key)
+    && typeof RANCH_AUTOMATION_DEFAULTS[key as keyof RanchAutomationConfig] === 'boolean');
 
 const PATROL_INTERVAL_FIELDS = [
     ['ranch_check_min_seconds', 'ranch_check_max_seconds'],
@@ -85,6 +104,12 @@ export function assertRanchPatrolIntervals(auto: Partial<RanchAutomationConfig>)
 export const RANCH_ANIMAL_OPTIONS = [...animalMap.values()].filter(animal => animal.enable_flag).map(animal => ({ value: animal.id, label: animal.name, kind: animal.husbandry_type }));
 
 export function normalizeRanchSetting(key: string, value: unknown): boolean | number | string | number[] {
+    if (/^ranch_(?:market_(?:per_goods|daily_\w+|keep_\w+)|can_(?:daily|keep)_\w+)$/.test(key)) {
+        const number = Number(value);
+        if (!Number.isSafeInteger(number) || number < (key === 'ranch_market_per_goods' ? 1 : 0) || number > 1_000_000_000)
+            throw Object.assign(new Error('消费限额与保留数量需为有效的非负整数'), { code: 'INVALID_CONFIG' });
+        return number;
+    }
     if (key === 'ranch_feed_normal_stage' || key === 'ranch_feed_organic_stage') {
         if (typeof value !== 'string' || !RANCH_FEED_STAGES.includes(value as RanchFeedStage)) {
             throw Object.assign(new Error('请选择有效的罐头使用时机'), { code: 'INVALID_CONFIG' });
@@ -153,6 +178,7 @@ export function normalizeRanchSetting(key: string, value: unknown): boolean | nu
 export const RANCH_MARKET_SWITCH_BY_CURRENCY = {
     7002: 'ranch_market_organic_poop',
     1008: 'ranch_market_organic_pinecone',
+    1007: 'ranch_market_ticket',
 } as const;
 export const RANCH_MARKET_SWITCH_KEYS = Object.values(RANCH_MARKET_SWITCH_BY_CURRENCY);
 
@@ -165,7 +191,7 @@ export function migrateRanchAutomation(input: Record<string, any>): Record<strin
     }
     if (typeof result.ranch_market_organic === 'boolean') {
         for (const key of RANCH_MARKET_SWITCH_KEYS) {
-            if (result[key] === undefined) result[key] = result.ranch_market_organic;
+            if (key !== 'ranch_market_ticket' && result[key] === undefined) result[key] = result.ranch_market_organic;
         }
     }
     return result;

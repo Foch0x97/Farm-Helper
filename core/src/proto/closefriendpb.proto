@@ -234,7 +234,7 @@ message CloseFriendResult {
 // 回包为空 body，奖励通过服务端推送下发，所以前端领完必须强制刷新概览。
 message ClaimCloseFriendRewardRequest {
     int64 gid = 1;
-    int64 page_index = 2;
+    optional int64 page_index = 2;
     int64 event_type = 3;
 }
 

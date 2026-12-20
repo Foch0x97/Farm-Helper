@@ -16,7 +16,7 @@ jobs:
           version: 10.30.2
       - uses: actions/setup-node@v4
         with:
-          node-version: 20.19.6
+          node-version: 22.24.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:contract

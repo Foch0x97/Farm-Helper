@@ -2,7 +2,10 @@ import type { Application, Request, Response } from 'express';
 import type { OfflineReminderChannel } from '../../types/config';
 import type { AdminContext } from './context';
 import { exportStrategyTemplate, readStrategyTemplate } from '../../config/strategy-template';
-import { ADMIN_OWNER_ID } from '../../models/panel-users';
+import { ADMIN_OWNER_ID, panelUsers } from '../../models/panel-users';
+import { canUseGamePlatform } from '../../config/game-platforms';
+import { runtimeForOwner } from '../../config/user-runtime';
+import { isNumericLoginError } from '../../utils/login-code';
 import { getPanelUserSession } from './panel-user-sessions';
 import { scanStore } from '../../services/yyb-scan-store';
 import { normalizePushChannel, readPushChannels, singlePushChannel } from '../../config/push-channels';
@@ -147,8 +150,8 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                 return res.status(400).json({ ok: false, error: '账号备注不能为空' });
             }
             const visibleAccounts = getOwnedAccounts(ctx, req);
-            const remarkMatchedAccount = !body.id && requestedName
-                ? visibleAccounts.find((account: any) => String(account.name || '').trim() === requestedName)
+            const remarkMatchedAccount = !body.id && requestedName && body.autoName !== true
+                ? visibleAccounts.find((account: any) => String(account.name || '').trim() === requestedName && (!body.platform || account.platform === body.platform))
                 : null;
             const isRemarkRelogin = !!remarkMatchedAccount;
             const updateRef = body.id || (remarkMatchedAccount && remarkMatchedAccount.id) || '';
@@ -161,7 +164,14 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const payload = isUpdate ? { ...body, id: resolvedUpdateId || String(updateRef) } : body;
             const wasRunning = isUpdate && ctx.provider.isAccountRunning?.(payload.id);
             const previous = isUpdate ? visibleAccounts.find((account: any) => String(account.id) === payload.id) : null;
+            const owner = (req as any).panelUser;
+            const platform = payload.platform || previous?.platform || 'qq';
+            if (owner && !canUseGamePlatform(owner, platform)) return res.status(403).json({ ok: false, error: '管理员尚未允许此用户使用该平台' });
+            if (previous && payload.platform && payload.platform !== previous.platform) return res.status(400).json({ ok: false, error: '请为不同平台添加独立账号' });
+            if (owner && !isUpdate && visibleAccounts.length >= owner.accountLimit) return res.status(403).json({ ok: false, error: '已达到账号配额，请先增加配额' });
             const code = typeof payload.code === 'string' ? payload.code.trim() : '';
+            if (platform === 'qq' && code && isNumericLoginError(code))
+                return res.status(400).json({ ok: false, error: '这是 QQ 授权错误码，并非有效 Code，请重新获取授权' });
             const hasNewCode = !!code && code !== String(previous?.code || '').trim();
             if (previous && code && !hasNewCode) {
                 return res.status(400).json({ ok: false, error: '登录 Code 已使用，请重新获取' });
@@ -183,7 +193,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             }
 
             const { gameGid: _verifiedIdentity, pendingWxIdentity: _pendingIdentity, ...editable } = payload;
-            const data = addOrUpdateAccount(editable);
+            const data = addOrUpdateAccount(editable, panelActorId(req));
             if (isUpdate && scanStore.get(String(payload.id)) && !scanStore.matches(String(payload.id), data.accounts.find((a: any) => a.id === String(payload.id)))) scanStore.remove(String(payload.id));
             if (ctx.provider.addAccountLog) {
                 const accountId = isUpdate ? String(payload.id) : String((data.accounts.at(-1) || {}).id || '');
@@ -501,6 +511,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             // 直接从主进程的 store 读取，确保即使账号未运行也能获取配置
             const intervals = id ? store.getIntervals(id) : {};
             const strategy = id ? store.getPlantingStrategy(id) : null;
+            const runtimeOverrides = id ? store.getConfigSnapshot(id).runtimeOverrides || {} : {};
             const preferredSeed = id ? store.getPreferredSeed(id) : null;
             const friendQuietHours = id ? store.getFriendQuietHours(id) : null;
             const automation = id ? store.getAutomation(id) : {};
@@ -524,7 +535,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const ui = store.getUI();
             const offlineReminder = (req as any).panelUser ? undefined : store.getOfflineReminder();
             const automationPausedUntil = id ? store.getConfigSnapshot?.(id)?.automationPausedUntil ?? 0 : 0;
-            res.json({ ok: true, data: { intervals, strategy, preferredSeed, friendQuietHours, automation, automationPausedUntil, stealDelaySeconds, plantOrderRandom, plantDelaySeconds, fertilizerBuyOrganicCount, fertilizerBuyOrganicThresholdHours, fertilizerBuyNormalCount, fertilizerBuyNormalThresholdHours, fertilizerBuyCheckIntervalMinutes, bagSeedPriority, bagSeedMultiLandReservationEnabled, bagSeedLandTypes, bagSeedFallbackStrategy, autoAcceptFriendMinLevel, autoAcceptRequireOwnLevel, autoAcceptHarvestStealEnabled, autoAcceptHarvestStealHarvest, autoAcceptHarvestStealSteal, ui, offlineReminder } });
+            res.json({ ok: true, data: { runtimeOverrides, plantingLandOverrides: id ? store.getConfigSnapshot(id).plantingLandOverrides || {} : {}, twoByTwoRegion: id ? store.getConfigSnapshot(id).twoByTwoRegion || [] : [], intervals, strategy, preferredSeed, friendQuietHours, automation, automationPausedUntil, stealDelaySeconds, plantOrderRandom, plantDelaySeconds, fertilizerBuyOrganicCount, fertilizerBuyOrganicThresholdHours, fertilizerBuyNormalCount, fertilizerBuyNormalThresholdHours, fertilizerBuyCheckIntervalMinutes, bagSeedPriority, bagSeedMultiLandReservationEnabled, bagSeedLandTypes, bagSeedFallbackStrategy, autoAcceptFriendMinLevel, autoAcceptRequireOwnLevel, autoAcceptHarvestStealEnabled, autoAcceptHarvestStealHarvest, autoAcceptHarvestStealSteal, ui, offlineReminder } });
         } catch (e: any) {
             handleApiError(res, e);
         }
@@ -543,26 +554,27 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
-    app.get('/api/settings/device-presets', (_req: Request, res: Response) => {
+    app.get('/api/settings/device-presets', (req: Request, res: Response) => {
         try {
-            res.json({ ok: true, data: getDevicePresets() });
+            const presets = getDevicePresets();
+            if ((req as any).panelUser) {
+                for (const preset of presets) preset.deviceInfo.clientVersion = getDefaultSystemConfig().clientVersion;
+            }
+            res.json({ ok: true, data: presets });
         } catch (e: any) {
             handleApiError(res, e);
         }
     });
 
-    app.get('/api/settings/system-config', (_req: Request, res: Response) => {
+    app.get('/api/settings/system-config', (req: Request, res: Response) => {
         try {
             res.json({
                 ok: true,
                 data: {
-                    saved: store.getSystemConfig(),
+                    saved: (req as any).panelUser ? panelUsers.getRuntimeOverrides(panelActorId(req)) : store.getSystemConfig(),
                     default: getDefaultSystemConfig(),
-                    current: getRuntimeConfig(),
+                    current: runtimeForOwner(panelActorId(req)),
                     timeZones: getTimeZoneOptions(),
-                    loginSettings: store.getLoginSettings
-                        ? store.getLoginSettings()
-                        : { wechatQrLogin: true, qqQrLogin: false, napCatEndpoint: '', napCatSignature: '' },
                 },
             });
         } catch (e: any) {
@@ -570,32 +582,22 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
+    app.get('/api/settings/qq-gateway', (req: Request, res: Response) => {
+        if ((req as any).panelUser) return res.status(403).json({ ok: false, error: '仅管理员可配置' });
+        const value = store.getLoginSettings();
+        res.json({ ok: true, data: { qqQrLogin: value.qqQrLogin, napCatEndpoint: value.napCatEndpoint, hasSignature: !!value.napCatSignature } });
+    });
+    app.post('/api/settings/qq-gateway', (req: Request, res: Response) => {
+        if ((req as any).panelUser) return res.status(403).json({ ok: false, error: '仅管理员可配置' });
+        try {
+            const value = store.setLoginSettings(req.body || {});
+            res.json({ ok: true, data: { qqQrLogin: value.qqQrLogin, napCatEndpoint: value.napCatEndpoint, hasSignature: !!value.napCatSignature } });
+        } catch (e: any) { handleApiError(res, e); }
+    });
     app.get('/api/settings/login-config', (req: Request, res: Response) => {
         try {
-            const loginSettings = store.getLoginSettings
-                ? store.getLoginSettings()
-                : { wechatQrLogin: true, qqQrLogin: false, napCatEndpoint: '', napCatSignature: '' };
-            if ((req as any).panelUser) {
-                return res.json({ ok: true, data: { wechatQrLogin: loginSettings.wechatQrLogin, qqQrLogin: false } });
-            }
-            res.json({ ok: true, data: loginSettings });
-        } catch (e: any) {
-            handleApiError(res, e);
-        }
-    });
-
-    app.post('/api/settings/login-config', (req: Request, res: Response) => {
-        try {
-            const body = (req.body && typeof req.body === 'object') ? req.body : {};
-            const loginSettings = store.setLoginSettings
-                ? store.setLoginSettings({
-                    wechatQrLogin: body.wechatQrLogin,
-                    qqQrLogin: body.qqQrLogin,
-                    napCatEndpoint: body.napCatEndpoint,
-                    napCatSignature: body.napCatSignature,
-                })
-                : { wechatQrLogin: true, qqQrLogin: false, napCatEndpoint: '', napCatSignature: '' };
-            res.json({ ok: true, data: loginSettings });
+            const user = (req as any).panelUser;
+            res.json({ ok: true, data: { wechatQrLogin: !user || canUseGamePlatform(user, 'wx'), qqCodeLogin: !user || canUseGamePlatform(user, 'qq'), qqNativeQrLogin: false, ...(!user || (canUseGamePlatform(user, 'qq') && store.getLoginSettings().qqQrLogin) ? { qqQrLogin: store.getLoginSettings().qqQrLogin } : {}) } });
         } catch (e: any) {
             handleApiError(res, e);
         }
@@ -603,11 +605,16 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
 
     app.post('/api/settings/system-config', (req: Request, res: Response) => {
         try {
-            const { serverUrl, clientVersion, wxClientVersion, platform, os, timeZone, deviceInfo } = req.body || {};
-            const saved = store.setSystemConfig({ serverUrl, clientVersion, wxClientVersion, platform, os, timeZone, deviceInfo });
+            const { serverUrl, clientVersion, wxClientVersion, os, timeZone, deviceInfo } = req.body || {};
+            if ((req as any).panelUser) {
+                const saved = panelUsers.setRuntimeOverrides(panelActorId(req), { clientVersion, wxClientVersion, timeZone, deviceInfo });
+                for (const account of getOwnedAccounts(ctx, req)) ctx.provider.broadcastConfig?.(String(account.id));
+                return res.json({ ok: true, data: { saved, current: runtimeForOwner(panelActorId(req)) } });
+            }
+            const saved = store.setSystemConfig({ serverUrl, clientVersion, wxClientVersion, os, timeZone, deviceInfo, runtimeScope: 'owner' });
             updateRuntimeConfig(saved);
             if (ctx.provider && typeof ctx.provider.broadcastConfig === 'function') {
-                ctx.provider.broadcastConfig('');
+                for (const account of getOwnedAccounts(ctx, req)) ctx.provider.broadcastConfig(String(account.id));
             }
             // Keep live sessions intact. A new login must use a fresh one-time Code.
             res.json({ ok: true, data: { saved, current: getRuntimeConfig() } });
@@ -616,13 +623,17 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
-    app.post('/api/settings/system-config/reset', (_req: Request, res: Response) => {
+    app.post('/api/settings/system-config/reset', (req: Request, res: Response) => {
         try {
-            const saved = getDefaultSystemConfig();
-            store.setSystemConfig(saved);
+            if ((req as any).panelUser) {
+                const saved = panelUsers.setRuntimeOverrides(panelActorId(req), getDefaultSystemConfig());
+                for (const account of getOwnedAccounts(ctx, req)) ctx.provider.broadcastConfig?.(String(account.id));
+                return res.json({ ok: true, data: { saved, current: runtimeForOwner(panelActorId(req)) } });
+            }
+            const saved = store.setSystemConfig({ ...getDefaultSystemConfig(), runtimeScope: 'owner' });
             updateRuntimeConfig(saved);
             if (ctx.provider && typeof ctx.provider.broadcastConfig === 'function') {
-                ctx.provider.broadcastConfig('');
+                for (const account of getOwnedAccounts(ctx, req)) ctx.provider.broadcastConfig(String(account.id));
             }
             // Keep live sessions intact. A new login must use a fresh one-time Code.
             res.json({ ok: true, data: { saved, current: getRuntimeConfig() } });

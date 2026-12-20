@@ -12,6 +12,58 @@ const {
 } = require('../dist/services/travel-auto');
 
 const noopSleep = async () => {};
+const { createAutomaticSpending } = require('../dist/services/automatic-spending');
+const { setOnlineTravelPeers } = require('../dist/services/travel-auto');
+
+test('自动同游只接受白名单，优先同用户在线账号，补购准确缺口并跨重启保留预算', async () => {
+    let rows = [], state = baseTripState({
+        foods: [{ id: '8010011', name: '测试食物', unlocked: true, owned: 1, level: 1, travelMinutes: 240, price: 10000,
+            shop: { goodsId: '30001', price: 10000, currencyId: '1001', oneBuyCount: 99 } }],
+    });
+    const config = { travel_auto_enabled: true, travel_auto_join: true, travel_auto_invite_uids: ['10001', '10002'],
+        travel_auto_buy_food: true, travel_auto_buy_allow_gold: true, travel_auto_budget_enabled: true,
+        travel_auto_limits: { 1001: 10000 }, travel_auto_reserves: { 1001: 10000 } };
+    const createBudget = () => createAutomaticSpending({ read: () => structuredClone(rows), write: value => { rows = value; }, day: () => '2026-12-17' });
+    const calls = [];
+    let budget = createBudget();
+    const deps = { sleep: noopSleep, log: () => {}, getTravelTrip: async () => state,
+        getTravelInvites: async () => ({ received: [
+            { uid: '99999', inviteCode: 'not-allowed', state: 1, durationMin: 480 },
+            { uid: '10001', inviteCode: 'friend', state: 1, durationMin: 480 },
+            { uid: '10002', inviteCode: 'online-peer', state: 1, durationMin: 480 },
+        ] }),
+        spend: (...args) => budget.spend(...args),
+        buyTravelFood: async (id, count) => { calls.push(['buy', id, count]); state.foods[0].owned += count; return { ok: true }; },
+        placeTravelItem: async body => { calls.push(['place', body]); return { ok: true }; },
+    };
+    setOnlineTravelPeers(['10002']);
+    try {
+        const first = await runTravelAutomation(config, deps);
+        assert.equal(first.trip, 1);
+        assert.deepEqual(calls[0], ['buy', '30001', 1]);
+        assert.equal(calls[1][1].companionUid, '10002');
+        assert.equal(calls[1][1].foodCount, 2);
+        assert.equal(calls[1][1].inviteCode, 'online-peer');
+        state.foods[0].owned = 1;
+        budget = createBudget();
+        await runTravelAutomation(config, deps);
+        assert.equal(calls.length, 2, '重启后预算已满，不再购买或出发');
+        state.foods[0].owned = 2;
+        await runTravelAutomation({ ...config, travel_auto_join: false }, deps);
+        assert.equal(calls.at(-1)[1].companionUid, undefined, '关闭自动同游后仍可单独出发');
+    } finally { setOnlineTravelPeers([]); }
+});
+
+test('自动补购回执成功但接口库存未到账时不出发', async () => {
+    let placed = 0;
+    const state = baseTripState();
+    const result = await runTravelAutomation({ travel_auto_enabled: true, travel_auto_buy_food: true, travel_auto_buy_allow_gold: true }, {
+        sleep: noopSleep, log: () => {}, getTravelTrip: async () => state,
+        buyTravelFood: async () => ({ ok: true }), placeTravelItem: async () => { placed++; },
+    });
+    assert.equal(placed, 0);
+    assert.ok(result.errors > 0);
+});
 
 function baseTripState(overrides = {}) {
     return {
@@ -97,6 +149,30 @@ test('总开关关闭时不发起任何协议请求', async () => {
     assert.equal(res.skipped, true);
     assert.equal(res.reason, 'disabled');
     assert.equal(called, 0);
+});
+
+test('账号的宠物优先顺序保留状态过滤与看护换岗，未配置沿用速度排序', () => {
+    const dogs = baseTripState().dogs;
+    assert.equal(pickTripDog(dogs, false, ['90002']).dog.id, '90002');
+    assert.equal(pickTripDog(dogs, false).dog.id, '90031');
+    for (const state of [2, 3, 4]) {
+        const busyDogs = dogs.map(dog => dog.id === '90002' ? { ...dog, state } : dog);
+        assert.equal(pickTripDog(busyDogs, true, ['90002']).dog.id, '90031');
+    }
+    const guardingDogs = dogs.map(dog => dog.id === '90002' ? { ...dog, guarding: true } : dog);
+    assert.equal(pickTripDog(guardingDogs, false, ['90002']).dog.id, '90031');
+    assert.equal(pickTripDog(guardingDogs, true, ['90002']).needWithdraw, true);
+    assert.deepEqual(rankTravelDogs(dogs, ['missing', '90002', '90002', null]).map(dog => dog.id), ['90002', '90031']);
+});
+
+test('出游顺序的配置输入去重，不接受对象并保持账号数组独立', () => {
+    const { normalizeTravelDogPriority } = require('../dist/config/travel-automation');
+    const input = ['90002', 90031, '90002', {}, '-1', null];
+    const first = normalizeTravelDogPriority(input);
+    const second = normalizeTravelDogPriority(input);
+    first.reverse();
+    assert.deepEqual(second, ['90002', '90031']);
+    assert.deepEqual(normalizeTravelDogPriority(true), []);
 });
 
 test('完整自动巡查：初始道具、来信、结算、战令、集卡奖励、收赠卡、换岗买粮出发与白名单邀请', async () => {
@@ -357,4 +433,33 @@ test('川蜀纪行限时自动领取与宠物旅行自动巡查完全独立', as
     assert.equal(onlyPet.pass, 0);
     assert.equal(tripReads, 1);
     assert.equal(passClaims, 0, '川蜀纪行关闭时宠物旅行巡查不应领取战令');
+});
+
+test('同游邀请在明确拒绝后继续，回执不明时停止本轮', async () => {
+    const targets = ['12200001', '12200002', '12200003'];
+    for (const code of ['TRAVEL_REJECTED', 'TIMEOUT']) {
+        const attempted = [];
+        const result = await runTravelAutomation({
+            travel_auto_enabled: true,
+            travel_auto_invite: true,
+            travel_auto_invite_uids: targets,
+        }, {
+            sleep: noopSleep,
+            log() {},
+            getTravelTrip: async () => baseTripState({
+                trip: { remainingSec: 14400 },
+                dogs: [{ id: '90031', busy: true }],
+                invites: { inviteOpen: true },
+            }),
+            getTravelInvites: async () => ({ sent: targets.map(uid => ({ uid, state: 1 })) }),
+            sendTravelInvite: async uid => {
+                attempted.push(uid);
+                if (uid === targets[0]) throw Object.assign(new Error('模拟邀请失败'), { code });
+                return { inviteCode: 'synthetic' };
+            },
+        });
+        assert.deepEqual(attempted, code === 'TRAVEL_REJECTED' ? targets : targets.slice(0, 1));
+        assert.equal(result.invited, code === 'TRAVEL_REJECTED' ? 2 : 0);
+        assert.equal(result.errors, 1);
+    }
 });

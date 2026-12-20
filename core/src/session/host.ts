@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { acquireExclusiveLock, encodeFrame, FrameDecoder, readLockMetadata, SESSION_IPC_VERSION } from '@qq-farm-bot/session-contract';
+import { acquireExclusiveLock, assertSupportedNodeVersion, encodeFrame, FrameDecoder, readLockMetadata, SESSION_IPC_VERSION } from '@qq-farm-bot/session-contract';
 import { wireError } from './ipc';
 
 const { getRuntimePaths } = require('../config/runtime-paths');
+assertSupportedNodeVersion();
 const paths = getRuntimePaths();
 const hostInstanceId = randomUUID();
 const releaseId = process.env.FARM_RELEASE_ID || 'dev';

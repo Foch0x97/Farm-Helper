@@ -50,6 +50,8 @@ async function harness(t, options = {}) {
     vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
         require: name => {
             if (name === '../../models/store') return store;
+            // Keep route lifecycle tests independent of the temporarily disabled channels.
+            if (name === '../../config/scan-login-policy' && !options.enforceChannelPolicy) return { requireWechatScanChannel() {} };
             if (name === './panel-user-sessions') return { getPanelUserSession: ownerSession };
             if (name === '../../models/panel-notifications') return notifications.exports;
             return realRequire(name);
@@ -85,8 +87,8 @@ async function harness(t, options = {}) {
         method, headers: { 'Content-Type': 'application/json', ...(auth ? { 'x-admin-token': typeof auth === 'string' ? auth : 'test' } : {}) },
         ...(data ? { body: JSON.stringify(data) } : {}),
     });
-    async function task() {
-        const created = await (await call('/api/yyb-scan/tasks', 'POST')).json();
+    async function task(channel) {
+        const created = await (await call('/api/yyb-scan/tasks', 'POST', channel ? { channel } : undefined)).json();
         const id = created.data.taskId;
         await call(`/api/yyb-scan/tasks/${id}/status`);
         return `/api/yyb-scan/tasks/${id}`;
@@ -343,4 +345,49 @@ test('when saving a private account fails, its staged authorization is removed',
     assert.equal(h.accounts.length, 1);
     assert.deepEqual(h.vault.list(), {});
     assert.deepEqual(h.starts, []);
+});
+
+for (const channel of ['yyb', 'gameassist']) {
+    test(`${channel}: callback rejection ends the scan without replay or account writes`, async t => {
+        const h = await harness(t, { confirm: () => { throw new Error('授权回调被拒绝（HTTP 403 / -107）'); } });
+        const url = await h.task(channel);
+        const first = await (await h.call(url + '/complete', 'POST', {})).json();
+        assert.match(first.error, /403 \/ -107/);
+        const retry = await (await h.call(url + '/complete', 'POST', {})).json();
+        assert.equal(retry.ok, false);
+        assert.deepEqual(h.channels, [channel]);
+        assert.equal(h.confirms(), 1);
+        assert.equal(h.accounts.length, 1);
+        assert.deepEqual(h.starts, []);
+    });
+
+    test(`${channel}: saved authorization survives a worker confirmation error`, async t => {
+        const h = await harness(t, { waitForWxIdentity: async () => { throw new Error('worker unavailable'); } });
+        const url = await h.task(channel);
+        const complete = async () => (await h.call(url + '/complete', 'POST', {})).json();
+        const saved = { ok: true, data: { accountId: 'scan-added', startup: 'connecting' } };
+        assert.deepEqual(await complete(), saved);
+        assert.deepEqual(await complete(), saved);
+        assert.deepEqual(h.channels, [channel]);
+        assert.ok(h.vault.matches('scan-added', h.accounts[1]));
+        assert.equal(h.confirms(), 1);
+        assert.deepEqual(h.starts, ['scan-added']);
+    });
+}
+
+
+test('关闭的微信扫码渠道在新建和按原渠道重新授权时都不向上游取码', async t => {
+    const h = await harness(t, { enforceChannelPolicy: true });
+    for (const channel of ['yyb', 'gameassist']) {
+        const response = await (await h.call('/api/yyb-scan/tasks', 'POST', { channel })).json();
+        assert.equal(response.ok, false);
+        assert.match(response.error, /已停用/);
+    }
+    h.vault.set('original', {}, 'native-code', credentials);
+    const renewal = await (await h.call('/api/yyb-scan/tasks', 'POST', { renewalAccountId: 'original', channel: 'pcmgr' })).json();
+    assert.equal(renewal.ok, false);
+    assert.match(renewal.error, /应用宝扫码登录已停用/);
+    assert.deepEqual(h.channels, []);
+    await h.task('pcmgr');
+    assert.deepEqual(h.channels, ['pcmgr']);
 });

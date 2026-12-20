@@ -4,9 +4,14 @@ type Factory=(accountId:string,ownerId:string,createdAt:number)=>Promise<void>;
 let factory:Factory|null=null;
 export function registerRenewalQrFactory(value:Factory) {factory=value;return ()=>{if(factory===value)factory=null;};}
 export async function requestRenewalQr(accountId:string,ownerId:string,createdAt:number) {if(factory)await factory(accountId,ownerId,createdAt);}
-export function hasQrPush(owner:string) {return readPersonalChannels(owner).some(c=>c.enabled&&c.qrImages&&['telegram','wecombot'].includes(c.channel));}
+function ownerChannels(owner:string) {
+    const { ADMIN_OWNER_ID } = require('../models/panel-users');
+    if (owner !== ADMIN_OWNER_ID) return readPersonalChannels(owner);
+    return require('../models/store').getOfflineReminder().channels.map((entry:any) => ({ ...entry, endpoint: entry.endpoint || (entry.channel === 'wecombot' ? `https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=${encodeURIComponent(entry.token)}` : entry.token) }));
+}
+export function hasQrPush(owner:string) {return ownerChannels(owner).some((c:any)=>c.enabled&&c.qrImages&&['telegram','wecombot'].includes(c.channel));}
 export async function pushRenewalQr(owner:string,qr:Buffer,title:string,request:typeof fetch=fetch):Promise<boolean> {
-    const channels=readPersonalChannels(owner).filter(c=>c.enabled&&c.qrImages);
+    const channels=ownerChannels(owner).filter((c:any)=>c.enabled&&c.qrImages);
     let delivered=false;
     for(const channel of channels) {
         try {
@@ -17,7 +22,7 @@ export async function pushRenewalQr(owner:string,qr:Buffer,title:string,request:
             } else if(channel.channel==='telegram') {
                 const [token,chat]=channel.token.split('#');
                 if(!/^\d+:[\w-]+$/.test(token||'')||!/^[-\w@]+$/.test(chat||''))continue;
-                const body=new FormData();body.set('chat_id',chat);body.set('caption',title+'\n二维码三分钟内有效，请用原微信账号扫码。');body.set('photo',new Blob([Uint8Array.from(qr)],{type:'image/jpeg'}),'renewal.jpg');
+                const body=new FormData();body.set('chat_id',chat);body.set('caption',`${title}\n二维码三分钟内有效，请用原微信账号扫码。`);body.set('photo',new Blob([Uint8Array.from(qr)],{type:'image/jpeg'}),'renewal.jpg');
                 response=await request(`https://api.telegram.org/bot${token}/sendPhoto`,{method:'POST',redirect:'error',body,signal:AbortSignal.timeout(10_000)});
                 delivered ||= response.ok && (await response.json()).ok===true;
             }

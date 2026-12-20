@@ -7,12 +7,13 @@ import StrategySettingsCard from '@/components/settings/StrategySettingsCard.vue
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
-import QuietHoursFields from '@/components/ui/QuietHoursFields.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import QuietHoursFields from '@/components/ui/QuietHoursFields.vue'
 import { useAccountStore } from '@/stores/account'
 import { useSettingStore } from '@/stores/setting'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import SettingsSaveBar from './SettingsSaveBar.vue'
 
 const props = defineProps<{
   panel: 'strategy' | 'automation'
@@ -21,13 +22,24 @@ const props = defineProps<{
 }>()
 
 const strategyKeys = new Set([
-  'ranch_strategy', 'ranch_bag_fallback', 'ranch_coop_animal', 'ranch_shed_animal',
-  'ranch_coop_cub_priority', 'ranch_shed_cub_priority',
-  'ranch_coop_rotation', 'ranch_shed_rotation',
-  'ranch_check_min_seconds', 'ranch_check_max_seconds',
-  'ranch_friend_check_min_seconds', 'ranch_friend_check_max_seconds',
-  'ranch_quiet_enabled', 'ranch_quiet_start', 'ranch_quiet_end', 'ranch_quiet_continue_own',
-  'ranch_stocking_delay_seconds', 'ranch_steal_delay_seconds',
+  'ranch_strategy',
+  'ranch_bag_fallback',
+  'ranch_coop_animal',
+  'ranch_shed_animal',
+  'ranch_coop_cub_priority',
+  'ranch_shed_cub_priority',
+  'ranch_coop_rotation',
+  'ranch_shed_rotation',
+  'ranch_check_min_seconds',
+  'ranch_check_max_seconds',
+  'ranch_friend_check_min_seconds',
+  'ranch_friend_check_max_seconds',
+  'ranch_quiet_enabled',
+  'ranch_quiet_start',
+  'ranch_quiet_end',
+  'ranch_quiet_continue_own',
+  'ranch_stocking_delay_seconds',
+  'ranch_steal_delay_seconds',
 ])
 
 const patrolFields = [
@@ -202,7 +214,9 @@ async function save() {
               :disabled="!model.automation.ranch_quiet_enabled"
             />
             <BaseSwitch v-model="model.automation.ranch_quiet_continue_own" framed label="静默时继续自家巡查" :disabled="!model.automation.ranch_quiet_enabled" />
-            <p class="text-xs text-gray-500">静默时暂停好友巡查。起止时间相同表示全天静默，以面板系统时区为准。</p>
+            <p class="text-xs text-gray-500">
+              静默时暂停好友巡查。起止时间相同表示全天静默，以面板系统时区为准。
+            </p>
           </StrategySettingsCard>
 
           <StrategySettingsCard title="操作延迟" icon="i-carbon-timer" tone="amber">
@@ -210,14 +224,16 @@ async function save() {
               <BaseInput v-model.number="model.automation.ranch_stocking_delay_seconds" label="补栏间隔（秒）" type="number" min="0" max="60" step="1" />
               <BaseInput v-model.number="model.automation.ranch_steal_delay_seconds" label="偷取产物间隔（秒）" type="number" min="0" max="300" step="1" />
             </div>
-            <p class="text-xs text-gray-500">操作间隔用于两次连续的自动补栏或偷取产物，设为 0 时关闭额外间隔。</p>
+            <p class="text-xs text-gray-500">
+              操作间隔用于两次连续的自动补栏或偷取产物，设为 0 时关闭额外间隔。
+            </p>
           </StrategySettingsCard>
         </template>
-        <div class="flex justify-end">
+        <SettingsSaveBar>
           <BaseButton variant="primary" size="sm" :loading="saving" :disabled="waitingForAnimalOptions" @click="save">
             {{ props.panel === 'strategy' ? '保存策略设置' : '保存自动控制' }}
           </BaseButton>
-        </div>
+        </SettingsSaveBar>
       </template>
     </template>
   </div>

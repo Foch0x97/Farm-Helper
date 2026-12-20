@@ -30,4 +30,5 @@ export function mountSocialCommerceRoutes(app: Application, ctx: AdminContext) {
  } catch(error) { handleApiError(res,error); }
  });
     app.post('/api/rare-shop/purchase', scoped('purchaseRareShop', req => [req.body?.index, req.body?.count, req.body?.expected]));
+    app.post('/api/rare-shop/refresh', scoped('refreshRareShop'));
 }

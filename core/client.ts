@@ -5,6 +5,7 @@ export {};
  */
 const path = require('node:path');
 const fs = require('node:fs');
+require('@qq-farm-bot/session-contract').assertSupportedNodeVersion();
 
 // tsx/bun 直接跑 client.ts 时用 src，避免 stale dist 缺新路由。
 // node client.js / 打包产物仍优先加载已编译的 dist。
@@ -82,7 +83,7 @@ if (isWorkerProcess) {
 
     runtimeEngine.start({
         startAdminServer: true,
-        autoStartAccounts: false,
+        autoStartAccounts: process.env.FARM_AUTO_START_ACCOUNTS !== '0',
     }).catch((err: any) => {
         mainLogger.error('runtime bootstrap failed', { error: err && err.message ? err.message : String(err) });
         void shutdown(1);

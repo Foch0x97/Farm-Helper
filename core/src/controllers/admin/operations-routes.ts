@@ -22,12 +22,32 @@ export function mountOperationsRoutes(app: Application, ctx: AdminContext) {
  try {
      const owner=panelActorId(req);
      const channels=require('../../models/personal-channels');
+     if (owner === require('../../models/panel-users').ADMIN_OWNER_ID) {
+         const configured = require('../../models/store').getOfflineReminder().channels;
+         return res.json({ok:true,data:configured.filter((c:any)=>channels.PERSONAL_CHANNELS.includes(c.channel)).map((c:any)=>({channel:c.channel,enabled:c.enabled,configured:!!(c.token||c.endpoint),qrImages:c.qrImages===true,hasSecret:!!c.secret}))});
+     }
      channels.migrateLegacyPersonalChannel(owner,require('../../models/panel-notifications').panelNotifications.getPushplusToken(owner));
      res.json({ok:true,data:channels.personalChannelSummary(owner)});
  }catch(error){handleApiError(res,error);}
  });
  app.patch('/api/user/notifications/channels',(req,res)=>{
- try {res.json({ok:true,data:require('../../models/personal-channels').savePersonalChannels(panelActorId(req),req.body?.channels)});}catch(error){res.status(400).json({ok:false,error:(error as Error).message});}
+ try {
+     const owner = panelActorId(req);
+     const personal = require('../../models/personal-channels');
+     if (owner === require('../../models/panel-users').ADMIN_OWNER_ID) {
+         // Keep old clients on the same canonical configuration; never revive the retired admin path.
+         const store = require('../../models/store');
+         const saved = store.getOfflineReminder();
+         const incoming = req.body?.channels;
+         if (!Array.isArray(incoming)) throw new Error('推送渠道配置无效');
+         // Reuse the personal-provider validator, retaining canonical credentials for blank fields.
+         const canonical = saved.channels.filter((c:any)=>personal.PERSONAL_CHANNELS.includes(c.channel)).map((c:any)=>({...c,endpoint:c.endpoint || (['wecombot','feishu'].includes(c.channel)?c.token:'')}));
+         const channels = personal.normalizePersonalChannels(incoming,canonical);
+         store.setOfflineReminder({channels:[...saved.channels.filter((c:any)=>!personal.PERSONAL_CHANNELS.includes(c.channel)),...channels]});
+         return res.json({ok:true,data:channels.map((c:any)=>({channel:c.channel,enabled:c.enabled,configured:!!(c.token||c.endpoint),qrImages:c.qrImages===true,hasSecret:!!c.secret}))});
+     }
+     res.json({ok:true,data:personal.savePersonalChannels(owner,req.body?.channels)});
+ }catch(error){res.status(400).json({ok:false,error:(error as Error).message});}
  });
     mountTaskCenterRoutes(app, ctx);
 }

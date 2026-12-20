@@ -86,7 +86,7 @@ message ClaimSolarTermsV2Reply {
 
 message AnswerSolarTermsRequest {
     int64 id = 1;
-    int32 option_index = 2;
+    optional int32 option_index = 2;
 }
 
 message AnswerSolarTermsReply {

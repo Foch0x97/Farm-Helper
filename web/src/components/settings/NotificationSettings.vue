@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useUserStore } from '@/stores/user'
+import AnnouncementEditor from './AnnouncementEditor.vue'
 import PersonalChannels from './PersonalChannels.vue'
 
 const AdminNotificationSettings = defineAsyncComponent(() => import('./AdminNotificationSettings.vue'))
 const user = useUserStore()
 const isAdmin = computed(() => user.userInfo?.role === 'admin')
-const preferences = ref({ offline: true, event: true })
+const options = [{ key: 'offline', label: '下线与重新授权' }, { key: 'activityDeadline', label: '活动截止' }, { key: 'dailyReport', label: '运行日报' }, { key: 'mysteryArrival', label: '商人到货' }, { key: 'mysteryPurchase', label: '商人购买' }] as const
+const preferences = ref<any>({ notificationTypes: {} })
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
@@ -24,13 +27,13 @@ async function load() {
   catch (cause) { error.value = getApiErrorMessage(cause) }
   finally { loading.value = false }
 }
-async function savePreference(key: 'offline' | 'event', value: boolean) {
+async function savePreference(key: string, value: boolean) {
   if (!ready.value || busy.value)
     return
   busy.value = true
   error.value = ''
   try {
-    const response = await api.patch('/api/user/notifications/preferences', { [key]: value }, { skipErrorToast: true })
+    const response = await api.patch('/api/user/notifications/preferences', key === 'announcementPush' ? { announcementPush: value } : { notificationTypes: { [key]: value } }, { skipErrorToast: true })
     if (!response.data.ok)
       throw new Error(response.data.error)
     preferences.value = response.data.data
@@ -38,24 +41,29 @@ async function savePreference(key: 'offline' | 'event', value: boolean) {
   catch (cause) { error.value = getApiErrorMessage(cause) }
   finally { busy.value = false }
 }
-onMounted(load)
+onMounted(() => {
+  if (!isAdmin.value)
+    void load()
+})
 </script>
 
 <template>
   <div class="min-w-0 space-y-4">
-    <section class="feature-surface" aria-label="我的通知">
-      <header class="feature-heading">
-        <div><h3>我的通知</h3><p>仅调整当前登录用户的接收偏好。修改开关后自动保存。</p></div>
-      </header>
+    <p v-if="isAdmin && error" role="alert" class="feature-error">
+      {{ error }}
+    </p>
+    <AdminNotificationSettings v-if="isAdmin" />
+    <AnnouncementEditor v-if="isAdmin" />
+    <section v-else class="feature-surface" aria-label="通知设置">
+      <SettingsSectionHeader title="通知设置" icon="i-carbon-notification" />
       <p v-if="error" role="alert" class="feature-error">
         {{ error }}
       </p>
-      <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <BaseSwitch :model-value="preferences.offline" :disabled="loading || busy || !ready" framed label="下线与重新授权提醒" @update:model-value="savePreference('offline', $event === true)" />
-        <BaseSwitch :model-value="preferences.event" :disabled="loading || busy || !ready" framed label="账号事件通知" @update:model-value="savePreference('event', $event === true)" />
+      <div class="flex flex-wrap gap-3">
+        <BaseSwitch :model-value="preferences.announcementPush === true" :disabled="loading || busy || !ready" framed label="推送公告" @update:model-value="savePreference('announcementPush', $event === true)" />
+        <BaseSwitch v-for="option in options" :key="option.key" :model-value="preferences.notificationTypes?.[option.key] !== false" :disabled="loading || busy || !ready" framed :label="option.label" @update:model-value="savePreference(option.key, $event === true)" />
       </div>
     </section>
-    <PersonalChannels />
-    <AdminNotificationSettings v-if="isAdmin" />
+    <PersonalChannels v-if="!isAdmin" />
   </div>
 </template>

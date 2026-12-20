@@ -8,8 +8,13 @@ import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import HourInput from '@/components/ui/HourInput.vue'
+import FireworkSettings from './FireworkSettings.vue'
+import RanchConsumptionSettings from './RanchConsumptionSettings.vue'
 import RanchCubPriority from './RanchCubPriority.vue'
+import SettingsSaveBar from './SettingsSaveBar.vue'
+import SpendingLimitsForm from './SpendingLimitsForm.vue'
 import StrategySettingsCard from './StrategySettingsCard.vue'
+import TravelPetPriority from './TravelPetPriority.vue'
 
 export type AutomationSettingsFormModel = Pick<
   SettingsState,
@@ -108,93 +113,9 @@ const ranchFeedStages = [
   { label: '成熟期 · 距收获 10 分钟内', value: 'near_harvest' },
 ]
 
-function countEnabled(keys: ReadonlyArray<keyof SettingsState['automation']>) {
-  const auto = settings.value.automation
-  let count = 0
-  for (const key of keys) {
-    if (auto[key])
-      count++
-  }
-  return count
-}
-
-const farmDailyKeys = [
-  'farm',
-  'farm_push',
-  'farm_keep_activity_seeds',
-  'farm_activity_seed_deadline',
-  'farm_growth_task_planting',
-  'farm_harvest_tiangong',
-  'skip_own_weed_bug',
-  'land_upgrade',
-  'task',
-  'solar_auto_claim',
-  'solar_auto_answer',
-  'farm_auto_illustrated',
-  'farm_auto_collection_rewards',
-  'activity_deadline_notify',
-  'sell',
-  'fertilizer_gift',
-  'daily_report',
-] as const
-
-const farmFertilizerKeys = [
-  'fertilizer_buy_organic',
-  'fertilizer_buy_normal',
-  'fertilizer_multi_season',
-  'show_manual_fertilizer',
-] as const
-
-const farmTravelSubKeys = [
-  'travel_auto_claim_initial',
-  'travel_auto_claim_letter',
-  'travel_auto_claim_settle',
-  'travel_auto_claim_album',
-  'travel_auto_activate_collection',
-  'travel_auto_claim_card',
-  'travel_auto_guard_swap',
-  'travel_auto_buy_food',
-  'travel_auto_invite',
-] as const
-
-const farmFriendKeys = [
-  'friend_steal',
-  'friend_help',
-  'friend_help_protect_dog_only',
-  'friend_bad',
-  'friend_help_exp_limit',
-  'friend_help_protect_dog_ignore_exp_limit',
-  'friend_auto_accept',
-  'close_friend_auto_enabled',
-] as const
-
-const farmMerchantKeys = [
-  'mystery_shop_auto_buy',
-  'mystery_shop_arrival_notify',
-  'mystery_shop_purchase_notify',
-] as const
-
-const farmDailyActive = computed(() => countEnabled(farmDailyKeys))
-const farmFertilizerActive = computed(() => countEnabled(farmFertilizerKeys))
-const farmTravelSubActive = computed(() => countEnabled(farmTravelSubKeys))
-const farmFriendActive = computed(() => countEnabled(farmFriendKeys))
-const farmMerchantActive = computed(() => countEnabled(farmMerchantKeys))
-
-const ranchCoreActive = computed(() => countEnabled(ranchCoreSwitches.map(([key]) => key)))
-const ranchSupplyActive = computed(() => countEnabled([
-  ...ranchSupplySwitches.map(([key]) => key),
-  ...ranchFeedSwitches.map(([key]) => key),
-]))
-const ranchFriendActive = computed(() => countEnabled(ranchFriendSwitches.map(([key]) => key)))
-
-const totalActiveCount = computed(() => {
-  if (props.inRanch)
-    return ranchCoreActive.value + ranchSupplyActive.value + ranchFriendActive.value
-  return farmDailyActive.value
-    + farmFertilizerActive.value
-    + (settings.value.automation.travel_auto_enabled ? 1 : 0)
-    + farmFriendActive.value
-    + farmMerchantActive.value
+const ranchFriendsEnabled = computed({
+  get: () => settings.value.automation.ranch_friend_enabled !== false,
+  set: (enabled: boolean) => { settings.value.automation.ranch_friend_enabled = enabled },
 })
 
 function parseTravelInviteUids(text: string): string[] {
@@ -310,8 +231,8 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
 
     <!-- 牧场 · 自动控制（全宽分栏行卡：左标题摘要栏 + 右单列开关轨） -->
     <div v-else-if="inRanch" class="auto-stack">
-      <section class="auto-card farm-card">
-        <aside class="auto-card__aside">
+      <details class="auto-card farm-card">
+        <summary class="auto-card__aside">
           <div class="auto-card__identity">
             <span class="auto-card__icon auto-card__icon--green" aria-hidden="true">
               <span class="i-farm-barn text-xl" />
@@ -320,12 +241,7 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
               日常牧场
             </h4>
           </div>
-          <div class="auto-card__stats">
-            <span class="auto-pill" :class="{ 'is-active': ranchCoreActive > 0 }">
-              已开启 {{ ranchCoreActive }} / {{ ranchCoreSwitches.length }}
-            </span>
-          </div>
-        </aside>
+        </summary>
 
         <div class="auto-card__body">
           <div class="auto-list">
@@ -334,10 +250,10 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
             </div>
           </div>
         </div>
-      </section>
+      </details>
 
-      <section class="auto-card farm-card">
-        <aside class="auto-card__aside">
+      <details class="auto-card farm-card">
+        <summary class="auto-card__aside">
           <div class="auto-card__identity">
             <span class="auto-card__icon auto-card__icon--amber" aria-hidden="true">
               <span class="i-carbon-chemistry text-xl" />
@@ -346,12 +262,7 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
               牧草、罐头与兑换
             </h4>
           </div>
-          <div class="auto-card__stats">
-            <span class="auto-pill" :class="{ 'is-active': ranchSupplyActive > 0 }">
-              已开启 {{ ranchSupplyActive }} / {{ ranchSupplySwitches.length + ranchFeedSwitches.length }}
-            </span>
-          </div>
-        </aside>
+        </summary>
 
         <div class="auto-card__body">
           <div class="auto-list">
@@ -397,10 +308,10 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
             </div>
           </div>
         </div>
-      </section>
+      </details>
 
-      <section class="auto-card farm-card">
-        <aside class="auto-card__aside">
+      <details class="auto-card farm-card">
+        <summary class="auto-card__aside">
           <div class="auto-card__identity">
             <span class="auto-card__icon auto-card__icon--blue" aria-hidden="true">
               <span class="i-carbon-user-multiple text-xl" />
@@ -409,28 +320,26 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
               牧场好友互动
             </h4>
           </div>
-          <div class="auto-card__stats">
-            <span class="auto-pill" :class="{ 'is-active': ranchFriendActive > 0 }">
-              已开启 {{ ranchFriendActive }} / {{ ranchFriendSwitches.length }}
-            </span>
-          </div>
-        </aside>
+        </summary>
 
         <div class="auto-card__body">
           <div class="auto-list">
+            <div class="auto-row">
+              <BaseSwitch v-model="ranchFriendsEnabled" label="自动巡查好友牧场" />
+            </div>
             <div v-for="[key, label] in ranchFriendSwitches" :key="key" class="auto-row">
               <BaseSwitch v-model="settings.automation[key]" :label="label" />
             </div>
           </div>
         </div>
-      </section>
+      </details>
     </div>
 
-    <!-- 农场 · 自动控制（方案 A：全宽分栏行卡，左标题摘要栏 + 右单列开关轨） -->
+    <!-- 农场自动控制 -->
     <div v-else class="auto-stack">
       <!-- 1. 日常农场 -->
-      <section class="auto-card farm-card">
-        <aside class="auto-card__aside">
+      <details class="auto-card farm-card">
+        <summary class="auto-card__aside">
           <div class="auto-card__identity">
             <span class="auto-card__icon auto-card__icon--green" aria-hidden="true">
               <span class="i-carbon-sprout text-xl" />
@@ -439,12 +348,7 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
               日常农场
             </h4>
           </div>
-          <div class="auto-card__stats">
-            <span class="auto-pill" :class="{ 'is-active': farmDailyActive > 0 }">
-              已开启 {{ farmDailyActive }} / {{ farmDailyKeys.length }}
-            </span>
-          </div>
-        </aside>
+        </summary>
 
         <div class="auto-card__body">
           <div class="auto-section-label auto-section-label--first">
@@ -539,11 +443,11 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
             </div>
           </div>
         </div>
-      </section>
+      </details>
 
       <!-- 2. 施肥管理 -->
-      <section class="auto-card farm-card">
-        <aside class="auto-card__aside">
+      <details class="auto-card farm-card">
+        <summary class="auto-card__aside">
           <div class="auto-card__identity">
             <span class="auto-card__icon auto-card__icon--amber" aria-hidden="true">
               <span class="i-carbon-chemistry text-xl" />
@@ -552,15 +456,12 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
               施肥管理
             </h4>
           </div>
-          <div class="auto-card__stats">
-            <span class="auto-pill" :class="{ 'is-active': farmFertilizerActive > 0 }">
-              已开启 {{ farmFertilizerActive }} / {{ farmFertilizerKeys.length }}
-            </span>
-            <span v-if="currentFertilizerLabel" class="auto-pill" :class="{ 'is-active': (settings.automation.fertilizer ?? 'none') !== 'none' }">
+          <div v-if="currentFertilizerLabel && (settings.automation.fertilizer ?? 'none') !== 'none'" class="auto-card__stats">
+            <span class="auto-pill" :class="{ 'is-active': (settings.automation.fertilizer ?? 'none') !== 'none' }">
               {{ currentFertilizerLabel }}
             </span>
           </div>
-        </aside>
+        </summary>
 
         <div class="auto-card__body">
           <div class="auto-list">
@@ -638,11 +539,11 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
             </div>
           </div>
         </div>
-      </section>
+      </details>
 
       <!-- 3. 宠物旅行（默认展开） -->
-      <section class="auto-card farm-card">
-        <aside class="auto-card__aside">
+      <details class="auto-card farm-card">
+        <summary class="auto-card__aside">
           <div class="auto-card__identity">
             <span class="auto-card__icon auto-card__icon--teal" aria-hidden="true">
               <span class="i-carbon-compass text-xl" />
@@ -651,24 +552,16 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
               宠物旅行
             </h4>
           </div>
-          <div class="auto-card__stats">
-            <span class="auto-pill" :class="{ 'is-active': settings.automation.travel_auto_enabled }">
-              {{ settings.automation.travel_auto_enabled ? '已开启' : '未开启' }}
-            </span>
-            <span class="auto-pill" :class="{ 'is-active': settings.automation.travel_auto_enabled && farmTravelSubActive > 0 }">
-              子项 {{ farmTravelSubActive }} / {{ farmTravelSubKeys.length }}
-            </span>
-          </div>
-        </aside>
+        </summary>
 
         <div class="auto-card__body">
           <div class="auto-list">
-            <div class="auto-row auto-row--master">
+            <div class="auto-row">
               <BaseSwitch v-model="settings.automation.travel_auto_enabled" label="开启宠物旅行自动巡查" />
             </div>
           </div>
 
-          <div :class="{ 'auto-body--standby': !settings.automation.travel_auto_enabled }">
+          <div>
             <div class="auto-section-label">
               自动领取奖励
             </div>
@@ -696,6 +589,12 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
             <div class="auto-section-label">
               出发与行囊补购
             </div>
+            <TravelPetPriority
+              v-model="settings.automation.travel_auto_dog_priority"
+              :account-id="accountId"
+              :connected="connected"
+              class="mb-3"
+            />
             <div class="auto-list">
               <div class="auto-row">
                 <BaseSwitch v-model="settings.automation.travel_auto_guard_swap" label="允许收回看护犬出发（空闲犬替补）" />
@@ -713,6 +612,12 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
                 <div class="auto-row auto-row--indent">
                   <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_diamond" label="允许消耗钻石" />
                 </div>
+                <SpendingLimitsForm
+                  v-model:enabled="settings.automation.travel_auto_budget_enabled"
+                  v-model:limits="settings.automation.travel_auto_limits"
+                  v-model:reserves="settings.automation.travel_auto_reserves"
+                  :currencies="[{ id: '1001', name: '金币' }, { id: '1002', name: '点券' }, { id: '1004', name: '钻石' }]"
+                />
               </template>
             </div>
 
@@ -722,7 +627,12 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
             <div class="auto-list">
               <div class="auto-row auto-row--expandable">
                 <BaseSwitch v-model="settings.automation.travel_auto_invite" label="出发后自动邀请白名单好友同游" />
-                <div v-if="settings.automation.travel_auto_invite" class="auto-inline-field space-y-1.5">
+              </div>
+              <div class="auto-row">
+                <BaseSwitch v-model="settings.automation.travel_auto_join" label="自动接受白名单好友同游邀请" />
+              </div>
+              <div v-if="settings.automation.travel_auto_invite || settings.automation.travel_auto_join" class="auto-row auto-row--expandable">
+                <div class="auto-inline-field space-y-1.5">
                   <BaseInput
                     :model-value="travelInviteUidsText"
                     label="同游好友 UID 白名单"
@@ -730,18 +640,18 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
                     @update:model-value="updateTravelInviteUids"
                   />
                   <p class="auto-meta">
-                    已识别 <strong>{{ travelWhitelistCount }}</strong> 个有效 UID，留空不邀请。
+                    已识别 <strong>{{ travelWhitelistCount }}</strong> 个有效 UID，优先选择本用户已在线账号。留空不自动同游。
                   </p>
                 </div>
               </div>
             </div>
           </div>
         </div>
-      </section>
+      </details>
 
       <!-- 4. 好友互动 -->
-      <section class="auto-card farm-card">
-        <aside class="auto-card__aside">
+      <details class="auto-card farm-card">
+        <summary class="auto-card__aside">
           <div class="auto-card__identity">
             <span class="auto-card__icon auto-card__icon--blue" aria-hidden="true">
               <span class="i-carbon-user-multiple text-xl" />
@@ -750,12 +660,7 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
               好友互动
             </h4>
           </div>
-          <div class="auto-card__stats">
-            <span class="auto-pill" :class="{ 'is-active': farmFriendActive > 0 }">
-              已开启 {{ farmFriendActive }} / {{ farmFriendKeys.length }}
-            </span>
-          </div>
-        </aside>
+        </summary>
 
         <div class="auto-card__body">
           <div class="auto-section-label auto-section-label--first">
@@ -862,11 +767,11 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
             </div>
           </div>
         </div>
-      </section>
+      </details>
 
       <!-- 5. 神秘商人 -->
-      <section class="auto-card farm-card">
-        <aside class="auto-card__aside">
+      <details class="auto-card farm-card">
+        <summary class="auto-card__aside">
           <div class="auto-card__identity">
             <span class="auto-card__icon auto-card__icon--violet" aria-hidden="true">
               <span class="i-carbon-store text-xl" />
@@ -875,12 +780,7 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
               神秘商人
             </h4>
           </div>
-          <div class="auto-card__stats">
-            <span class="auto-pill" :class="{ 'is-active': farmMerchantActive > 0 }">
-              已开启 {{ farmMerchantActive }} / {{ farmMerchantKeys.length }}
-            </span>
-          </div>
-        </aside>
+        </summary>
 
         <div class="auto-card__body">
           <div class="auto-list">
@@ -919,29 +819,26 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
             </div>
           </template>
         </div>
-      </section>
+      </details>
     </div>
 
-    <div v-if="!hideSave" class="auto-save-bar">
-      <span class="auto-save-bar__summary">
-        当前已开启 <strong>{{ totalActiveCount }}</strong> 项自动控制
-      </span>
-      <div class="auto-save-bar__actions">
-        <BaseButton
-          v-if="canSaveAll"
-          variant="secondary"
-          size="sm"
-          :loading="savingAll"
-          :disabled="saving || savingAll"
-          @click="emit('saveAll')"
-        >
-          保存到所有账号
-        </BaseButton>
-        <BaseButton variant="primary" size="sm" :loading="saving" @click="emit('save')">
-          保存自动控制
-        </BaseButton>
-      </div>
-    </div>
+    <RanchConsumptionSettings v-if="inRanch && panel !== 'strategy'" v-model="settings.automation" />
+    <FireworkSettings v-if="!inRanch && panel !== 'strategy'" v-model="settings.automation" />
+    <SettingsSaveBar v-if="!hideSave">
+      <BaseButton
+        v-if="canSaveAll"
+        variant="secondary"
+        size="sm"
+        :loading="savingAll"
+        :disabled="saving || savingAll"
+        @click="emit('saveAll')"
+      >
+        保存到所有账号
+      </BaseButton>
+      <BaseButton variant="primary" size="sm" :loading="saving" @click="emit('save')">
+        保存自动控制
+      </BaseButton>
+    </SettingsSaveBar>
   </div>
 </template>
 
@@ -965,10 +862,10 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
   min-width: 0;
 }
 
-/* 1920x1080 基准：左 300px 固定标题摘要栏 + 右单列开关轨（约 880px，视线扫描自然不空旷） */
+/* 2K 基准：左 300px 固定标题摘要栏 + 右单列开关轨（约 880px，视线扫描自然不空旷） */
 .auto-card {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 0 32px;
   min-width: 0;
@@ -977,8 +874,8 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
 }
 
 .auto-card__aside {
-  position: sticky;
-  top: 16px;
+  position: relative;
+  top: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1010,8 +907,9 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
 
 .auto-card__body {
   min-width: 0;
-  padding-left: 32px;
-  border-left: 1px solid color-mix(in srgb, var(--ui-border) 70%, transparent);
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--ui-border);
 }
 
 .auto-card__icon {
@@ -1112,7 +1010,7 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
   min-width: 0;
 }
 
-/* 右侧单列开关轨：每排固定一个开关（左文字、右开关） */
+/* 每个开关的标题和控件保留在同一行。 */
 .auto-row {
   display: flex;
   align-items: center;
@@ -1134,18 +1032,6 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
   background: color-mix(in srgb, var(--ui-bg-soft) 72%, transparent);
 }
 
-.auto-row--master {
-  padding: 10px 12px;
-  margin: 0 0 4px;
-  border: 1px solid color-mix(in srgb, var(--ui-primary) 26%, var(--ui-border));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--ui-primary-soft) 36%, var(--ui-surface-solid));
-}
-
-.auto-row--master :deep(.base-switch__label) {
-  font-weight: 600;
-}
-
 .auto-row--indent {
   margin-left: 4px;
   padding-left: 16px;
@@ -1164,10 +1050,6 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
   width: 100%;
   padding-top: 2px;
   padding-bottom: 4px;
-}
-
-.auto-body--standby {
-  opacity: 0.78;
 }
 
 .auto-drawer {
@@ -1225,42 +1107,6 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
 }
 
 /* 桌面端吸底保存栏：改完任意模块随时保存，无需滚到底端 */
-.auto-save-bar {
-  position: sticky;
-  bottom: 16px;
-  z-index: 20;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 18px;
-  border: 1px solid var(--ui-border);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--ui-surface-solid) 92%, transparent);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
-}
-
-.auto-save-bar__summary {
-  font-size: 13px;
-  color: var(--ui-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.auto-save-bar__summary strong {
-  color: var(--ui-ink);
-  font-weight: 650;
-}
-
-.auto-save-bar__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-left: auto;
-}
 
 .auto-stack :deep(.base-switch) {
   width: 100%;
@@ -1279,17 +1125,17 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
 /* 中等宽度（1024px ~ 1279px）：收紧左侧导览栏宽 */
 @media (max-width: 1279px) and (min-width: 1024px) {
   .auto-card {
-    grid-template-columns: 230px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 0 24px;
     padding: 20px 22px;
   }
 
   .auto-card__body {
-    padding-left: 24px;
+    padding-left: 0;
   }
 }
 
-/* 平板与移动端（<= 1023px，含 iPhone X 375x812）：左侧摘要栏平滑收到卡片顶部，保存栏随文档流落底不遮挡底部导航 */
+/* 平板与移动端（<= 1023px，手机以 iPhone 14 为基准）：左侧摘要栏平滑收到卡片顶部，保存栏随文档流落底不遮挡底部导航 */
 @media (max-width: 1023px) {
   .auto-card {
     grid-template-columns: minmax(0, 1fr);
@@ -1316,14 +1162,6 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
     padding-left: 0;
     border-left: 0;
   }
-
-  .auto-save-bar {
-    position: static;
-    box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    background: var(--ui-surface-solid);
-  }
 }
 
 @media (max-width: 639px) {
@@ -1336,11 +1174,6 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
     min-height: 44px;
     padding: 8px 4px;
     margin: 0 -4px;
-  }
-
-  .auto-row--master {
-    padding: 10px 12px;
-    margin: 0 0 4px;
   }
 
   .auto-row--indent {
@@ -1361,24 +1194,82 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
-
-  .auto-save-bar {
-    padding: 14px;
-  }
-
-  .auto-save-bar__actions {
-    width: 100%;
-    margin-left: 0;
-  }
-
-  .auto-save-bar__actions > :deep(.n-button) {
-    flex: 1 1 130px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .auto-row {
     transition: none;
+  }
+}
+
+/* Native disclosure keeps controls and drafts mounted while sections start closed. */
+.auto-card:not([open]) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.auto-card:not([open]) .auto-card__body {
+  display: none;
+}
+.auto-card:not([open]) .auto-card__aside {
+  border: 0;
+  padding-bottom: 0;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.auto-card:not([open]) .auto-card__stats {
+  padding-left: 0;
+}
+summary.auto-card__aside {
+  position: relative;
+  top: 0;
+  cursor: pointer;
+  list-style: none;
+  padding-right: 28px;
+}
+summary.auto-card__aside::-webkit-details-marker {
+  display: none;
+}
+summary.auto-card__aside::after {
+  content: '＋';
+  position: absolute;
+  right: 0;
+  top: 18px;
+  transform: translateY(-50%);
+  color: var(--ui-muted);
+  font-size: 20px;
+  line-height: 1;
+}
+.auto-card[open] > summary.auto-card__aside::after {
+  content: '−';
+}
+summary.auto-card__aside:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 6px;
+  border-radius: 4px;
+}
+
+.auto-card__body {
+  container-type: inline-size;
+}
+
+@container (min-width: 760px) {
+  .auto-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 8px 16px;
+  }
+
+  .auto-list > .auto-row {
+    margin-inline: 0;
+    border: 1px solid var(--ui-border);
+    border-radius: 8px;
+  }
+
+  .auto-list > :not(.auto-row),
+  .auto-list > .auto-row--expandable {
+    grid-column: 1 / -1;
   }
 }
 </style>

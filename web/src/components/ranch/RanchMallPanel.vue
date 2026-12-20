@@ -79,7 +79,7 @@ const status = computed(() => {
       return { text: '', tone: 'muted' as const }
     return market.present ? { text: '仓鼠驿站今日到访，可用便便或松果兑换', tone: 'muted' as const } : { text: '仓鼠驿站当前未到访', tone: 'warning' as const }
   }
-  return { text: props.tab === 'shop' ? '牧场商店 · 购买幼崽与饲料' : '购买罐头和沙漏', tone: 'muted' as const }
+  return { text: '', tone: 'muted' as const }
 })
 /** 余额栏只列当前商品实际用到的货币。 */
 const currencies = computed(() => {

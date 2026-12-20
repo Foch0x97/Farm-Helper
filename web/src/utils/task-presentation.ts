@@ -5,6 +5,8 @@ export interface ScheduledTaskDescription {
 }
 const descriptions: Record<string, ScheduledTaskDescription> = {
   'farm/farm_push_check': { label: '土地变化检查', description: '收到土地变化通知后，检查收获和种植状态。', category: 'game' },
+  'farm/pet_guard_snapshot': { label: '宠物看护巡查', description: '检查作物成熟时间与看护宠物状态。', category: 'game' },
+  'farm/pet_guard_refresh': { label: '更新宠物看护计划', description: '配置变更后重新核对看护计划。', category: 'game' },
   'farm/farm_plant_continue': { label: '继续种植', description: '按种植间隔处理剩余地块。', category: 'game' },
   'farm/farm_check_loop': { label: '农场巡查', description: '按当前配置检查自己的农场。', category: 'game' },
   'farm/fertilizer_buy_check': { label: '化肥余量检查', description: '按购买设置检查化肥是否需要补充。', category: 'game' },

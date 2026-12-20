@@ -3,9 +3,11 @@ import type { ActivityDirectoryItemDto, ActivityGameplayKey } from '@/stores/act
 import { stellarGameplay } from './stellar'
 
 const gameplayModules: Record<ActivityGameplayKey, ActivityGameplayModule> = {
-  'pet-travel': {key:'pet-travel',defaultTab:'pet-travel',tabs:['pet-travel']},
-  maple: { key: 'maple', defaultTab: 'maple', tabs: ['maple'] },
-  stellar: stellarGameplay,
+  'qingmei': { key: 'qingmei', defaultTab: 'qingmei', tabs: ['qingmei'] },
+  'invite-gifts': { key: 'invite-gifts', defaultTab: 'invite-gifts', tabs: ['invite-gifts'] },
+  'pet-travel': { key: 'pet-travel', defaultTab: 'pet-travel', tabs: ['pet-travel'] },
+  'maple': { key: 'maple', defaultTab: 'maple', tabs: ['maple'] },
+  'stellar': stellarGameplay,
 }
 
 function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayKey | null {

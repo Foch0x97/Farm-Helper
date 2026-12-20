@@ -179,14 +179,6 @@ async function loadProto(): Promise<void> {
     types.GateMeta = root.lookupType('gatepb.Meta');
     types.EventMessage = root.lookupType('gatepb.EventMessage');
 
-    types.AutumnOperateRequest = root.lookupType('gamepb.activitypb.AutumnOperateRequest');
-    for (const name of ['MugeListReply', 'MugeOperateRequest', 'MugeOperateReply']) {
-        types[name] = root.lookupType(`gamepb.activitypb.${name}`);
-    }
-
-    types.MilkTeaOperateReply = root.lookupType('gamepb.activitypb.MilkTeaOperateReply');
-    types.MilkTeaGetGroupReply = root.lookupType('gamepb.activitypb.MilkTeaGetGroupReply');
-    types.MilkTeaOperateRequest = root.lookupType('gamepb.activitypb.MilkTeaOperateRequest');
     types.PlayerLoginRequest = root.lookupType('gamepb.userpb.PlayerLoginRequest');
     types.PlayerLoginReply = root.lookupType('gamepb.userpb.PlayerLoginReply');
     types.PlayerSceneLoginRequest = root.lookupType('gamepb.globalscenepb.PlayerSceneLoginRequest');

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseDateTimeInput from '@/components/ui/BaseDateTimeInput.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
@@ -59,29 +60,57 @@ async function loadAudit(append = false) {
 </script>
 
 <template>
-  <section class="surface-panel space-y-3 rounded-xl p-4">
-    <h3 class="font-semibold">
-      <span class="i-carbon-document mr-2" aria-hidden="true" />管理审计
-    </h3>
+  <section class="surface-panel rounded-xl p-4 space-y-3">
+    <SettingsSectionHeader title="管理审计" icon="i-carbon-document" />
     <form class="flex flex-wrap items-end gap-2" @submit.prevent="loadAudit()">
       <BaseInput v-model="actor" label="操作人" />
       <BaseSelect v-model="target" label="对象" :options="userOptions" filterable />
       <BaseDateTimeInput v-model="from" label="开始时间" :disabled="loading" />
       <BaseDateTimeInput v-model="until" label="结束时间" :disabled="loading" />
-      <BaseButton type="submit" size="sm" :loading="loading">查询</BaseButton>
+      <BaseButton type="submit" size="sm" :loading="loading">
+        查询
+      </BaseButton>
     </form>
-    <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
-    <p v-else-if="opened && !loading && !entries.length" class="text-sm text-gray-500">没有符合条件的记录</p>
+    <p v-if="error" role="alert" class="text-sm text-red-600">
+      {{ error }}
+    </p>
+    <p v-else-if="opened && !loading && !entries.length" class="text-sm text-gray-500">
+      没有符合条件的记录
+    </p>
     <div v-if="entries.length" class="overflow-x-auto">
       <table class="w-full text-left text-sm">
-        <thead><tr><th class="p-2">时间</th><th class="p-2">操作人</th><th class="p-2">操作</th><th class="p-2">对象</th><th class="p-2">详情</th></tr></thead>
+        <thead>
+          <tr>
+            <th class="p-2">
+              时间
+            </th><th class="p-2">
+              操作人
+            </th><th class="p-2">
+              操作
+            </th><th class="p-2">
+              对象
+            </th><th class="p-2">
+              详情
+            </th>
+          </tr>
+        </thead>
         <tbody>
           <tr v-for="entry in entries" :key="entry.id" class="border-t border-[var(--ui-border)]">
-            <td class="whitespace-nowrap p-2">{{ new Date(entry.at).toLocaleString() }}</td>
-            <td class="p-2">{{ entry.actor }}</td>
-            <td class="p-2">{{ entry.action }}</td>
-            <td class="p-2">{{ entry.target ? (usersById.get(entry.target) || entry.target) : '—' }}</td>
-            <td class="p-2">{{ entry.details || '—' }}</td>
+            <td class="whitespace-nowrap p-2">
+              {{ new Date(entry.at).toLocaleString() }}
+            </td>
+            <td class="p-2">
+              {{ entry.actor }}
+            </td>
+            <td class="p-2">
+              {{ entry.action }}
+            </td>
+            <td class="p-2">
+              {{ entry.target ? (usersById.get(entry.target) || entry.target) : '—' }}
+            </td>
+            <td class="p-2">
+              {{ entry.details || '—' }}
+            </td>
           </tr>
         </tbody>
       </table>

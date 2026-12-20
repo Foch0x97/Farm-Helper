@@ -187,13 +187,12 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
         const unused = feedable.filter(animal => bucketType === 1 || !animal.limited_can_used);
         const strategy = feedStage ?? (bucketType === 2 && input.normalStage === 'longest' ? 'longest' : 'any');
         const nowSeconds = getServerTimeSec();
-        const animals = unused.filter(animal => matchesFeedStage(animal, strategy, nowSeconds * 1000));
+        let animals = unused.filter(animal => matchesFeedStage(animal, strategy, nowSeconds * 1000));
         if (!animals.length) plan.message = feedable.length ? '所选动物均已使用过普通罐头，请改用有机罐头' : '当前没有可喂养的动物';
         if (unused.length && !animals.length) {
             plan.message = strategy === 'longest' ? '当前没有处于最长生长阶段的可喂养动物' : '当前没有符合罐头使用时机的动物';
         }
-        plan.payload = { targets: animalRefs(animals), bucket_type: bucketType };
-        const maxSeconds = animals.reduce((sum, animal) => {
+        const upperBoundFor = (animal: any) => {
             const config = animalMap.get(Number(animal.animal_id));
             if (!config) throw error('RANCH_CONFIG_UNKNOWN', '动物阶段配置尚未同步');
             const durations = feedDurations(config);
@@ -201,8 +200,21 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
             const remaining = Math.max(0, Math.ceil(Number(deadlines[animal.stage]) / 1000) - nowSeconds);
             const upperBound = Math.max(durations[animal.stage] || 0, Math.ceil(remaining / 3600) * 3600);
             if (!upperBound) throw error('RANCH_PRICE_UNKNOWN', '当前阶段的罐头消耗无法确认');
-            return sum + BigInt(upperBound);
-        }, 0n);
+            return BigInt(upperBound);
+        };
+        if (input.maxUseSeconds !== undefined) {
+            const cap = BigInt(quantity(input.maxUseSeconds));
+            let reserved = 0n;
+            animals = animals.filter(animal => {
+                const cost = upperBoundFor(animal);
+                if (reserved + cost > cap) return false;
+                reserved += cost;
+                return true;
+            });
+            if (!animals.length) plan.message = '剩余喂养预算或保留时长不足，跳过本轮';
+        }
+        plan.payload = { targets: animalRefs(animals), bucket_type: bucketType };
+        const maxSeconds = animals.reduce((sum, animal) => sum + upperBoundFor(animal), 0n);
         const bucketId = bucketType === 1 ? 7004 : 7003;
         const available = BigInt(balance(raw.bag, bucketId).total);
         if (animals.length && available <= 0n) throw error('RANCH_BUCKET_EMPTY', `${bucketType === 1 ? '有机罐头' : '普通罐头'}不足，请先添加罐头`);

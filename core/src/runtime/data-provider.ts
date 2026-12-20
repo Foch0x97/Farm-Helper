@@ -228,6 +228,8 @@ function createDataProvider(options: DataProviderOptions) {
         ),
         lightConstellation: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'lightConstellation'),
         claimSolarTerm: (accountRef: string, termId: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimSolarTerm', termId),
+        getInviteGifts: (accountRef:string) => callWorkerApi(resolveAccountRefId(accountRef),'getInviteGifts'),
+        exchangeInviteGift: (accountRef:string,id:unknown,count:unknown,price:unknown) => callWorkerApi(resolveAccountRefId(accountRef),'exchangeInviteGift',id,count,price),
         getCurrentQingMeiActivity: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getCurrentQingMeiActivity'),
         claimQingMeiDailySeed: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimQingMeiDailySeed'),
         startQingMeiBrew: (accountRef: string, ingredients: unknown) => callWorkerApi(resolveAccountRefId(accountRef), 'startQingMeiBrew', ingredients),
@@ -261,14 +263,6 @@ function createDataProvider(options: DataProviderOptions) {
         advanceWeatherResearch: (accountRef: string, nodeId: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'advanceWeatherResearch', nodeId)
         ),
-        getMugeActivity: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getMugeActivity'),
-        operateMugeActivity: (accountRef: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'operateMugeActivity', action, input),
-        getMilkTeaActivity: (accountRef: string, page: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'getMilkTeaActivity', page, input),
-        operateMilkTeaActivity: (accountRef: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'operateMilkTeaActivity', action, input),
-        getShareRewardActivity: (accountRef: string, activityId: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getShareRewardActivity', activityId),
-        operateShareRewardActivity: (accountRef: string, activityId: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'operateShareRewardActivity', activityId, action, input),
-        getAutumnActivity: (accountRef: string, key: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getAutumnActivity', key),
-        operateAutumnActivity: (accountRef: string, key: string, action: string, input: unknown) => callWorkerApi(resolveAccountRefId(accountRef), 'operateAutumnActivity', key, action, input),
         getFarmShops: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getFarmShops'),
         purchaseFarmShopProduct: (accountRef: string, shopId: unknown, goodsId: unknown, count: unknown, expectedOffer: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'purchaseFarmShopProduct', shopId, goodsId, count, expectedOffer)
@@ -330,6 +324,7 @@ function createDataProvider(options: DataProviderOptions) {
         markCloseFriendApplicationsViewed: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'markCloseFriendApplicationsViewed', ...args),
         getRareShop: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'getRareShop', ...args),
         purchaseRareShop: (accountRef: string, ...args: any[]) => callWorkerApi(resolveAccountRefId(accountRef), 'purchaseRareShop', ...args),
+        refreshRareShop: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'refreshRareShop'),
         getFriendRankings: (accountRef:string)=>callWorkerApi(resolveAccountRefId(accountRef),'getFriendRankings'),
         readNextRankingCareers: (accountRef:string)=>callWorkerApi(resolveAccountRefId(accountRef),'readNextRankingCareers'),
         getMysteryShop: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getMysteryShop'),
@@ -384,6 +379,7 @@ function createDataProvider(options: DataProviderOptions) {
                 if (key !== 'plantingStrategy' && key !== 'preferredSeedId') copyIfPresent(key);
             }
             copyIfPresent('automationPausedUntil');
+            copyIfPresent('runtimeOverrides');
 
             // One apply performs the only persistence for this save request.
             store.applyConfigSnapshot(snapshot, { accountId });

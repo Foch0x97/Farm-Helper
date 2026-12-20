@@ -2,16 +2,20 @@ import crypto from 'node:crypto';
 import type { Application, Request } from 'express';
 import type { AdminContext } from './context';
 import { WxLoginService } from '../../services/wx-login/service';
+import { ChannelExchangeError } from '../../services/wx-login/channels/types';
 import { MultiChannelLoginService } from '../../services/wx-login/multi-channel';
 import { hasSavedAuthorization, normalizeLoginChannel } from '../../services/wx-login/credentials';
 import type { WxLoginSession, ScanStatus } from '../../services/wx-login/service';
 import { normalizeScanConfig, scanStore, ScanStore } from '../../services/yyb-scan-store';
 import { ADMIN_OWNER_ID } from '../../models/panel-users';
+import { requireWechatScanChannel } from '../../config/scan-login-policy';
+import { canUseGamePlatform } from '../../config/game-platforms';
 import { findRenewalNoticeAccount } from '../../models/panel-notifications';
 import type { Account } from '../../types/account';
 import { getPanelUserSession } from './panel-user-sessions';
 const store = require('../../models/store');
 const { handleApiError } = require('./middleware');
+const wxScanLogger = require('../../services/logger').createModuleLogger('wechat-scan');
 
 interface Task {
     id: string; createdAt: number; status: ScanStatus | 'complete'; session: WxLoginSession;
@@ -31,11 +35,11 @@ export function mountYybScanRoutes(app: Application, ctx: AdminContext, service:
     function requireCurrentUser(req: Request) {
         const owner = getPanelUserSession(String(req.headers['x-admin-token'] || ''));
         if (!owner || owner.id !== actorId(req)) throw new Error('面板登录已失效，请重新登录');
+        if (!canUseGamePlatform(owner, 'wx')) throw new Error('管理员尚未允许此用户使用微信');
         return owner;
     }
     function requirePersonalSignup(req: Request, accountList: Account[]) {
         const owner = requireCurrentUser(req);
-        if (store.getLoginSettings?.()?.wechatQrLogin === false) throw new Error('管理员已关闭微信扫码添加');
         if (accountList.filter(account => account.ownerId === owner.id).length >= owner.accountLimit) {
             throw new Error('已达到账号配额，请先增加配额');
         }
@@ -59,6 +63,7 @@ export function mountYybScanRoutes(app: Application, ctx: AdminContext, service:
         return { account, saved };
     }
     function requireTask(id: string, req: Request): Task {
+        if (actorId(req) !== ADMIN_OWNER_ID) requireCurrentUser(req);
         const task = tasks.get(id);
         if (task?.actorId !== actorId(req)) throw new Error('二维码已失效，请重新获取');
         if (!task || !alive(task)) { if (task) destroy(task); throw new Error('二维码已失效，请重新获取'); }
@@ -85,6 +90,7 @@ export function mountYybScanRoutes(app: Application, ctx: AdminContext, service:
             for (const task of tasks.values()) if (!alive(task)) destroy(task);
             if (tasks.size + pendingCreation >= 100) throw new Error('扫码任务过多，请稍后重试');
             const actor = actorId(req);
+            if (actor !== ADMIN_OWNER_ID) requireCurrentUser(req);
             const requestedAccountId = String(req.body?.renewalAccountId || '');
             const noticeId = req.body?.renewalNoticeId;
             if (noticeId !== undefined) {
@@ -110,6 +116,7 @@ export function mountYybScanRoutes(app: Application, ctx: AdminContext, service:
                 renewal = { accountId: requestedAccountId, ownerId, createdAt: account.createdAt, vaultSession: saved.session };
                 channel = normalizeLoginChannel(saved.credentials.provider);
             }
+            requireWechatScanChannel(channel);
             pendingByActor.add(actor);
             pendingCreation++;
             let created: Awaited<ReturnType<MultiChannelLoginService['createQrSession']>>;
@@ -172,7 +179,24 @@ export function mountYybScanRoutes(app: Application, ctx: AdminContext, service:
                 if (!task.renewal && req.body?.accountId && !canManageScan(req, String(req.body.accountId))) {
                     throw new Error('此账号无法重新授权');
                 }
-                await service.confirm(task.session);
+                try {
+                    await service.confirm(task.session);
+                } catch (error) {
+                    // The confirmation may already have consumed the one-time authorization.
+                    if (alive(task)) {
+                        if (error instanceof ChannelExchangeError) {
+                            const httpStatus = /\bHTTP ([1-5]\d{2})\b/.exec(error.message)?.[1];
+                            wxScanLogger.warn('微信扫码授权失败', {
+                                channel: error.provider,
+                                stage: error.stage,
+                                httpStatus: httpStatus ? Number(httpStatus) : undefined,
+                                code: error.code ?? undefined,
+                            });
+                        }
+                        destroy(task);
+                    }
+                    throw error;
+                }
                 if (!alive(task)) throw new Error('扫码已取消或失效');
                 const credentials = task.session.credentials;
                 if (!hasSavedAuthorization(credentials)) throw new Error('未获取到可保存的微信授权，请重新扫码');
@@ -257,7 +281,15 @@ export function mountYybScanRoutes(app: Application, ctx: AdminContext, service:
                     // The saved account can be started again from the panel.
                 }
                 const savedSession = vault.get(accountId)?.session;
-                const identity = started && await ctx.provider.waitForWxIdentity?.(accountId);
+                let identity: 'accepted' | 'rejected' | 'pending' | undefined;
+                if (started) {
+                    try {
+                        identity = await ctx.provider.waitForWxIdentity?.(accountId);
+                    } catch {
+                        // Authorization is already saved. The worker still owns identity verification.
+                        identity = 'pending';
+                    }
+                }
                 if (identity === 'rejected' && existing && savedSession
                     && store.getAccounts().accounts.some((account: Account) => account.id === existing.id && account.code === code)
                     && vault.get(accountId)?.session === savedSession) {
@@ -310,7 +342,7 @@ export function mountYybScanRoutes(app: Application, ctx: AdminContext, service:
         const checkOwner=()=>{
             const account=store.getAccounts().accounts.find((a:Account)=>a.id===accountId && a.createdAt===createdAt && (a.ownerId||ADMIN_OWNER_ID)===ownerId);
             if(!account || account.platform!=='wx')throw new Error('账号归属已变化');
-            if(ownerId!==ADMIN_OWNER_ID){const owner=require('../../models/panel-users').panelUsers.list().find((u:any)=>u.id===ownerId);if(!owner?.enabled || owner.expiresAt!==null && owner.expiresAt<=Date.now())throw new Error('用户已失效');}
+            if(ownerId!==ADMIN_OWNER_ID){const owner=require('../../models/panel-users').panelUsers.list().find((u:any)=>u.id===ownerId);if(!owner?.enabled || owner.expiresAt!==null && owner.expiresAt<=Date.now() || !canUseGamePlatform(owner,'wx'))throw new Error('用户已失效或未获微信权限');}
             return account;
         };
         qrRenewals.add(accountId);
@@ -319,6 +351,7 @@ export function mountYybScanRoutes(app: Application, ctx: AdminContext, service:
             const account=checkOwner(),saved=vault.get(accountId);
             if(!saved)return;
             const channel=normalizeLoginChannel(saved.credentials.provider);
+            requireWechatScanChannel(channel);
             const created=await (service as MultiChannelLoginService).createQrSession(channel);
             session=created.session;
             const expires=Date.now()+ttl;

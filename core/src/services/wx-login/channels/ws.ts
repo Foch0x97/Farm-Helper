@@ -197,11 +197,13 @@ export function openWsPingKeepAlive(
     payload: string,
     timeoutMs: number,
     extraHeaders: Record<string, string> = {},
-    options: { keepAliveIntervalMs?: number; maxLifetimeMs?: number } = {},
+    options: { keepAliveIntervalMs?: number; maxLifetimeMs?: number; pongTimeoutMs?: number } = {},
 ): Promise<WsKeepAlive> {
     const target = parseWsUrl(rawUrl);
     const payloadBuf = Buffer.from(payload, 'utf8');
+    // 本项目订阅用于短期扫码会话，保留已验证的 15 秒间隔；不照搬上游长会话的 300 秒。
     const keepAliveIntervalMs = options.keepAliveIntervalMs ?? 15_000;
+    const pongTimeoutMs = options.pongTimeoutMs ?? 15_000;
     const maxLifetimeMs = options.maxLifetimeMs ?? 180_000;
 
     return new Promise((resolve, reject) => {
@@ -213,6 +215,7 @@ export function openWsPingKeepAlive(
         let buffer = Buffer.alloc(0);
         let handshakeTimer: ReturnType<typeof setTimeout> | undefined;
         let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+        let pongTimer: ReturnType<typeof setTimeout> | undefined;
         let lifetimeTimer: ReturnType<typeof setTimeout> | undefined;
 
         const open = target.tls
@@ -223,9 +226,11 @@ export function openWsPingKeepAlive(
         const clearTimers = () => {
             if (handshakeTimer) clearTimeout(handshakeTimer);
             if (heartbeatTimer) clearInterval(heartbeatTimer);
+            if (pongTimer) clearTimeout(pongTimer);
             if (lifetimeTimer) clearTimeout(lifetimeTimer);
             handshakeTimer = undefined;
             heartbeatTimer = undefined;
+            pongTimer = undefined;
             lifetimeTimer = undefined;
         };
 
@@ -295,9 +300,27 @@ export function openWsPingKeepAlive(
         open.on('data', (chunk: Buffer) => {
             if (closedByClient) return;
             if (settled) {
-                // 保活期间忽略后续 PONG 帧即可；若服务端发来 CLOSE(0x08) 则标记断线。
-                if (chunk.length >= 2 && (chunk[0] & 0x0F) === 0x8) {
-                    close();
+                buffer = Buffer.concat([buffer, chunk]);
+                while (buffer.length >= 2) {
+                    const opcode = buffer[0] & 0x0F;
+                    const size = buffer[1] & 0x7F;
+                    let offset = 2;
+                    let length = size;
+                    if (size === 126) {
+                        if (buffer.length < 4) return;
+                        length = buffer.readUInt16BE(2); offset = 4;
+                    } else if (size === 127) {
+                        if (buffer.length < 10) return;
+                        if (buffer.readUInt32BE(2)) { close(); return; }
+                        length = buffer.readUInt32BE(6); offset = 10;
+                    }
+                    if (length > 1024 * 1024 || buffer[1] & 0x80) { close(); return; }
+                    if (buffer.length < offset + length) return;
+                    const payload = buffer.subarray(offset, offset + length);
+                    buffer = buffer.subarray(offset + length);
+                    if (opcode === 0x8) { close(); return; }
+                    if (opcode === 0x9) open.write(encodeClientFrame(0xA, payload));
+                    if (opcode === 0xA && pongTimer) { clearTimeout(pongTimer); pongTimer = undefined; }
                 }
                 return;
             }
@@ -363,7 +386,10 @@ export function openWsPingKeepAlive(
                         return;
                     }
                     try {
+                        if (pongTimer) return;
                         open.write(encodeClientFrame(0x9, payloadBuf));
+                        pongTimer = setTimeout(() => close(), pongTimeoutMs);
+                        pongTimer.unref?.();
                     } catch {
                         close();
                     }

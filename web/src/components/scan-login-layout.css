@@ -1,0 +1,21 @@
+.scan-login-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scan-login-qr {
+  width: var(--account-qr-size, 208px);
+  height: var(--account-qr-size, 208px);
+}
+
+@media (max-height: 800px) {
+  .scan-login-panel {
+    gap: 8px;
+  }
+
+  .scan-login-stage {
+    gap: 6px;
+    padding-block: 0;
+  }
+}

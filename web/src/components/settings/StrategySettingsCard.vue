@@ -1,5 +1,6 @@
 <script setup lang="ts">
 withDefaults(defineProps<{
+  collapsible?: boolean
   title: string
   icon: string
   tone?: 'green' | 'blue' | 'violet' | 'amber'
@@ -8,8 +9,8 @@ withDefaults(defineProps<{
 </script>
 
 <template>
-  <section class="strategy-card farm-card space-y-4 rounded-2xl p-4" :class="`strategy-card--${tone}`">
-    <header class="flex items-center gap-3">
+  <component :is="collapsible ? 'details' : 'section'" class="strategy-card farm-card rounded-2xl p-4 space-y-4" :class="[`strategy-card--${tone}`, { 'strategy-card--collapsible': collapsible }]">
+    <component :is="collapsible ? 'summary' : 'header'" class="strategy-card__heading flex items-center gap-3">
       <span class="strategy-card__icon h-9 w-9 flex shrink-0 items-center justify-center rounded-lg" aria-hidden="true">
         <span class="text-xl" :class="icon" />
       </span>
@@ -21,9 +22,12 @@ withDefaults(defineProps<{
           {{ description }}
         </p>
       </div>
-    </header>
-    <slot />
-  </section>
+      <span v-if="collapsible" class="strategy-card__disclosure" aria-hidden="true" />
+    </component>
+    <div class="space-y-4">
+      <slot />
+    </div>
+  </component>
 </template>
 
 <style scoped>
@@ -62,5 +66,48 @@ withDefaults(defineProps<{
 :global(.dark) .strategy-card__icon {
   color: color-mix(in srgb, var(--strategy-accent) 56%, white);
   background-color: color-mix(in srgb, var(--strategy-accent) 22%, transparent);
+}
+
+.strategy-card--collapsible {
+  padding: 24px 28px;
+}
+.strategy-card--collapsible .strategy-card__heading {
+  position: relative;
+  min-height: 36px;
+  padding-right: 28px;
+  cursor: pointer;
+  list-style: none;
+}
+.strategy-card__heading::-webkit-details-marker {
+  display: none;
+}
+.strategy-card__heading:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 6px;
+  border-radius: 4px;
+}
+.strategy-card__disclosure::after {
+  content: '＋';
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ui-muted);
+  font-size: 20px;
+  line-height: 1;
+}
+.strategy-card--collapsible[open] .strategy-card__disclosure::after {
+  content: '−';
+}
+@media (max-width: 1023px) {
+  .strategy-card--collapsible {
+    padding: 18px;
+  }
+}
+@media (max-width: 639px) {
+  .strategy-card--collapsible {
+    padding: 16px;
+    border-radius: 14px;
+  }
 }
 </style>

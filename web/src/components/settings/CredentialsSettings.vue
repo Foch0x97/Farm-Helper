@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getApiErrorMessage } from '@/api'
+import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
@@ -76,17 +77,7 @@ async function save() {
 
 <template>
   <section id="login-credentials" ref="section" class="feature-surface credentials-card" aria-labelledby="login-credentials-title">
-    <header class="credentials-heading">
-      <span class="credentials-icon i-carbon-password" aria-hidden="true" />
-      <div class="min-w-0">
-        <h3 id="login-credentials-title" class="credentials-title">
-          用户名与密码
-        </h3>
-        <p class="credentials-detail">
-          当前用户名 <strong>{{ userStore.username }}</strong>
-        </p>
-      </div>
-    </header>
+    <SettingsSectionHeader title="用户名与密码" title-id="login-credentials-title" icon="i-carbon-password" :description="`当前用户名 ${userStore.username}`" />
 
     <p v-if="mustChangePassword" class="credentials-detail">
       当前使用默认密码，请先设置新密码。
@@ -119,27 +110,6 @@ async function save() {
 <style scoped>
 .credentials-card {
   scroll-margin-top: 1.25rem;
-}
-
-.credentials-heading {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
-}
-
-.credentials-icon {
-  flex: none;
-  margin-block-start: 0.15rem;
-  color: var(--ui-primary);
-  font-size: 1.25rem;
-}
-
-.credentials-title {
-  margin: 0 0 0.25rem;
-  color: var(--ui-ink);
-  font-size: 1rem;
-  font-weight: var(--fw-650, 650);
 }
 
 .credentials-detail {

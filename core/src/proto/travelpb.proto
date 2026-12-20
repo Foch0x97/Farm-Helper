@@ -313,9 +313,9 @@ message PlaceItemRequest {
     // 同游出发参数（2026-12-11 15:04 小号接受邀请后出发实测，请求体 68B）：
     //   4 = 邀请人 uid（1220537209），5 = 1，6 = 邀请码 uuid（与 ListReceivedInvites.field 9 一致）
     // 单人出发时三者分别为 0 / 0 / ""（28B）。
-    int64 companion_uid = 4;
-    int64 companion_flag = 5;
-    string invite_code = 6;
+    optional int64 companion_uid = 4;
+    optional int64 companion_flag = 5;
+    optional string invite_code = 6;
 }
 
 message PlaceItemReply {

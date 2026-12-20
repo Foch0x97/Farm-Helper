@@ -78,6 +78,27 @@ export const useStatusStore = defineStore('status', () => {
   let reconnectDelayTimer: ReturnType<typeof setTimeout> | null = null
   let statusRequestSequence = 0
   let diamondRequestSequence = 0
+  let logsRequestSequence = 0
+
+  function resetPrivateState() {
+    disconnectRealtime()
+    statusRequestSequence++
+    diamondRequestSequence++
+    logsRequestSequence++
+    dailyGiftsSequence++
+    currentRealtimeAccountId.value = ''
+    status.value = null
+    logs.value = []
+    dailyGifts.value = null
+    dailyGiftsLoading.value = false
+    dailyGiftsError.value = ''
+    diamondBalance.value = 0
+    loading.value = false
+    error.value = ''
+    mapleMarketReceipt.value = null
+    realtimeConnected.value = false
+    realtimeReconnectCount.value = 0
+  }
 
   function normalizeStatusPayload(input: any) {
     return (input && typeof input === 'object') ? { ...input } : {}
@@ -297,6 +318,7 @@ export const useStatusStore = defineStore('status', () => {
   async function fetchLogs(accountId: string, options: any = {}) {
     if (!accountId && options.accountId !== 'all')
       return
+    const sequence = ++logsRequestSequence
     const params: any = { limit: 100, ...options }
     const headers: any = {}
     if (accountId && accountId !== 'all') {
@@ -308,6 +330,8 @@ export const useStatusStore = defineStore('status', () => {
 
     try {
       const { data } = await api.get('/api/logs', { headers, params })
+      if (sequence !== logsRequestSequence)
+        return
       if (data.ok) {
         logs.value = data.data
         error.value = ''
@@ -394,5 +418,6 @@ export const useStatusStore = defineStore('status', () => {
     setRealtimeLogsEnabled,
     connectRealtime,
     disconnectRealtime,
+    resetPrivateState,
   }
 })

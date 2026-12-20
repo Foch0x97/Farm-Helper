@@ -88,6 +88,9 @@ function getConfigSnapshot(accountId?: unknown): AccountConfig & { ui: typeof gl
     const cfg = getAccountConfigSnapshot(accountId);
     return {
         automation: { ...cfg.automation },
+        runtimeOverrides: require('../../config/account-runtime').normalizeAccountRuntime(cfg.runtimeOverrides),
+        plantingLandOverrides: { ...(cfg.plantingLandOverrides || {}) },
+        twoByTwoRegion: [...(cfg.twoByTwoRegion || [])],
         plantingStrategy: cfg.plantingStrategy,
         preferredSeedId: cfg.preferredSeedId,
         intervals: { ...cfg.intervals },

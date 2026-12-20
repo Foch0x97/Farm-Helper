@@ -103,18 +103,17 @@ function getGuardRecallAt(): number {
 
 function getFarmWakeAt(): number {
     const recallAt = getGuardRecallAt();
-    if (!canContinueFarm(farmLoopGeneration)) return recallAt;
+    if (!farmLoopRunning || !getUserState().gid || inFarmQuietHours()) return recallAt;
     const plan = getPetGuardPlan();
     let guardAt = Infinity;
     if (plan && !guardOwnedDogId) {
         if (!plan.protect) {
-            guardAppliedKey = '';
-            guardAt = plan.startsAt;
+            guardAt = guardAppliedKey !== plan.key ? Math.max(Date.now(), guardRetryAt) : plan.startsAt;
         } else if (guardAppliedKey !== plan.key) {
             guardAt = Math.max(Date.now(), guardRetryAt);
         }
     }
-    return Math.min(maturityAt, pushCheckAt, guardAt, recallAt);
+    return Math.min(canContinueFarm(farmLoopGeneration) ? maturityAt : Infinity, pushCheckAt, guardAt, recallAt);
 }
 
 function releasePetGuard(): void {
@@ -122,7 +121,7 @@ function releasePetGuard(): void {
     guardDispatchedAt = 0;
     guardHarvestAt = Infinity;
     const plan = getPetGuardPlan();
-    guardAppliedKey = plan?.protect ? plan.key : '';
+    guardAppliedKey = plan?.key || '';
     armFarmWake();
 }
 
@@ -156,14 +155,13 @@ async function recallPetGuard(generation: number): Promise<void> {
 
 async function syncPetGuard(generation: number, manual = false): Promise<void> {
     const plan = getPetGuardPlan();
-    if (plan && !plan.protect) guardAppliedKey = '';
-    if (!plan?.protect || guardOwnedDogId || plan.key === guardAppliedKey || Date.now() < guardRetryAt) return;
+    if (!plan || guardOwnedDogId || plan.key === guardAppliedKey || Date.now() < guardRetryAt) return;
     const isCurrent = () => farmLoopRunning && generation === farmLoopGeneration && !!getUserState().gid
-        && (manual || canContinueFarm(generation)) && getPetGuardPlan()?.key === plan.key;
+        && (manual || !inFarmQuietHours()) && getPetGuardPlan()?.key === plan.key;
     if (!isCurrent()) return;
     try {
         const { applyPetMaturityGuard } = require('../pets');
-        const result = await applyPetMaturityGuard(plan.dogId, true, isCurrent, () => {
+        const result = await applyPetMaturityGuard(plan.dogId, plan.protect, isCurrent, () => {
             // 派出回包已到，即使下一次读取失败，也保留自动召回。
             if (generation !== farmLoopGeneration) return;
             guardOwnedDogId = plan.dogId;
@@ -171,6 +169,10 @@ async function syncPetGuard(generation: number, manual = false): Promise<void> {
             guardHarvestAt = Infinity;
         });
         if (generation !== farmLoopGeneration || !result) return;
+        if (plan.protect && result === 'unchanged' && !guardOwnedDogId) {
+            guardRetryAt = Date.now() + 30000;
+            return;
+        }
         guardAppliedKey = plan.key;
         guardRetryAt = 0;
     } catch (error: any) {
@@ -201,6 +203,7 @@ function armFarmWake(): void {
                     await runWithRequestClass('farm', () => recallPetGuard(generation));
                     return;
                 }
+                await runWithRequestClass('farm', () => syncPetGuard(generation));
                 if (canContinueFarm(generation)) await runWithRequestClass('farm', checkFarm);
             }, { detached: true });
         } finally {
@@ -729,6 +732,25 @@ function scheduleNextFarmCheck(delayMs: number = CONFIG.farmCheckInterval): void
     });
 }
 
+async function refreshPetGuardSnapshot(): Promise<void> {
+    const generation = farmLoopGeneration;
+    if (!farmLoopRunning || !getUserState().gid || !getAutomation().pet_maturity_guard || inFarmQuietHours()) return;
+    try {
+        await getAllLands();
+        if (farmLoopRunning && generation === farmLoopGeneration) await syncPetGuard(generation);
+    } catch (error: any) {
+        if (farmLoopRunning && generation === farmLoopGeneration)
+            logWarn('宠物', `资本模式读取土地失败: ${error.message}`, { module: 'dog', event: '资本模式', result: 'error' });
+    } finally { if (generation === farmLoopGeneration) armFarmWake(); }
+}
+
+function configurePetGuardTimer(): void {
+    farmScheduler.clear('pet_guard_snapshot');
+    if (!getAutomation().pet_maturity_guard) return;
+    farmScheduler.setIntervalTask('pet_guard_snapshot', 30_000, () =>
+        runExclusiveAutomationTask('pet_guard_snapshot', refreshPetGuardSnapshot, { detached: true }), { runImmediately: true });
+}
+
 function startFarmCheckLoop(options: { externalScheduler?: boolean } = {}): void {
     if (farmLoopRunning) return;
     farmLoopGeneration++;
@@ -738,6 +760,7 @@ function startFarmCheckLoop(options: { externalScheduler?: boolean } = {}): void
     networkEvents.on('farmHarvested', onGuardHarvest);
     networkEvents.on('landsChanged', onLandsChangedPush);
     networkEvents.on('farmSocialEventsChanged', onFarmSocialEventsChangedPush);
+    configurePetGuardTimer();
     if (!externalSchedulerMode) {
         scheduleNextFarmCheck(2000);
     }
@@ -818,6 +841,12 @@ function refreshFarmCheckLoop(delayMs: number = 200): void {
         pushCheckAt = Infinity;
     }
     updateMaturityWake();
+    if (!config.pet_maturity_guard) {
+        farmScheduler.clear('pet_guard_snapshot');
+        farmScheduler.clear('pet_guard_refresh');
+    } else if (!farmScheduler.has('pet_guard_snapshot')) configurePetGuardTimer();
+    if (config.pet_maturity_guard) farmScheduler.setTimeoutTask('pet_guard_refresh', delayMs, () =>
+        runExclusiveAutomationTask('pet_guard_refresh', refreshPetGuardSnapshot, { detached: true }));
     if (farmScheduler.has('farm_plant_continue')) {
         farmScheduler.clear('farm_plant_continue');
         schedulePlantContinuation(farmLoopGeneration, automaticPlantPacing, delayMs);

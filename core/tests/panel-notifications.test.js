@@ -91,7 +91,7 @@ test('offline and worker events go to the current owner and never use the shared
     ownerId = 'admin';
     await reminders.triggerOfflineReminder({ accountId: '1', reason: 'wx_authorization_expired' });
     assert.equal(globalReads, 1);
-    assert.equal(inbox.inbox('admin').notifications.length, 1);
+    assert.equal(inbox.inbox('admin').notifications.length, 0);
 });
 
 test('a delayed administrator notification keeps its original audience and never crosses an account transfer', async t => {
@@ -114,13 +114,15 @@ test('a delayed administrator notification keeps its original audience and never
         sendPushooMessage: async () => { global.push('send'); },
         personalPush: async token => { personal.push(token); await wait; return true; },
     });
+    const { registerRenewalQrFactory } = require('../dist/services/renewal-qr');
+    const unregister = registerRenewalQrFactory(async () => { ownerId = 'member'; await wait; });
+    t.after(unregister);
     const sent = reminder.triggerOfflineReminder({ accountId: '1', reason: 'wx_authorization_expired' });
-    assert.deepEqual(personal, ['adminSyntheticToken12']);
-    ownerId = 'member';
+    assert.deepEqual(personal, []);
     release();
     await sent;
-    assert.deepEqual(global, []);
-    assert.deepEqual(personal, ['adminSyntheticToken12']);
+    assert.deepEqual(global, ['read']);
+    assert.deepEqual(personal, []);
     assert.equal(inbox.inbox('member').notifications.length, 0);
     assert.equal(inbox.inbox('admin').notifications[0].type, 'renewal');
     assert.equal(Object.hasOwn(inbox.inbox('admin').notifications[0], 'accountCreatedAt'), false);
@@ -159,4 +161,65 @@ test('牧场广告福利只在账号归属用户的面板提醒，同日重复�
     inbox.setPreferences('member', { event: true });
     notice.notifyRanchAdBenefit('1', key, '2026-12-12');
     assert.equal(inbox.inbox('member').notifications.length, 2);
+});
+
+test('per-user notification types survive reload and select an enabled candidate independently', async t => {
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'farm-notification-types-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const file=path.join(dir,'inbox.json');const inbox=createPanelNotificationStore(file);
+    inbox.setPreferences('member',{notificationTypes:{mysteryArrival:false,mysteryPurchase:true,dailyReport:false}});
+    assert.equal(createPanelNotificationStore(file).inbox('member').preferences.notificationTypes.mysteryArrival,false);
+    assert.equal(inbox.inbox('other').preferences.notificationTypes.mysteryArrival,true);
+    const sent=[];inbox.setPushplusToken('member','syntheticPersonalToken123');
+    const service=createReloginReminderService({inbox,log(){},store:{getAccounts:()=>({accounts:[{id:'1',ownerId:'member',createdAt:1}]}),getOfflineReminder(){assert.fail('no cross-user administrator settings');}},sendPushooMessage(){assert.fail('no global push');},personalPush:async(token,title)=>{sent.push(title);return true;}});
+    await service.sendConfiguredPush({accountId:'1',candidates:[{type:'mysteryArrival',title:'到货',content:'测试'},{type:'mysteryPurchase',title:'购买',content:'测试'}]});
+    await service.sendConfiguredPush({accountId:'1',candidates:[{type:'dailyReport',title:'日报',content:'测试'}]});
+    assert.deepEqual(sent,['购买']);assert.equal(inbox.inbox('member').notifications[0].eventType,'mysteryPurchase');
+});
+
+test('activity reminders persist a four-hour owner cooldown across accounts and read acknowledgement', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-deadline-cooldown-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'inbox.json');
+    let now = 1000;
+    const store = () => createPanelNotificationStore(file, () => now);
+    const notice = { accountId: 'a', type: 'event', eventType: 'activityDeadline', dedupeKey: 'activity-end:1:100', title: '测试', text: '结束提醒' };
+    assert.ok(store().add('user', notice));
+    store().markRead('user');
+    now += 10 * 60_000;
+    assert.equal(store().add('user', { ...notice, accountId: 'b' }), null);
+    assert.ok(store().add('other', notice));
+    now = 1000 + 4 * 60 * 60_000;
+    assert.ok(store().add('user', notice));
+});
+
+test('announcements reach each ordinary user independently with external push disabled by default', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-announcement-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const inbox = createPanelNotificationStore(path.join(dir, 'inbox.json'));
+    inbox.setPreferences('a', { event: false });
+    inbox.publishAnnouncement(['a', 'b', 'a'], '测试公告', '测试内容');
+    assert.equal(inbox.inbox('a').notifications.filter(n => n.announcement).length, 1);
+    assert.equal(inbox.inbox('b').notifications.filter(n => n.announcement).length, 1);
+    assert.notEqual(inbox.inbox('a').preferences.announcementPush, true);
+    inbox.setPreferences('a', { announcementPush: true });
+    assert.equal(inbox.inbox('a').preferences.announcementPush, true);
+    inbox.markRead('a');
+    assert.equal(inbox.inbox('b').notifications[0].readAt, null);
+    assert.throws(() => inbox.publishAnnouncement(['a'], '', '测试'));
+});
+
+
+test('retrying the same announcement does not create another inbox entry', t => {
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'farm-announcement-retry-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const file=path.join(dir,'inbox.json');
+    const request='test-request-20261220';
+    const first=createPanelNotificationStore(file).publishAnnouncement(['a'],'测试','内容',request);
+    const second=createPanelNotificationStore(file).publishAnnouncement(['a','b'],'测试','内容',request);
+    assert.equal(first.published,true);
+    assert.equal(second.published,false);
+    assert.deepEqual(second.recipients,['a']);
+    assert.equal(createPanelNotificationStore(file).inbox('a').notifications.length,1);
+    assert.throws(()=>createPanelNotificationStore(file).publishAnnouncement(['a'],'修改','内容',request));
 });

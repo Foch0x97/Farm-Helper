@@ -16,7 +16,7 @@ const menu = load('../src/router/menu.ts')
 test('management tabs stay admin-only through query and remembered tab selection', () => {
  for (const key of ['official-resources','runtime-diagnostics','security-audit']) {
   assert.equal(tabs.resolveSettingsTab('general',key,null,true),key === 'security-audit' ? key : 'system')
-  assert.equal(tabs.resolveSettingsTab('general',key,key,false),'notifications')
+  assert.equal(tabs.resolveSettingsTab('general',key,key,false),'personal')
   assert.equal(tabs.resolveSettingsTab('configuration',key,key,true),'strategy')
  }
 })
@@ -40,10 +40,10 @@ test('scheduler presentation handles unknown tasks and invalid times without lea
  assert.ok(!presentation.scheduledTaskTime(Date.now()).includes('Invalid'))
 })
 
-test('ordinary users get notification and security settings only and system settings stays last for administrators', () => {
- assert.deepEqual(tabs.visibleSettingsTabs('general',false).map(tab=>tab.key),['notifications','security'])
- assert.equal(tabs.resolveSettingsTab('general','system','account',false),'notifications')
- assert.equal(tabs.resolveSettingsTab('general','security',null,false),'security')
+test('ordinary users get their own system settings and system settings stays last for both roles', () => {
+ assert.deepEqual(tabs.visibleSettingsTabs('general',false).map(tab=>tab.key),['personal'])
+ assert.equal(tabs.resolveSettingsTab('general','system','account',false),'personal')
+ assert.equal(tabs.resolveSettingsTab('general','security',null,false),'personal')
  assert.equal(tabs.visibleSettingsTabs('general',true).at(-1).key,'system')
  assert.ok(tabs.visibleSettingsTabs('general',true).some(tab=>tab.key==='notifications'))
  assert.ok(tabs.visibleSettingsTabs('general',true).some(tab=>tab.key==='security'))
@@ -53,7 +53,7 @@ test('ordinary users get notification and security settings only and system sett
 test('system tools share the system settings page and legacy entry points remain valid', () => {
  for(const key of ['runtime-diagnostics','official-resources']) {
   assert.equal(tabs.resolveSettingsTab('general',key,null,true),'system')
-  assert.equal(tabs.resolveSettingsTab('general',key,null,false),'notifications')
+  assert.equal(tabs.resolveSettingsTab('general',key,null,false),'personal')
  }
  assert.equal(tabs.resolveSettingsTab('general','notifications','official-resources',true),'notifications')
  assert.equal(tabs.visibleSettingsTabs('general',true).some(tab=>['official-resources','runtime-diagnostics'].includes(tab.key)),false)

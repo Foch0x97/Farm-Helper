@@ -4,6 +4,7 @@ import api, { getApiErrorMessage } from '@/api'
 import { useUserStore } from '@/stores/user'
 
 export interface PanelNotice {
+  announcement?: boolean
   id: string
   accountId: string
   type: 'offline' | 'renewal' | 'event'
@@ -15,6 +16,13 @@ export interface PanelNotice {
 export const useNotificationStore = defineStore('notifications', () => {
   const user = useUserStore()
   const messages = ref<PanelNotice[]>([])
+  const dismissedAnnouncements = ref<string[]>([])
+  const unreadAnnouncement = computed(() => messages.value.find(message => message.announcement
+    && message.readAt == null && !dismissedAnnouncements.value.includes(message.id)) || null)
+  function dismissAnnouncement(id: string) {
+    if (!dismissedAnnouncements.value.includes(id))
+      dismissedAnnouncements.value.push(id)
+  }
   const error = ref('')
   const hasUnread = computed(() => messages.value.some(message => message.readAt == null))
   const unread = computed(() => messages.value.filter(message => message.readAt == null).length)
@@ -54,9 +62,10 @@ export const useNotificationStore = defineStore('notifications', () => {
     revision++
     pending = null
     messages.value = []
+    dismissedAnnouncements.value = []
     error.value = ''
     if (user.token)
       void refresh(true)
   }, { immediate: true, flush: 'sync' })
-  return { messages, error, hasUnread, unread, refresh }
+  return { messages, error, hasUnread, unread, unreadAnnouncement, dismissAnnouncement, refresh }
 })

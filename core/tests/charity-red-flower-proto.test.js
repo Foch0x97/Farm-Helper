@@ -34,10 +34,15 @@ test('charity red flower reward replies decode the verified result selectors', a
         '0895e38ec6071023ba08180a160893a3011006188092b8c398feffffff01309a153801',
         'hex',
     ));
-    const fundReply = Reply.decode(Buffer.from(
-        '0895e38ec6071026d208590801121251514e43323639394d5732303236303930311a160881f1041002188092b8c398feffffff0130a3153801222c32303236303930315f63665f6634363830383363386365323761666139323730363466393236643533643462',
+    // The old fixture declared 89 payload bytes but contained 92. Keep the full payload and correct its boundary.
+    const fundBytes = Buffer.from(
+        '0895e38ec6071026d2085c0801121251514e43323639394d5732303236303930311a160881f1041002188092b8c398feffffff0130a3153801222c32303236303930315f63665f6634363830383363386365323761666139323730363466393236643533643462',
         'hex',
-    ));
+    );
+    const fundReply = Reply.decode(fundBytes);
+    const malformed = Buffer.from(fundBytes);
+    malformed[10] -= 3;
+    assert.throws(() => Reply.decode(malformed), /index out of range/);
 
     assert.equal(Number(seedReply.charity_seed_result.reward.id), 20883);
     assert.equal(Number(seedReply.charity_seed_result.reward.count), 6);

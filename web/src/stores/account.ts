@@ -56,6 +56,16 @@ export const useAccountStore = defineStore('account', () => {
   const loading = ref(false)
   const logs = ref<AccountLog[]>([])
   let accountsRequestSequence = 0
+  let logsRequestSequence = 0
+
+  function resetPrivateState() {
+    accountsRequestSequence++
+    logsRequestSequence++
+    accounts.value = []
+    logs.value = []
+    currentAccountId.value = ''
+    loading.value = false
+  }
 
   const currentAccount = computed(() =>
     accounts.value.find(a => String(a.id) === currentAccountId.value),
@@ -138,8 +148,11 @@ export const useAccountStore = defineStore('account', () => {
   }
 
   async function fetchLogs() {
+    const sequence = ++logsRequestSequence
     try {
       const res = await api.get('/api/account-logs?limit=100')
+      if (sequence !== logsRequestSequence)
+        return
       if (Array.isArray(res.data)) {
         logs.value = res.data
       }
@@ -179,6 +192,7 @@ export const useAccountStore = defineStore('account', () => {
     loading,
     logs,
     fetchAccounts,
+    resetPrivateState,
     selectAccount,
     startAccount,
     stopAccount,

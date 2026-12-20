@@ -28,7 +28,6 @@ const { mountActivityCenterRoutes } = require('./activity-center-routes');
 const { mountCommerceRoutes } = require('./commerce-routes');
 const { mountSystemUpdateRoutes } = require('./system-update-routes');
 const { readWebBuildInfo } = require('./web-version');
-const { mountQqLoginRoutes } = require('./qq-login-routes');
 const {
     setupSocketIO,
     emitRealtimeStatus: _emitStatus,
@@ -97,7 +96,7 @@ function startAdminServer(dataProvider: any): void {
                 mw = express.static(dir, {
                     setHeaders: (staticRes: any, filePath: string) => {
                         const base = path.basename(filePath).toLowerCase();
-                        if (base === 'index.html' || base === 'version.json') {
+                        if (base === 'index.html' || base === 'version.json' || base === 'sw.js' || base === 'manifest.webmanifest') {
                             setNoStoreHeaders(staticRes);
                         }
                     },
@@ -138,8 +137,11 @@ function startAdminServer(dataProvider: any): void {
 
     // Mount route modules
     mountAuthRoutes(app, ctx);
+    require('./qq-login-routes').mountQqLoginRoutes(app);
+    app.use('/api/qq-native-login', (_req: any, res: any) => {
+        res.set('Cache-Control', 'no-store').status(403).json({ ok: false, error: '内置 QQ 扫码登录已停用' });
+    });
     const closeWechatLogin = mountYybScanRoutes(app, ctx);
-    mountQqLoginRoutes(app, ctx);
     installOperationAudit(app, ctx);
     mountFarmRoutes(app, ctx);
     mountPetRoutes(app, ctx);

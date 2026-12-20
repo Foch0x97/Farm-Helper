@@ -4,6 +4,7 @@ export const PORTABLE_SETTINGS = [
     'fertilizerBuyOrganicCount', 'fertilizerBuyOrganicThresholdHours',
     'fertilizerBuyNormalCount', 'fertilizerBuyNormalThresholdHours', 'fertilizerBuyCheckIntervalMinutes',
     'emailClaimHour', 'bagSeedPriority', 'bagSeedMultiLandReservationEnabled', 'bagSeedLandTypes',
+    'plantingLandOverrides', 'twoByTwoRegion',
     'bagSeedFallbackStrategy', 'autoAcceptFriendMinLevel', 'autoAcceptRequireOwnLevel',
     'autoAcceptHarvestStealEnabled', 'autoAcceptHarvestStealHarvest', 'autoAcceptHarvestStealSteal',
 ] as const;

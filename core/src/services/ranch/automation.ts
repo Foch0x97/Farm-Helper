@@ -49,6 +49,7 @@ const FRIEND_ENTRY_RETRY_MS = 30 * 60_000;
 const MARKET_EXCHANGES = [
     { currencyId: 7002, rewardPriority: [80012, 80011], minBalance: 3n },
     { currencyId: 1008, rewardPriority: [80013, 80012, 80011], minBalance: 1n },
+    { currencyId: 1007, rewardPriority: [] as number[], minBalance: 1n },
 ].map(exchange => ({ ...exchange, key: RANCH_MARKET_SWITCH_BY_CURRENCY[exchange.currencyId] }));
 type MarketRotation = { periodDay: string; roundIndex: number; startsAt: number; endsAt: number; present: boolean };
 let marketCheckPending = true;
@@ -77,12 +78,17 @@ const FRIEND_CONTROLS: Record<string, string> = {
     stroke: 'ranch_stroke', putMosquito: 'ranch_friend_mosquito',
 };
 const enabled = (key: string) => getAutomation()[key] === true;
+const feedLogState = new Map<string, string>();
 function logCanFeed(canLabel: string, message: string, result: 'skipped' | 'ok'): void {
+    if (result === 'skipped' && feedLogState.get(canLabel) === message) return;
+    if (result === 'ok') feedLogState.delete(canLabel);
+    else feedLogState.set(canLabel, message);
     log('牧场', `${canLabel}：${message}`, {
         module: 'ranch', event: 'ranch_feed', result, accountId: process.env.FARM_ACCOUNT_ID,
     });
 }
-const canInteract = (action: string) => enabled(FRIEND_CONTROLS[action]) && !interactions.getInteractionQuotaResetAt(action);
+const canInteract = (action: string) => getAutomation().ranch_friend_enabled !== false
+    && enabled(FRIEND_CONTROLS[action]) && !interactions.getInteractionQuotaResetAt(action);
 
 function wakeRanchCheck(key: string): void {
     if (enabled(key) && !cycleStartedAt && Date.now() >= retryAt) {
@@ -145,7 +151,7 @@ function noteMarketVisit(raw: any): boolean {
 }
 const due = (state: any) => !state.doneToday && Date.now() >= (state.nextCheckAt || 0);
 
-const FRIEND_SWITCH_KEYS = new Set(Object.values(FRIEND_CONTROLS));
+const FRIEND_SWITCH_KEYS = new Set(['ranch_friend_enabled', ...Object.values(FRIEND_CONTROLS)]);
 const OCCASIONAL_OWN_SWITCHES = new Set([
     'ranch_task', 'ranch_illustrated', 'ranch_share', 'ranch_daily_benefit', 'ranch_activate_shed',
     'ranch_grass_buy', 'ranch_market_organic', ...RANCH_MARKET_SWITCH_KEYS,
@@ -174,7 +180,8 @@ function getPatrolPlan(auto: RanchAutomationConfig, now: number) {
     const strokeReset = auto.ranch_stroke ? interactions.getInteractionQuotaResetAt('stroke') : 0;
     const mosquitoReset = auto.ranch_friend_mosquito ? interactions.getInteractionQuotaResetAt('putMosquito') : 0;
     const friendWork = Object.keys(FRIEND_CONTROLS).some(canInteract);
-    const friendAvailableAt = friendWork ? 0 : Math.min(strokeReset || Infinity, mosquitoReset || Infinity);
+    const friendAvailableAt = auto.ranch_friend_enabled === false ? Infinity
+        : friendWork ? 0 : Math.min(strokeReset || Infinity, mosquitoReset || Infinity);
     const regularOwnWork = RANCH_SWITCH_KEYS.some((key: string) => !FRIEND_SWITCH_KEYS.has(key)
         && !OCCASIONAL_OWN_SWITCHES.has(key) && auto[key as keyof RanchAutomationConfig] === true);
     const ownWork = regularOwnWork || auto.ranch_activate_shed && shedCheckPending
@@ -357,6 +364,18 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                     checkpoint(action === 'exchange');
                     let label = action;
                     try {
+                        if (action === 'feed') {
+                            const policy = getAutomation();
+                            const kind = input.bucketType === 2 ? 'normal' : 'organic';
+                            const currency = input.bucketType === 2 ? 7003 : 7004;
+                            const stock = available(currency) - BigInt(policy[`ranch_can_keep_${kind}_minutes`] || 0) * 60n;
+                            const budget = policy.ranch_can_limits_enabled
+                                ? BigInt(policy[`ranch_can_daily_${kind}_minutes`] || 0) * 60n
+                                    - require('../automatic-spending').currentAutomaticSpending().usage('ranch-cans', String(currency)) : stock;
+                            const usable = stock < budget ? stock : budget;
+                            if (policy.ranch_can_limits_enabled || policy[`ranch_can_keep_${kind}_minutes`] > 0)
+                                input = { ...input, maxUseSeconds: (usable > 0n ? usable : 0n).toString() };
+                        }
                         const quote = await prepareAction(action, input, feedStage);
                         label = quote.label;
                         if (quote.skipped || currency && quote.costItems.some((cost: any) => cost.id !== currency)
@@ -370,11 +389,34 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                         checkpoint(action === 'exchange');
                         if (stocking) lastStockingAt = Date.now();
                         const parent = getAmbientSendContext();
-                        const result = await runWithSendContext({
+                        const perform = () => runWithSendContext({
                             check: (service: string, method: string) => parent?.check(service, method) || (isEnabled() ? null
                                 : Object.assign(new Error('牧场操作设置已变化'), { code: 'RANCH_AUTOMATION_DISABLED' })),
                             onSent: (service: string, method: string) => parent?.onSent(service, method),
                         }, () => operate(action, { ...input, expected: quote.expected }, feedStage));
+                        const spending = action === 'exchange' || action === 'feed'
+                            ? require('../automatic-spending').currentAutomaticSpending() : null;
+                        let result: any;
+                        if (spending && quote.costItems.length) {
+                            const settings = getAutomation();
+                            const costs = Object.fromEntries(quote.costItems.map((item: any) => [String(item.id), String(item.count)]));
+                            const names: Record<string, string> = { 7002: 'poop', 1007: 'ticket', 1008: 'pinecone', 7003: 'normal', 7004: 'organic' };
+                            const balances = Object.fromEntries(Object.keys(costs).map(id => [id, available(Number(id)).toString()]));
+                            const reserve = (id: string) => action === 'feed'
+                                ? Number(settings[`ranch_can_keep_${names[id]}_minutes`] || 0) * 60 : Number(settings[`ranch_market_keep_${names[id]}`] || 0);
+                            const limit = (id: string) => action === 'feed'
+                                ? Number(settings[`ranch_can_daily_${names[id]}_minutes`] || 0) * 60 : Number(settings[`ranch_market_daily_${names[id]}`] || 0);
+                            const limited = action === 'feed' ? settings.ranch_can_limits_enabled : settings.ranch_market_budget_enabled;
+                            const rotationKey = `${input.marketRotation?.periodDay}:${input.marketRotation?.roundIndex}:${input.goodsId}`;
+                            result = await spending.spend({ scope: action === 'feed' ? 'ranch-cans' : 'ranch-market',
+                                target: action === 'feed' ? `bucket:${input.bucketType}` : rotationKey,
+                                once: action === 'exchange' && settings.ranch_market_all_goods === true,
+                                costs, balances, reserves: Object.fromEntries(Object.keys(costs).map(id => [id, reserve(id)])),
+                                limits: limited ? Object.fromEntries(Object.keys(costs).map(id => [id, limit(id)])) : undefined,
+                            }, perform, (receipt: any) => Array.isArray(receipt.costs)
+                                ? Object.fromEntries(receipt.costs.map((cost: any) => [String(cost.id), String(cost.count)])) : null);
+                        }
+                        else result = await perform();
                         completedSteps.add(step);
                         markStep(action);
                         if (result.status === 'skipped') {
@@ -395,7 +437,7 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                         // 状态或余额变化交给下一次巡查重新报价；已发出但结果未知的写入由持久账本保护。
                         const canBucketFull = action === 'useCan' && error.code === 1003002
                             && /罐头容器已(?:达到上限|满)/.test(error.errorMessage ?? error.message);
-                        if (canBucketFull || ['INSUFFICIENT_BALANCE', 'RESERVE_PROTECTED', 'PENDING_CONFIRMATION', 'RANCH_OFFER_CHANGED', 'RANCH_EXCHANGE_UNAVAILABLE', 'GOODS_UNAVAILABLE', 'RANCH_STATE_CHANGED'].includes(error.code)) {
+                        if (canBucketFull || ['AUTO_SPENDING_BLOCKED', 'INSUFFICIENT_BALANCE', 'RESERVE_PROTECTED', 'PENDING_CONFIRMATION', 'RANCH_OFFER_CHANGED', 'RANCH_EXCHANGE_UNAVAILABLE', 'GOODS_UNAVAILABLE', 'RANCH_STATE_CHANGED'].includes(error.code)) {
                             if (action === 'claimIllustrated' && error.code === 'RANCH_OFFER_CHANGED') pendingBookKinds.add(input.kind);
                             completedSteps.add(step);
                             markStep(action);
@@ -435,17 +477,27 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                         for (const { key, currencyId, rewardPriority } of MARKET_EXCHANGES) {
                             if (!enabled(key)) continue;
                             const goods = current.goods.filter((entry: any) => entry.available && Number(entry.price.id) === currencyId
-                                && BigInt(entry.price.count) > 0n && rewardPriority.includes(Number(entry.reward.id)));
+                                && BigInt(entry.price.count) > 0n && (getAutomation().ranch_market_all_goods || rewardPriority.includes(Number(entry.reward.id))));
                             goods.sort((a: any, b: any) => rewardPriority.indexOf(Number(a.reward.id)) - rewardPriority.indexOf(Number(b.reward.id)));
                             for (const good of goods) {
                                 while (enabled(key) && good.remaining !== 0 && marketIsOpen(rotation)) {
                                     const stock = available(currencyId);
-                                    const count = affordable(good, Math.min(good.remaining ?? 2147483647, 2147483647));
+                                    const policy = getAutomation();
+                                    const currencyName = ({ 7002: 'poop', 1007: 'ticket', 1008: 'pinecone' } as any)[currencyId];
+                                    const usable = stock - BigInt(policy[`ranch_market_keep_${currencyName}`] || 0);
+                                    const budget = require('../automatic-spending').currentAutomaticSpending();
+                                    const remaining = policy.ranch_market_budget_enabled
+                                        ? BigInt(policy[`ranch_market_daily_${currencyName}`] || 0) - budget.usage('ranch-market', String(currencyId)) : usable;
+                                    const safe = usable < remaining ? usable : remaining;
+                                    const affordableBudget = safe > 0n ? Number(safe / BigInt(good.price.count)) : 0;
+                                    const count = Math.min(affordableBudget, affordable(good, Math.min(good.remaining ?? 2147483647,
+                                        policy.ranch_market_all_goods ? policy.ranch_market_per_goods : 2147483647)));
                                     if (count < 1) break;
                                     const exchanged = await act(key, 'exchange', { goodsId: good.id, count, marketRotation: rotation },
                                         currencyId, `${runId}:${good.id}:${stock}`, Number(good.reward.id));
                                     if (!exchanged) break;
                                     if (good.remaining !== null) good.remaining = Math.max(0, good.remaining - count);
+                                    if (getAutomation().ranch_market_all_goods) break;
                                 }
                             }
                         }
@@ -584,7 +636,13 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                 await phase('cans', async () => {
                     if (enabled('ranch_fill_cans')) {
                         for (const item of inventory(raw).filter((item: any) => item.can && !item.locked)) {
-                            const count = Number(BigInt(item.count) < available(item.id) ? BigInt(item.count) : available(item.id));
+                            const kind = item.can.feed_type === '有机罐头' ? 'organic' : 'normal';
+                            const sameKindIds = new Set<number>(inventory(raw).filter((row: any) => row.can && !row.locked
+                                && row.can.feed_type === item.can.feed_type).map((row: any) => Number(row.id)));
+                            const total = [...sameKindIds].reduce((sum, id) => sum + available(id), 0n);
+                            const spare = total - BigInt(getAutomation()[`ranch_can_keep_${kind}_items`] || 0);
+                            const usable = available(item.id) < spare ? available(item.id) : spare;
+                            const count = Number(BigInt(item.count) < usable ? BigInt(item.count) : usable);
                             if (count > 0) await act('ranch_fill_cans', 'useCan', { uid: item.uid, count });
                         }
                     }

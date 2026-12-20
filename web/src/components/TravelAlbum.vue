@@ -2,7 +2,7 @@
 import { NCard } from 'naive-ui/es/card'
 import { NModal } from 'naive-ui/es/modal'
 import { NTab } from 'naive-ui/es/tabs'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api, { getApiErrorMessage } from '@/api'
 import PageTabs from '@/components/PageTabs.vue'
@@ -10,6 +10,7 @@ import TravelMemoryCard from '@/components/TravelMemoryCard.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import { travelAsset } from '@/utils/travel-assets'
+import { cardOrderReason, holderRequestReason } from '@/utils/travel-cards'
 
 interface TravelActionRequest {
   action: string
@@ -48,6 +49,18 @@ const holders = ref<Array<{ uid: string, name?: string, count: number, tradeable
 const holdersLoading = ref(false)
 const holdersError = ref('')
 const manualUid = ref('')
+let socialRevision = 0
+watch(() => props.accountId, () => {
+  socialRevision++
+  socialModal.value = null
+  holders.value = []
+  holdersError.value = ''
+  holdersLoading.value = false
+}, { flush: 'sync' })
+const ownedHolders = computed(() => holders.value.filter(holder => Number(holder.count) > 0))
+const socialReason = computed(() => socialModal.value
+  ? cardOrderReason(socialModal.value.mode, socialModal.value.card, props.travel.cardQuota)
+  : '')
 
 function unlock(card: any) {
   emit('action', {
@@ -107,6 +120,9 @@ function toggleDisplayCulturalCollection(item: any) {
 }
 
 async function openSocial(mode: 'request' | 'gift', card: any) {
+  if (cardOrderReason(mode, card, props.travel.cardQuota))
+    return
+  const revision = ++socialRevision
   socialModal.value = { mode, card }
   manualUid.value = ''
   holders.value = []
@@ -121,13 +137,16 @@ async function openSocial(mode: 'request' | 'gift', card: any) {
       } as any)
       if (!data?.ok)
         throw new Error(getApiErrorMessage(data, '查询好友持卡失败'))
-      holders.value = Array.isArray(data.data) ? data.data : []
+      if (revision === socialRevision)
+        holders.value = Array.isArray(data.data) ? data.data : []
     }
     catch (cause) {
-      holdersError.value = getApiErrorMessage(cause, '查询好友持卡失败')
+      if (revision === socialRevision)
+        holdersError.value = getApiErrorMessage(cause, '查询好友持卡失败')
     }
     finally {
-      holdersLoading.value = false
+      if (revision === socialRevision)
+        holdersLoading.value = false
     }
   }
 }
@@ -135,7 +154,10 @@ async function openSocial(mode: 'request' | 'gift', card: any) {
 function submitCardOrder(uid: string, nickname?: string) {
   const modal = socialModal.value
   const cleanUid = String(uid || '').trim()
-  if (!modal || !cleanUid)
+  if (!modal || !/^[1-9]\d{4,19}$/.test(cleanUid) || socialReason.value)
+    return
+  const holder = holders.value.find(row => row.uid === cleanUid)
+  if (modal.mode === 'request' && holder && holderRequestReason(holder))
     return
   const isGift = modal.mode === 'gift'
   emit('action', {
@@ -240,7 +262,7 @@ function cityMetaText(city: any) {
           :key="card.id"
           :name="card.name"
           :image="travelAsset(card.image)"
-          :subtitle="`${card.city} · ${card.star} 星${card.count > 1 ? ` · 持有 ${card.count} 张` : ''}`"
+          :subtitle="`${card.city} · ${card.star} 星 · 持有 ${Number(card.count || 0)} 张`"
           :description="card.desc"
           :status="card.isNew ? '新收录' : card.owned ? '已收藏' : '未收藏'"
           :action-label="card.owned ? undefined : card.cost ? `${card.cost} 碎片解锁` : '暂不可解锁'"
@@ -253,7 +275,8 @@ function cityMetaText(city: any) {
               block
               size="sm"
               variant="secondary"
-              :disabled="busy || (travel.cardQuota && travel.cardQuota.askLeft <= 0)"
+              :disabled="busy || !!cardOrderReason('request', card, travel.cardQuota)"
+              :title="cardOrderReason('request', card, travel.cardQuota)"
               @click="openSocial('request', card)"
             >
               向好友索要
@@ -263,11 +286,15 @@ function cityMetaText(city: any) {
               block
               size="sm"
               variant="secondary"
-              :disabled="busy || (travel.cardQuota && travel.cardQuota.giveLeft <= 0)"
+              :disabled="busy || !!cardOrderReason('gift', card, travel.cardQuota)"
+              :title="cardOrderReason('gift', card, travel.cardQuota)"
               @click="openSocial('gift', card)"
             >
               赠送多余卡
             </BaseButton>
+            <p v-if="cardOrderReason(card.owned ? 'gift' : 'request', card, travel.cardQuota)" class="feature-muted text-xs">
+              {{ cardOrderReason(card.owned ? 'gift' : 'request', card, travel.cardQuota) }}
+            </p>
           </template>
         </TravelMemoryCard>
       </div>
@@ -347,6 +374,9 @@ function cityMetaText(city: any) {
     <NModal :show="!!socialModal" @update:show="show => { if (!show) socialModal = null }">
       <NCard
         v-if="socialModal"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="socialModal.mode === 'gift' ? '赠送明信片' : '索要明信片'"
         class="max-w-md w-[calc(100vw-32px)]"
         :title="socialModal.mode === 'gift' ? `赠送明信片 · ${socialModal.card.name}` : `索要明信片 · ${socialModal.card.name}`"
         closable
@@ -359,13 +389,22 @@ function cityMetaText(city: any) {
           <p v-else-if="holdersLoading" class="feature-muted">
             正在查询持有该明信片的好友…
           </p>
-          <div v-else-if="socialModal.mode === 'request' && holders.length" class="space-y-2">
+          <p class="feature-muted">
+            自己持有 {{ Number(socialModal.card.count || 0) }} 张
+            <template v-if="socialModal.mode === 'request'">
+              · {{ ownedHolders.length }} 位好友持有
+            </template>
+          </p>
+          <p v-if="socialReason" class="feature-muted" role="status">
+            {{ socialReason }}
+          </p>
+          <div v-if="socialModal.mode === 'request' && ownedHolders.length" class="space-y-2">
             <p class="feature-muted">
               可向以下好友发起索要：
             </p>
-            <div v-for="holder in holders" :key="holder.uid" class="album-holder-row">
-              <span>{{ holder.name || holder.uid }}<small v-if="holder.count > 0" class="feature-muted">（持有 {{ holder.count }} 张）</small></span>
-              <BaseButton size="sm" :disabled="busy" @click="submitCardOrder(holder.uid, holder.name)">
+            <div v-for="holder in ownedHolders" :key="holder.uid" class="album-holder-row">
+              <span>{{ holder.name || holder.uid }}<small class="feature-muted">（持有 {{ holder.count }} 张）</small><small v-if="holderRequestReason(holder)" class="feature-muted"> · {{ holderRequestReason(holder) }}</small></span>
+              <BaseButton size="sm" :disabled="busy || !!socialReason || !!holderRequestReason(holder)" @click="submitCardOrder(holder.uid, holder.name)">
                 索要
               </BaseButton>
             </div>
@@ -376,14 +415,14 @@ function cityMetaText(city: any) {
             </p>
             <div v-for="friend in sentFriends" :key="friend.uid" class="album-holder-row">
               <span>{{ friend.nickname || friend.uid }}</span>
-              <BaseButton size="sm" :disabled="busy" @click="submitCardOrder(friend.uid, friend.nickname)">
+              <BaseButton size="sm" :disabled="busy || !!socialReason" @click="submitCardOrder(friend.uid, friend.nickname)">
                 赠送
               </BaseButton>
             </div>
           </div>
           <div class="feature-actions">
-            <BaseInput v-model="manualUid" label="或输入好友 UID" />
-            <BaseButton :disabled="busy || !manualUid.trim()" @click="submitCardOrder(manualUid)">
+            <BaseInput v-model="manualUid" label="或输入好友 UID" name="travel-card-friend" inputmode="numeric" autocomplete="off" placeholder="输入 5~20 位好友 UID…" />
+            <BaseButton :disabled="busy || !!socialReason || !/^[1-9]\d{4,19}$/.test(manualUid.trim())" @click="submitCardOrder(manualUid)">
               {{ socialModal.mode === 'gift' ? '确认赠送' : '发送索要' }}
             </BaseButton>
           </div>

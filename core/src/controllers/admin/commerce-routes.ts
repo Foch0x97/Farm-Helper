@@ -15,25 +15,6 @@ function mountCommerceRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/illustrated/claim', withAccount((accountId: string, req: Request) => ctx.provider.claimIllustratedRewards(accountId, req.body?.type)));
     app.post('/api/illustrated/clear-new', withAccount((accountId: string, req: Request) => ctx.provider.clearIllustratedNew(accountId, req.body?.fruitIds)));
 
-    app.get('/api/activities/milk-tea', withAccount((accountId: string, req: Request) => ctx.provider.getMilkTeaActivity(accountId, req.query.page || 'shop', req.query)));
-    app.get('/api/activities/muge', withAccount((accountId: string) => ctx.provider.getMugeActivity(accountId)));
-    app.post('/api/activities/muge/:action', withAccount((accountId: string, req: Request) => ctx.provider.operateMugeActivity(accountId, req.params.action, req.body)));
-    app.post('/api/activities/milk-tea/:action', withAccount((accountId: string, req: Request) => ctx.provider.operateMilkTeaActivity(accountId, req.params.action, req.body)));
-
-    app.get('/api/activities/share-reward/:activityId', withAccount((accountId: string, req: Request) => (
-        ctx.provider.getShareRewardActivity(accountId, req.params.activityId)
-    )));
-    app.post('/api/activities/share-reward/:activityId/:action', withAccount((accountId: string, req: Request) => (
-        ctx.provider.operateShareRewardActivity(accountId, req.params.activityId, req.params.action, req.body)
-    )));
-
-    app.get('/api/activities/autumn/:key', withAccount((accountId: string, req: Request) => (
-        ctx.provider.getAutumnActivity(accountId, req.params.key)
-    )));
-    app.post('/api/activities/autumn/:key/:action', withAccount((accountId: string, req: Request) => (
-        ctx.provider.operateAutumnActivity(accountId, req.params.key, req.params.action, req.body)
-    )));
-
     app.get('/api/farm-shops', withAccount((accountId: string) => ctx.provider.getFarmShops(accountId)));
     app.post('/api/farm-shops/purchase', withAccount((accountId: string, req: Request) => (
         ctx.provider.purchaseFarmShopProduct(accountId, req.body?.shopId, req.body?.goodsId, req.body?.count, req.body?.expectedOffer)

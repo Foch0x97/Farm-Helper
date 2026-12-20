@@ -63,10 +63,17 @@ async function rpc(route: string, input: any = {}, writing = false): Promise<any
     const request = types[`${type}Request`];
     const body = request.encode(request.fromObject(input)).finish();
     const context = getAmbientSendContext();
-    const reply = await network.sendMsgAsync(`gamepb.${service}`, method, body, {
-        beforeSend: () => context?.check(`gamepb.${service}`, method) || null,
-        onSent: () => { if (writing) context?.onSent(`gamepb.${service}`, method); },
-    });
+    let reply: any;
+    try {
+        reply = await network.sendMsgAsync(`gamepb.${service}`, method, body, {
+            beforeSend: () => context?.check(`gamepb.${service}`, method) || null,
+            onSent: () => { if (writing) context?.onSent(`gamepb.${service}`, method); },
+        });
+    } catch (cause: any) {
+        // 只标记本次写请求的明确拒绝；后续读取失败不能释放已发送消费的预算。
+        if (writing && cause?.name === 'GatewayError') cause.confirmedRejected = true;
+        throw cause;
+    }
     return types[replyType || `${type}Reply`].decode(reply.body);
 }
 

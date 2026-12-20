@@ -1,6 +1,6 @@
-import type { GlobalConfig, LoginSettings, OfflineReminder, SystemConfig, UIConfig } from '../../types/config';
+import type { GlobalConfig, OfflineReminder, SavedSystemConfig, UIConfig } from '../../types/config';
 import { normalizeNotificationTypes } from '../../config/notification-types';
-import { isPushChannelConfigured, readPushChannels, singlePushChannel } from '../../config/push-channels';
+import { isPushChannelConfigured, mergeAdminPushChannels, readPushChannels, singlePushChannel } from '../../config/push-channels';
 export {};
 
 const { DEFAULT_CLIENT_VERSION, DEFAULT_WX_CLIENT_VERSION, DEFAULT_TIME_ZONE, normalizeTimeZone, resolveClientVersionUpdatedAt } = require('../../config/config');
@@ -9,7 +9,6 @@ const sharedState = require('./shared-state');
 
 const {
     DEFAULT_OFFLINE_REMINDER,
-    DEFAULT_LOGIN_SETTINGS,
     globalConfig,
     normalizeAccountConfig,
     cloneAccountConfig,
@@ -31,6 +30,8 @@ function normalizeOfflineReminder(input: unknown): OfflineReminder {
         ? String(src.msg).trim()
         : DEFAULT_OFFLINE_REMINDER.msg;
     return {
+        adminChannelsUnified: src.adminChannelsUnified === true,
+        adminNotificationTypesUnified: src.adminNotificationTypesUnified === true,
         notificationTypes: normalizeNotificationTypes(src.notificationTypes),
         channels,
         channel: primary?.channel ?? DEFAULT_OFFLINE_REMINDER.channel,
@@ -66,30 +67,24 @@ function setUITheme(theme: unknown): UIConfig {
 }
 
 function getOfflineReminder(): OfflineReminder {
-    return normalizeOfflineReminder(globalConfig.offlineReminder);
-}
-
-function normalizeLoginSettings(input: unknown): LoginSettings {
-    const src: Record<string, any> = (input && typeof input === 'object') ? input as Record<string, any> : {};
-    return {
-        wechatQrLogin: typeof src.wechatQrLogin === 'boolean' ? src.wechatQrLogin : DEFAULT_LOGIN_SETTINGS.wechatQrLogin,
-        qqQrLogin: typeof src.qqQrLogin === 'boolean' ? src.qqQrLogin : DEFAULT_LOGIN_SETTINGS.qqQrLogin,
-        napCatEndpoint: typeof src.napCatEndpoint === 'string' ? src.napCatEndpoint.trim() : DEFAULT_LOGIN_SETTINGS.napCatEndpoint,
-        napCatSignature: typeof src.napCatSignature === 'string' ? src.napCatSignature.trim() : DEFAULT_LOGIN_SETTINGS.napCatSignature,
-    };
-}
-
-function getLoginSettings(): LoginSettings {
-    return normalizeLoginSettings(globalConfig.loginSettings);
-}
-
-function setLoginSettings(cfg: Partial<LoginSettings> | undefined): LoginSettings {
-    const next = normalizeLoginSettings({ ...getLoginSettings(), ...(cfg || {}) });
-    if (next.qqQrLogin && (!next.napCatEndpoint || !next.napCatSignature)) {
-        throw new Error('开启 QQ 扫码登录前，请配置 NapCat 接口地址和接口签名');
+    const current = normalizeOfflineReminder(globalConfig.offlineReminder);
+    if (current.adminChannelsUnified && current.adminNotificationTypesUnified) return current;
+    const personal = require('../personal-channels');
+    const { ADMIN_OWNER_ID } = require('../panel-users');
+    const channels = current.adminChannelsUnified ? [] : personal.readPersonalChannels(ADMIN_OWNER_ID);
+    if (!current.adminChannelsUnified && !personal.hasPersonalChannelConfiguration(ADMIN_OWNER_ID)) {
+        const token = require('../panel-notifications').panelNotifications.getPushplusToken(ADMIN_OWNER_ID);
+        if (token) channels.push({ channel: 'pushplus', token, endpoint: '', secret: '', enabled: true });
     }
-    saveGlobalConfig({ loginSettings: next });
-    return getLoginSettings();
+    const legacy = require('../panel-notifications').panelNotifications.inbox(ADMIN_OWNER_ID).preferences;
+    const notificationTypes = current.adminNotificationTypesUnified ? current.notificationTypes : {
+        ...current.notificationTypes,
+        offline: current.notificationTypes.offline && legacy.offline !== false,
+        ...legacy.event === false ? { activityDeadline: false, dailyReport: false, mysteryArrival: false, mysteryPurchase: false } : {},
+    };
+    const next = normalizeOfflineReminder({ ...current, notificationTypes, adminChannelsUnified: true, adminNotificationTypesUnified: true, channels: mergeAdminPushChannels(current.channels, channels) });
+    saveGlobalConfig({ offlineReminder: next });
+    return next;
 }
 
 function setOfflineReminder(cfg: Partial<Omit<OfflineReminder, 'notificationTypes'>> & {
@@ -126,11 +121,11 @@ function setOfflineReminder(cfg: Partial<Omit<OfflineReminder, 'notificationType
     return getOfflineReminder();
 }
 
-function getSystemConfig(): SystemConfig | null {
+function getSystemConfig(): SavedSystemConfig | null {
     return globalConfig.systemConfig ? { ...globalConfig.systemConfig } : null;
 }
 
-function setSystemConfig(config: Partial<SystemConfig> | undefined): SystemConfig | null {
+function setSystemConfig(config: Partial<SavedSystemConfig> | undefined): SavedSystemConfig | null {
     if (!config || typeof config !== 'object') return null;
     const DEFAULT_DEVICE_INFO = {
         os: 'Windows',
@@ -175,13 +170,13 @@ function setSystemConfig(config: Partial<SystemConfig> | undefined): SystemConfi
         deviceId: String((srcDevice as any).deviceId || DEFAULT_DEVICE_INFO.deviceId).trim(),
         userAgent: String((srcDevice as any).userAgent || DEFAULT_DEVICE_INFO.userAgent).trim(),
     };
-    const next: SystemConfig = {
+    const next: SavedSystemConfig = {
+        ...((config.runtimeScope || current?.runtimeScope) === 'owner' ? { runtimeScope: 'owner' as const } : {}),
         serverUrl: String(config.serverUrl ?? current?.serverUrl ?? '').trim(),
         clientVersion: deviceInfo.clientVersion,
         clientVersionUpdatedAt,
         wxClientVersion,
         wxClientVersionUpdatedAt,
-        platform: String(config.platform || current?.platform || 'qq').trim(),
         os: deviceInfo.os,
         timeZone: normalizeTimeZone(config.timeZone || current?.timeZone || DEFAULT_TIME_ZONE),
         deviceInfo,
@@ -195,18 +190,33 @@ const { loadGlobalConfig } = sharedState;
 loadGlobalConfig();
 // Apply offlineReminder normalization after load
 globalConfig.offlineReminder = normalizeOfflineReminder(globalConfig.offlineReminder);
-globalConfig.loginSettings = normalizeLoginSettings(globalConfig.loginSettings);
 if (sharedState.systemConfigMigrated && !process.env.FARM_ACCOUNT_ID) {
     saveGlobalConfig();
     sharedState.systemConfigMigrated = false;
 }
 
+function getLoginSettings() {
+    return { wechatQrLogin: true, qqQrLogin: false, napCatEndpoint: '', napCatSignature: '', ...(globalConfig.loginSettings || {}) };
+}
+function setLoginSettings(input: any) {
+    const current = getLoginSettings();
+    const next = { ...current, qqQrLogin: input.qqQrLogin === true, napCatEndpoint: String(input.napCatEndpoint || '').trim() };
+    if (input.napCatSignature) next.napCatSignature = String(input.napCatSignature).trim();
+    if (next.napCatEndpoint) {
+        const url = new URL(next.napCatEndpoint);
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('请输入有效的 HTTP/HTTPS 网关地址');
+        next.napCatEndpoint = next.napCatEndpoint.replace(/\/+$/, '');
+    }
+    if (next.qqQrLogin && (!next.napCatEndpoint || !next.napCatSignature)) throw new Error('请填写网关地址和接口签名');
+    saveGlobalConfig({ loginSettings: next });
+    return getLoginSettings();
+}
 module.exports = {
+    getLoginSettings,
+    setLoginSettings,
     saveGlobalConfig,
     getUI,
     setUITheme,
-    getLoginSettings,
-    setLoginSettings,
     getOfflineReminder,
     setOfflineReminder,
     getSystemConfig,

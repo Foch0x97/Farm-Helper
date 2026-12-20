@@ -2,14 +2,22 @@
 
 [环境要求和启动命令](../README.md#开始使用) · [面板配置](settings.md) · [数据与备份](../README.md#数据与备份)
 
-> 本指南对应 v1.3.1。Windows、Linux、macOS 与 Docker 均提供本版账户安全设置。详见[更新日志](../CHANGELOG.md)。
+> 本文的扫码与运行环境说明针对 v1.3.2。详见[更新日志](../CHANGELOG.md)。
 
 ## 首次使用
 
 1. 在运行助手的机器上打开面板，以 `admin` / `admin` 进入密码设置。保存新密码后重新登录。远程或 Docker 部署可以用 `FARM_ADMIN_INITIAL_PASSWORD` 初始化。
-2. 从左侧账号菜单选择「添加账号」，按游戏账号所属平台登录。微信选择「微信登录」，可切换应用宝、腾讯电脑管家或手游助手。QQ 扫码需先配置兼容的 [qq-miniapp-auth 服务](https://github.com/liyangpengs/qq-miniapp-auth)及签名。已取得 Code 的账号也可手动输入 Code。
+2. 从左侧账号菜单选择「添加账号」。QQ 选择「输入 Code 登录」，填写有效的 QQ 农场登录 Code。微信选择「微信登录 → 腾讯电脑管家」。应用宝、手游助手及内置 QQ 扫码暂不可用。普通用户可选平台由管理员在「用户管理」中设置。
+
+   管理员可在「通用设置 → 系统设置 → 本地 NapCat 扫码」配置外部授权网关地址和接口签名，配合 [qq-miniapp-auth](https://github.com/liyangpengs/qq-miniapp-auth) 使用。地址填写该服务的 IP 与端口（默认 8787）。开启后，有 QQ 权限的普通用户可使用 NapCat 扫码。
 3. 微信扫码时备注可留空。新增账号默认用微信昵称，编辑账号留空时保留原备注。扫码确认后看弹窗里的授权保存结果和连接状态，确认在线后再开启所需的农场、牧场和好友策略。
 4. 已保存授权的微信账号可开启掉线自动重连。默认离线 3 分钟后尝试，每次掉线最多重试 3 次。授权失效时可能需要重新扫码。
+
+## 添加到主屏幕
+
+源码新版包含主屏应用描述与项目图标。在 HTTPS 地址或本机 localhost 打开面板，可使用浏览器的安装应用或添加到主屏幕功能，以独立窗口进入助手。手机浏览器是否提供安装入口取决于系统与浏览器支持，局域网 HTTP 地址通常需要先配置 HTTPS。
+
+已安装应用沿用当前站点的登录流程，页面和游戏接口实时访问服务器；升级仍使用面板现有的新版提示。手机布局保留底部安全区域。
 
 ## Linux 后台管理
 
@@ -61,7 +69,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --no-buil
 
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| `NODE_IMAGE` | `node:20.19.6-alpine3.21` | 构建与运行的基础镜像。 |
+| `NODE_IMAGE` | `node:22.24.0-alpine` | 构建与运行的基础镜像。 |
 | `PNPM_VERSION` | `10.30.2` | 构建时安装的包管理器版本。 |
 | `NPM_REGISTRY` | `https://registry.npmjs.org/` | 构建依赖下载源。 |
 
@@ -93,3 +101,12 @@ chmod +x ./Farm-Helper-linux-x64
 ```
 
 macOS 对应使用 `Farm-Helper-macos-x64` 或 `Farm-Helper-macos-arm64`。面板默认地址为 `http://localhost:3007`，运行数据保存在程序同级目录。
+
+
+## v1.3.2 运行环境调整
+
+源码构建与部署需要 Node.js 22.12 或更新版本，推荐 22.24.0 LTS，包管理器仍为 pnpm 10.30.2。Node 18 和 Node 20 在启动前会提示升级；切换 Node 后重新执行冻结锁安装与完整构建，再使用既有启动脚本。账号和配置保持原位置。
+
+Docker 构建默认使用 node:22.24.0-alpine，现有 Compose 服务、端口和数据卷继续使用。Windows 单文件图形化版本内置 Node 22.24.0，无需自行安装 Node；首次启动解包稍慢，后续启动使用缓存。
+
+Linux/macOS 独立文件由维护中的打包器构建为 Node 22 目标，嵌入补丁版本由打包器提供。macOS 产物需要通过本机签名校验和独立运行检查后才能发布。

@@ -44,6 +44,7 @@ const draftEndpoint = ref('')
 const draftToken = ref('')
 const draftSecret = ref('')
 const draftEnabled = ref(true)
+const draftQrImages = ref(false)
 const channelTesting = ref(false)
 const channelActionError = ref('')
 
@@ -140,6 +141,7 @@ function openChannelEditor(channelValue: string, hint?: string) {
   draftToken.value = existing?.token || ''
   draftSecret.value = existing?.secret || ''
   draftEnabled.value = existing && isPushChannelConfigured(existing) ? existing.enabled : true
+  draftQrImages.value = existing?.qrImages === true
   channelActionError.value = ''
   if (hint)
     toast.info(hint)
@@ -245,6 +247,7 @@ function handleSaveChannel() {
   const normalized = normalizeChannelEntry({
     channel: editingChannel.value,
     enabled: effectiveDraftEnabled.value,
+    qrImages: draftQrImages.value,
     endpoint: usesEndpoint.value ? draftEndpoint.value.trim() : '',
     token: isDingTalk.value ? '' : draftToken.value.trim(),
     secret: isDingTalk.value ? draftSecret.value.trim() : '',
@@ -504,6 +507,10 @@ function handleClearChannel() {
           />
         </div>
 
+        <div v-if="['telegram', 'wecombot'].includes(editingChannel || '')" class="push-modal-toggle flex items-center justify-between gap-3">
+          <span class="text-sm">直接推送重新登录二维码图片</span>
+          <NSwitch v-model:value="draftQrImages" :disabled="modalBusy" aria-label="直接推送重新登录二维码图片" />
+        </div>
         <p v-if="channelActionError" role="alert" class="text-xs text-red-600 dark:text-red-400">
           {{ channelActionError }}
         </p>

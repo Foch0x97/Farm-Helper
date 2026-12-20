@@ -7,18 +7,29 @@ import { NMessageProvider } from 'naive-ui/es/message'
 import { NNotificationProvider } from 'naive-ui/es/notification'
 import { darkTheme } from 'naive-ui/es/themes'
 import { storeToRefs } from 'pinia'
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView } from 'vue-router'
 import PanelStatusBanner from '@/components/PanelStatusBanner.vue'
 import ToastContainer from '@/components/ToastContainer.vue'
+import { useAccountStore } from '@/stores/account'
 import { useAppStore } from '@/stores/app'
 import { useAppUpdateStore } from '@/stores/app-update'
+import { useSettingStore } from '@/stores/setting'
 import { useStatusStore } from '@/stores/status'
+import { useUserStore } from '@/stores/user'
 import { createNaiveThemeOverrides } from '@/ui/naive-theme'
 
 const { isDark, themeAccent } = storeToRefs(useAppStore())
 const appUpdateStore = useAppUpdateStore()
 const statusStore = useStatusStore()
+const userStore = useUserStore()
+const sessionRevision = ref(0)
+watch(() => userStore.token, () => {
+  useAccountStore().resetPrivateState()
+  statusStore.resetPrivateState()
+  useSettingStore().resetPrivateState()
+  sessionRevision.value++
+}, { flush: 'sync' })
 const { realtimeReconnecting, realtimeReconnectCount, serverWebBuildId } = storeToRefs(statusStore)
 const themeOverrides = computed(() => createNaiveThemeOverrides(isDark.value, themeAccent.value))
 
@@ -52,7 +63,7 @@ onBeforeUnmount(() => {
       <NDialogProvider>
         <NNotificationProvider placement="top-right" :max="4">
           <div class="app-shell h-screen w-screen overflow-hidden">
-            <RouterView />
+            <RouterView :key="sessionRevision" />
             <PanelStatusBanner />
             <ToastContainer />
           </div>

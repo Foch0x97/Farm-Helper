@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { normalizeNotificationTypes  } from '../config/notification-types';
+import type {NotificationTypes} from '../config/notification-types';
 import type { Account } from '../types/account';
 import { ADMIN_OWNER_ID } from './panel-users';
 import { openPanelSecret, sealPanelSecret } from './panel-secrets';
@@ -8,6 +10,8 @@ const { readJsonFileStrict, writeJsonFileAtomic } = require('../services/json-db
 
 type NotificationType = 'offline' | 'renewal' | 'event';
 interface NotificationInput {
+    announcement?: boolean;
+    eventType?: keyof NotificationTypes;
     type: NotificationType;
     accountId: string;
     accountCreatedAt?: number;
@@ -21,8 +25,10 @@ interface Notification extends NotificationInput {
     createdAt: number;
     readAt: number | null;
 }
-interface Preferences { offline: boolean; event: boolean; }
+interface Preferences { offline: boolean; event: boolean; announcementPush?: boolean; notificationTypes?: NotificationTypes; }
 interface Inbox {
+    announcements?: Array<{ requestId: string; title: string; text: string; recipients: string[] }>;
+    activityReminders?: Record<string, number>;
     notifications: Notification[];
     preferences: Record<string, Preferences>;
     pushplus?: Record<string, string>;
@@ -54,12 +60,44 @@ export function createPanelNotificationStore(filePath = getDataFile('panel-notif
     }
 
     function preferences(data: Inbox, ownerId: string): Preferences {
-        return Object.hasOwn(data.preferences, ownerId)
-            ? { ...DEFAULT_PREFERENCES, ...data.preferences[ownerId] }
-            : { ...DEFAULT_PREFERENCES };
+        const saved: Preferences = Object.hasOwn(data.preferences, ownerId) ? data.preferences[ownerId] : DEFAULT_PREFERENCES;
+        const base = { ...DEFAULT_PREFERENCES, ...saved };
+        return { ...base, notificationTypes: normalizeNotificationTypes(saved.notificationTypes || {
+            offline: base.offline,
+            activityDeadline: base.event, dailyReport: base.event, mysteryArrival: base.event, mysteryPurchase: base.event,
+        }) };
+
     }
 
     return {
+        publishAnnouncement(owners: string[], title: string, text: string, requestId?: string) {
+            if (!title.trim() || title.length > 160 || !text.trim() || text.length > 1200) throw new Error('请填写公告标题与内容，标题最多160字，内容最多1200字');
+            const data = read();
+            if (requestId !== undefined && (typeof requestId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(requestId))) throw new Error('公告请求编号无效');
+            const previous = requestId ? data.announcements?.find(entry => entry.requestId === requestId) : undefined;
+            if (previous) {
+                if (previous.title !== title.trim() || previous.text !== text.trim()) throw new Error('公告请求已用于其他内容，请重新发布');
+                return { recipients: previous.recipients, published: false };
+            }
+            const recipients = [...new Set(owners)].filter(owner => owner && owner !== ADMIN_OWNER_ID);
+            const createdAt = now();
+            for (const ownerId of recipients) {
+                const owned = data.notifications.filter(item => item.ownerId === ownerId);
+                const evicted = new Set(owned.slice(0, Math.max(0, owned.length - MAX_PER_OWNER + 1)).map(item => item.id));
+                data.notifications = data.notifications.filter(item => !evicted.has(item.id));
+                data.notifications.push({ id: randomUUID(), ownerId, announcement: true, accountId: '', type: 'event', title: title.trim(), text: text.trim(), createdAt, readAt: null });
+            }
+            if (requestId) data.announcements = [...(data.announcements || []).slice(-199), { requestId, title: title.trim(), text: text.trim(), recipients }];
+            writeJsonFileAtomic(filePath, data);
+            return { recipients, published: true };
+        },
+        deleteOwner(ownerId: string): void {
+            const data = read();
+            data.notifications = data.notifications.filter(item => item.ownerId !== ownerId);
+            delete data.preferences[ownerId];
+            if (data.sealedPushplus) delete data.sealedPushplus[ownerId];
+            writeJsonFileAtomic(filePath, data);
+        },
         inbox(ownerId: string) {
             const data = read();
             return {
@@ -97,6 +135,14 @@ export function createPanelNotificationStore(filePath = getDataFile('panel-notif
             for (const key of ['offline', 'event'] as const) {
                 if (typeof input[key] === 'boolean') result[key] = input[key];
             }
+            if (typeof input.announcementPush === 'boolean') result.announcementPush = input.announcementPush;
+            if (typeof input.offline === 'boolean') result.notificationTypes = { ...normalizeNotificationTypes(result.notificationTypes), offline: input.offline };
+            if (typeof input.event === 'boolean') result.notificationTypes = { ...normalizeNotificationTypes(result.notificationTypes), activityDeadline:input.event, dailyReport:input.event, mysteryArrival:input.event, mysteryPurchase:input.event };
+            if (input.notificationTypes && typeof input.notificationTypes === 'object' && !Array.isArray(input.notificationTypes)) {
+                const patch = input.notificationTypes as Partial<NotificationTypes>;
+                if (Object.values(patch).some(value => typeof value !== 'boolean')) throw new Error('通知类型设置无效');
+                result.notificationTypes = normalizeNotificationTypes({ ...result.notificationTypes, ...patch });
+            }
             Object.defineProperty(data.preferences, ownerId, { value: result, enumerable: true, configurable: true, writable: true });
             writeJsonFileAtomic(filePath, data);
             return result;
@@ -105,13 +151,25 @@ export function createPanelNotificationStore(filePath = getDataFile('panel-notif
             if (!ownerId) return null;
             const data = read();
             const option = input.type === 'event' ? 'event' : 'offline';
-            if (!preferences(data, ownerId)[option]) return null;
+            const prefs = preferences(data, ownerId);
+            if (input.eventType) {
+                if (ownerId !== ADMIN_OWNER_ID && !prefs.notificationTypes?.[input.eventType]) return null;
+            } else if (!prefs[option]) return null;
             const title = String(input.title).slice(0, 160);
             const text = String(input.text).slice(0, 1200);
             const time = now();
+            const activityKey = input.eventType === 'activityDeadline'
+                ? JSON.stringify([ownerId, input.dedupeKey || text]) : '';
+            if (activityKey) {
+                const last = data.activityReminders?.[activityKey]
+                    ?? [...data.notifications].reverse().find(item => item.ownerId === ownerId
+                        && item.eventType === 'activityDeadline' && (input.dedupeKey ? item.dedupeKey === input.dedupeKey : item.text === text))?.createdAt;
+                if (last !== undefined && time - last < 4 * 60 * 60_000) return null;
+            }
             if (input.dedupeKey && data.notifications.some(item => item.ownerId === ownerId
                 && item.type === input.type && item.accountId === input.accountId
-                && item.accountCreatedAt === input.accountCreatedAt && item.dedupeKey === input.dedupeKey)) return null;
+                && item.accountCreatedAt === input.accountCreatedAt && item.dedupeKey === input.dedupeKey
+                && !activityKey)) return null;
             if (input.type !== 'event' && data.notifications.some(item => item.ownerId === ownerId
                 && item.type === input.type && item.accountId === input.accountId
                 && item.accountCreatedAt === input.accountCreatedAt && item.text === text
@@ -123,10 +181,15 @@ export function createPanelNotificationStore(filePath = getDataFile('panel-notif
             }
             const item = {
                 id: randomUUID(), ownerId, accountId: input.accountId, title, text,
-                type: input.type, createdAt: time, readAt: null,
+                type: input.type, eventType: input.eventType, createdAt: time, readAt: null,
                 accountCreatedAt: input.accountCreatedAt, dedupeKey: input.dedupeKey,
             };
             data.notifications.push(item);
+            if (activityKey) {
+                data.activityReminders = Object.fromEntries(Object.entries(data.activityReminders || {})
+                    .filter(([, sentAt]) => time - sentAt < 4 * 60 * 60_000));
+                data.activityReminders[activityKey] = time;
+            }
             writeJsonFileAtomic(filePath, data);
             return item.id;
         },

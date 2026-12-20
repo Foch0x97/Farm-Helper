@@ -426,9 +426,33 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
     });
 
     const notificationOwner = (req: Request) => (req as any).panelUser?.id || ADMIN_OWNER_ID;
+    app.post('/api/admin/announcements', authRequired, async (req: Request, res: Response) => {
+        const title = req.body?.title;
+        const text = req.body?.text;
+        if (typeof title !== 'string' || typeof text !== 'string' || !title.trim() || title.length > 160 || !text.trim() || text.length > 1200)
+            return res.status(400).json({ ok: false, error: '请填写公告标题与内容，标题最多160字，内容最多1200字' });
+        try {
+            const { recipients, published } = panelNotifications.publishAnnouncement(panelUsers.list().map(user => user.id), title, text, req.body?.requestId);
+            if (!published) return res.json({ ok: true, data: { recipients: recipients.length, pushFailures: 0, alreadyPublished: true } });
+            const push = require('../../services/push');
+            const results = await Promise.allSettled(recipients.map(async owner => {
+                if (!panelNotifications.inbox(owner).preferences.announcementPush) return;
+                const channels = require('../../models/personal-channels').readPersonalChannels(owner).filter((channel: any) => channel.enabled);
+                const deliveries = await push.sendPushChannels(channels, { title, content: text });
+                if (deliveries.some((delivery: any) => !delivery.ok)) throw new Error('推送失败');
+            }));
+            return res.json({ ok: true, data: { recipients: recipients.length, pushFailures: results.filter(result => result.status === 'rejected').length } });
+        } catch (error) { return handleApiError(res, error); }
+    });
     app.get('/api/user/notifications', (req: Request, res: Response) => {
         try {
-            return res.json({ ok: true, data: panelNotifications.inbox(notificationOwner(req)) });
+            const owner = notificationOwner(req);
+            const data = panelNotifications.inbox(owner);
+            if (owner === ADMIN_OWNER_ID) {
+                const notificationTypes = require('../../config/notification-types').normalizeNotificationTypes(require('../../models/store').getOfflineReminder()?.notificationTypes);
+                data.preferences = { ...data.preferences, notificationTypes, offline:notificationTypes.offline, event:Object.entries(notificationTypes).some(([key,value])=>key!=='offline' && value) };
+            }
+            return res.json({ ok: true, data });
         } catch (error) {
             return handleApiError(res, error);
         }
@@ -446,7 +470,16 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
     });
     app.patch('/api/user/notifications/preferences', (req: Request, res: Response) => {
         try {
-            return res.json({ ok: true, data: panelNotifications.setPreferences(notificationOwner(req), req.body || {}) });
+            const owner = notificationOwner(req);
+            const input = req.body || {};
+            const data = panelNotifications.setPreferences(owner, input);
+            if (owner === ADMIN_OWNER_ID) {
+                const notificationTypes = { ...(input.notificationTypes || {}) };
+                if (typeof input.offline === 'boolean') notificationTypes.offline = input.offline;
+                if (typeof input.event === 'boolean') for (const key of ['activityDeadline','dailyReport','mysteryArrival','mysteryPurchase']) notificationTypes[key] = input.event;
+                data.notificationTypes = require('../../models/store').setOfflineReminder({notificationTypes}).notificationTypes;
+            }
+            return res.json({ ok: true, data });
         } catch (error) {
             return handleApiError(res, error);
         }
@@ -665,6 +698,27 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
         } catch (error) {
             return handleUserError(res, error);
         }
+    });
+
+    app.post('/api/admin/users/delete-batch', authRequired, async (req: Request, res: Response) => {
+        try {
+            const ids = req.body?.ids;
+            if (!Array.isArray(ids) || !ids.length || ids.length > 50 || ids.some(id => typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id)))
+                return res.status(400).json({ ok: false, error: '每次请选择 1 至 50 个普通用户' });
+            const selected = new Set<string>(ids);
+            panelUsers.disableUsers(ids, adminStore.getAdminInfo().username);
+            for (const socket of ctx.io?.sockets.sockets.values() ?? []) if (selected.has(socket.data.panelUserId)) socket.disconnect(true);
+            const { deleteAccount } = require('../../models/store/accounts');
+            const accounts = getAccounts().accounts.filter((account: any) => selected.has(account.ownerId));
+            for (const account of accounts) {
+                await ctx.provider.stopAccount(account.id);
+                if (ctx.provider.isAccountRunning?.(account.id)) throw new Error('游戏账号尚未停止，请稍后重试删除');
+            }
+            for (const account of accounts) deleteAccount(account.id);
+            for (const id of selected) panelNotifications.deleteOwner(id);
+            const deleted = panelUsers.deleteUsers(ids, adminStore.getAdminInfo().username);
+            return res.json({ ok: true, data: { deleted } });
+        } catch (error) { return handleUserError(res, error); }
     });
 
     app.post('/api/admin/users/:id/revoke-sessions', (req: Request, res: Response) => {

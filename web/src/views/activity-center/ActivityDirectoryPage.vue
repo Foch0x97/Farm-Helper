@@ -332,12 +332,10 @@ const pastOpen = ref(false)
 const pickerSummary = computed(() => {
   if (!hasActivities.value)
     return '按当前账号读取活动'
-  const activeCount = currentActivities.value.filter(activity => activityStatus(activity) === 'active').length
-  const upcomingCount = currentActivities.value.length - activeCount
+  const activeCount = currentActivities.value.filter(activity => activityStatus(activity) === 'active').length + Number(journeyAvailable.value)
+  const upcomingCount = currentActivities.value.filter(activity => activityStatus(activity) === 'upcoming').length
   const undatedCount = standingActivities.value.filter(isUndatedStellar).length
   const parts = [`${activeCount} 个进行中`]
-  if (journeyAvailable.value)
-    parts.push('1 项宠物主题活动')
   if (upcomingCount)
     parts.push(`${upcomingCount} 个未开始`)
   if (standingActivities.value.length > undatedCount)
@@ -409,7 +407,6 @@ function openActivity(activity: ActivityDirectoryItemDto) {
         刷新
       </NButton>
     </div>
-    <PetJourneyEntry v-if="space === 'farm' && currentAccountId" @available="journeyAvailable = $event" />
     <div v-if="!currentAccountId" class="picker-state">
       <div class="i-carbon-user-avatar" />
       <strong>请先选择账号</strong>
@@ -427,20 +424,13 @@ function openActivity(activity: ActivityDirectoryItemDto) {
         重新加载
       </button>
     </div>
-    <div v-else-if="accountDataLoaded && !loading && !hasActivities" class="picker-state empty-activities">
-      <div class="i-carbon-calendar" />
-      <strong>当前无活动</strong>
-      <span>服务器暂未返回活动配置</span>
-      <button type="button" @click="load(true)">
-        刷新活动
-      </button>
-    </div>
-    <div v-else class="picker-sections">
+    <div v-if="currentAccountId" class="picker-sections">
       <section class="picker-section" aria-labelledby="current-activities-title">
         <h3 id="current-activities-title" class="picker-section__title">
-          {{ journeyAvailable ? '其他当前活动' : '当前活动' }}<small>{{ currentActivities.length }}</small>
+          当前活动<small>{{ currentActivities.length + Number(journeyAvailable) }}</small>
         </h3>
-        <div v-if="currentActivities.length" class="picker-list">
+        <div class="picker-list">
+          <PetJourneyEntry v-if="space === 'farm'" @available="journeyAvailable = $event" />
           <button
             v-for="activity in currentActivities"
             :key="activity.id"
@@ -464,8 +454,8 @@ function openActivity(activity: ActivityDirectoryItemDto) {
             </span>
           </button>
         </div>
-        <p v-else class="picker-section__empty">
-          {{ journeyAvailable ? '暂无其他进行中的限时活动' : '当前没有进行中的限时活动' }}
+        <p v-if="!loading && !currentActivities.length && !journeyAvailable" class="picker-section__empty">
+          当前没有进行中的限时活动
         </p>
 
         <!-- 常驻条目不是限时活动：用一条窄提示带挂在进行中下方，按内容宽度排列。 -->
@@ -769,7 +759,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
 .picker-list {
   width: 100%;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: 12px;
   margin: 0;
 }

@@ -19,6 +19,7 @@ const weatherActivityService = require('./weather-activity');
 const { createStellarActivityService } = require('./activity-center/stellar');
 const { createCharityActivityService } = require('./activity-center/charity');
 const { createQixiActivityService } = require('./activity-center/qixi');
+const { createInviteGiftsService } = require('./activity-center/invite-gifts');
 const { createQingMeiActivityService } = require('./activity-center/qingmei');
 const { createPetDiaryService } = require('./activity-center/pet-diary');
 const {
@@ -352,6 +353,8 @@ const {
     serializeMutation,
     getActivityCenterSnapshot,
 });
+
+const { getInviteGifts, exchangeInviteGift } = createInviteGiftsService({ types, sendMsgAsync, getActivityWindows, activityWindowIsActive, getBag, getBagItems, itemDto, int64String, positiveDecimal, businessError, serializeMutation });
 
 function readBagBalances(bagReply: any, currencyIds: string[]): Map<string, string> {
     const requestedIds = new Set(currencyIds);
@@ -1041,6 +1044,7 @@ module.exports = {
     exchangeStarSandGoods,
     lightConstellation,
     claimSolarTerm,
+    getInviteGifts, exchangeInviteGift,
     getCurrentQingMeiActivity,
     claimQingMeiDailySeed,
     startQingMeiBrew,

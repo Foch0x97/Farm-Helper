@@ -134,3 +134,14 @@ test('暂不可领时保留当天复查，确认领取后记入流水，跨天�
     assert.equal(routine.getBenefitRoutineState().doneToday, true);
     assert.equal(messages.length, 1);
 });
+
+test('renumbered free daily gifts use server daily limits and keep remaining claims available', async () => {
+    const gift = { ...good, goods_id: '2013', name: '新版每日福利', purchase_limit: { limit_type: 1, limit_count: '3', bought_count: '1' } };
+    const harness = catalogHarness({ 6: [gift] }, { purchase_limit: { limit_type: 1, limit_count: '3', bought_count: '2' } });
+    const result = await harness.service.claim();
+    assert.equal(result.claimed, false);
+    assert.equal(result.skipped, false);
+    assert.deepEqual(harness.writes, ['2013']);
+    const invalid = catalogHarness({ 6: [gift] }, { purchase_limit: { limit_type: 1, limit_count: '3', bought_count: '1' } });
+    await assert.rejects(() => invalid.service.claim(), { code: 'RANCH_RESULT_UNKNOWN' });
+});

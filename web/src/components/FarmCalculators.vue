@@ -92,7 +92,15 @@ onMounted(async () => {
         </p>
       </article>
       <article class="feature-item">
-        <h3>牧场基础投入</h3><BaseSelect v-model="animalId" label="动物" :options="(data?.animals || []).map((a: any) => ({ label: a.name, value: a.id }))" /><BaseInput v-model="animalCount" type="number" :min="1" :max="100" label="动物数量" /><p v-if="animalResult">
+        <h3>牧场基础投入</h3>
+        <BaseSelect
+          v-model="animalId"
+          label="动物"
+          :options="(data?.animals || []).map((a: any) => ({ label: a.name, value: a.id }))"
+          :show-checkmark="false"
+          filterable
+        />
+        <BaseInput v-model="animalCount" type="number" :min="1" :max="100" label="动物数量" /><p v-if="animalResult">
           完整养殖基础时长 {{ (animalResult.seconds / 3600).toFixed(2) }} 小时 · 约 {{ animalResult.grass ?? '未知' }} 份牧草 · {{ animalResult.exp }} 基础经验
         </p>
       </article>
@@ -107,3 +115,9 @@ onMounted(async () => {
     </div>
   </section>
 </template>
+
+<style scoped>
+.feature-item {
+  align-items: stretch;
+}
+</style>

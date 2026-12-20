@@ -22,6 +22,7 @@ const { mountFarmRoutes } = require('../dist/controllers/admin/farm-routes');
 const { mountFriendRoutes } = require('../dist/controllers/admin/friend-routes');
 const { mountCommerceRoutes } = require('../dist/controllers/admin/commerce-routes');
 const { mountActivityCenterRoutes } = require('../dist/controllers/admin/activity-center-routes');
+const { mountAccountRoutes } = require('../dist/controllers/admin/account-routes');
 logger.createModuleLogger = originalLogger;
 
 test('ordinary users can access all own gameplay routes while blocked from admin routes and other accounts', async t => {
@@ -40,10 +41,13 @@ test('ordinary users can access all own gameplay routes while blocked from admin
     const app = express();
     app.use(express.json());
     const stubOk = async () => ({ ok: true });
+    const settingsWrites = [];
     const provider = new Proxy({
         getAccounts,
+        resolveAccountId: id => id,
         broadcastConfig: () => {},
         getFriends: async () => [],
+        saveSettings: async (id, body) => { settingsWrites.push({ id, body }); return { saved: true, status: 'stopped' }; },
     }, {
         get(target, prop) {
             if (prop in target) return target[prop];
@@ -56,6 +60,7 @@ test('ordinary users can access all own gameplay routes while blocked from admin
     mountFriendRoutes(app, ctx);
     mountCommerceRoutes(app, ctx);
     mountActivityCenterRoutes(app, ctx);
+    mountAccountRoutes(app, ctx);
 
     const server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -82,6 +87,15 @@ test('ordinary users can access all own gameplay routes while blocked from admin
         body: body !== undefined ? JSON.stringify(body) : undefined,
     });
 
+    const runtimePatch = { runtimeOverrides: { timeZone: 'UTC', deviceInfo: { deviceId: 'test-account-only' } }, plantingLandOverrides: { red: 20001 }, twoByTwoRegion: [1, 2, 7, 8] };
+    assert.equal((await asUserA('/api/settings/save', 'POST', '1', runtimePatch)).status, 200);
+    assert.deepEqual(settingsWrites, [{ id: '1', body: runtimePatch }]);
+    for (const foreignId of ['2', '3']) {
+        assert.equal((await asUserA('/api/settings/save', 'POST', foreignId, runtimePatch)).status, 403);
+        assert.equal((await asUserA('/api/settings', 'GET', foreignId)).status, 403);
+    }
+    assert.equal(settingsWrites.length, 1);
+
     // 1. Ordinary user CAN access own gameplay endpoints previously missing from allowlist
     const ownGets = [
         '/api/activity-center/travel/trip',
@@ -96,8 +110,6 @@ test('ordinary users can access all own gameplay routes while blocked from admin
         '/api/pet-decor',
         '/api/steal-blacklist',
         '/api/plant-blacklist',
-        '/api/activities/milk-tea',
-        '/api/activities/muge',
         '/api/user/totp',
     ];
     for (const route of ownGets) {
@@ -157,4 +169,24 @@ test('ordinary users can access all own gameplay routes while blocked from admin
         headers: { 'x-admin-token': 'admin-iso-token', 'x-account-id': '1' },
     });
     assert.equal(adminRes.status, 403);
+
+    const store = require('../dist/models/store/account-config');
+    for (const [id, preferredSeedId] of [['1', 20001], ['2', 20002], ['3', 20003]]) {
+        store.ensureAccountConfig(id);
+        store.applyConfigSnapshot({ ...store.getConfigSnapshot(id), preferredSeedId }, { accountId: id });
+    }
+    const loginB = await (await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'player_b', password: 'PlayerBPass!1' }) })).json();
+    for (const [token, id, seed] of [[loginA.data.token, '1', 20001], [loginB.data.token, '2', 20002], ['admin-iso-token', '3', 20003]]) {
+        const headers = { 'x-admin-token': token, 'x-account-id': id };
+        const read = await (await fetch(`${base}/api/settings`, { headers })).json();
+        assert.equal(read.ok, true, `${id}: ${read.error}`);
+        assert.equal(read.data.preferredSeed, seed);
+        const own = await (await fetch(`${base}/api/accounts`, { headers })).json();
+        assert.deepEqual(own.data.accounts.map(account => account.id), [id]);
+        for (const other of ['1', '2', '3'].filter(value => value !== id)) {
+            for (const route of ['/api/status', '/api/settings', '/api/logs', '/api/activity-center/travel/trip']) {
+                assert.equal((await fetch(base + route, { headers: { ...headers, 'x-account-id': other } })).status, 403);
+            }
+        }
+    }
 });

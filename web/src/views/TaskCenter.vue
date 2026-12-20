@@ -10,7 +10,7 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import { useAccountResource } from '@/composables/useAccountResource'
 import { describeScheduledTask, scheduledTaskTime, taskMatchesSpace } from '@/utils/task-presentation'
 
-const { accountId, data, error, loading, busy, load, act } = useAccountResource<{ history: any[], schedules: any, routines: any, ranchPending: any[] }>('/api/task-center')
+const { accountId, data, error, loading, busy, load, act } = useAccountResource<{ history: any[], schedules: any, routines: any, ranchPending: any[], spendingPending: any[] }>('/api/task-center')
 const route = useRoute()
 const router = useRouter()
 const space = computed(() => route.meta.gameSpace === 'ranch' ? 'ranch' : 'farm')
@@ -26,13 +26,15 @@ const scheduleGroups = computed(() => [
 ].map(group => ({ ...group, tasks: schedules.value.filter(task => task.category === group.key) })).filter(group => group.tasks.length))
 const taskNames: Record<string, string> = { 'commerce:purchase': '商城与商店购买', 'placeTravelItem': '派遣宠物旅行', 'sendTravelInvite': '邀请好友同游', 'unlockTravelPass': '解锁川蜀纪行进阶奖励', 'claimTravelPass': '领取川蜀纪行奖励', 'claimTravelInitialItem': '领取旅行初始道具', 'claimTravelLetter': '领取旅行信件', 'claimTravelSettle': '领取旅行结算', 'buyTravelFood': '购买旅行食物', 'unlockTravelCard': '解锁旅行明信片', 'claimTravelAlbumReward': '领取旅行集卡进度奖励', 'giftTravelCard': '赠送旅行明信片', 'requestTravelCard': '索要旅行明信片', 'claimTravelCardGift': '收取好友赠卡', 'agreeTravelCardRequest': '同意好友求卡', 'declineTravelCardRequest': '谢绝好友求卡', 'withdrawTravelDog': '收回守护宠物', 'deployTravelDog': '派遣守护宠物', 'purchaseRareShop': '稀有商店购买', 'equipSkin': '切换场景装扮', 'buyShopGoods': '购买装扮或宠物商品', 'applyCloseFriend': '申请密友', 'acceptCloseFriend': '接受密友申请', 'rejectCloseFriend': '拒绝密友申请', 'dissolveCloseFriend': '解除密友', 'setCloseFriendRemark': '修改密友称谓', 'claimCloseFriendReward': '领取密友奖励' }
 const reviewing = ref<any>(null)
+const spendingPending = computed(() => (data.value?.spendingPending || []).filter(row => String(row.scope).startsWith('ranch-') === (space.value === 'ranch')))
+const spendingNames: Record<string, string> = { 'travel': '旅行食物补购', 'ranch-market': '集市兑换', 'ranch-cans': '罐头使用', 'firework': '好友烟花互动' }
 watch(accountId, () => {
   reviewing.value = null
 })
 const labels: Record<string, string> = { running: '执行中', confirmed: '已确认', rejected: '已拒绝', uncertain: '待核验', reviewed: '已人工核对' }
 async function review() {
   try {
-    await act('/api/task-center/review', { id: reviewing.value.id })
+    await act('/api/task-center/review', { id: reviewing.value.id, kind: reviewing.value.kind })
     reviewing.value = null
   }
   catch { /* Error remains visible. */ }
@@ -110,6 +112,22 @@ async function review() {
           已核对游戏结果
         </BaseButton>
       </article>
+      <template v-if="spendingPending.length">
+        <h2 class="text-lg font-semibold">
+          自动消费待核验
+        </h2>
+        <article v-for="row in spendingPending" :key="row.id" class="feature-row">
+          <div class="min-w-0 flex-1">
+            <strong>{{ spendingNames[row.scope] || '自动消费' }}</strong>
+            <p class="feature-muted">
+              {{ new Date(row.createdAt).toLocaleString() }} · 已暂停重复操作，请到游戏核对结果。
+            </p>
+          </div>
+          <BaseButton variant="secondary" :disabled="busy" @click="reviewing = { ...row, kind: 'automatic-spending' }">
+            已核对游戏结果
+          </BaseButton>
+        </article>
+      </template>
       <template v-if="space === 'ranch'">
         <h2>牧场待核验</h2>
         <p v-if="!data?.ranchPending?.length" class="feature-muted">
@@ -127,13 +145,14 @@ async function review() {
         </article>
       </template>
     </section>
-    <ConfirmModal :show="!!reviewing" title="确认已核对" message="请先到游戏中核对本次操作是否已生效。确认后将解除同类操作保护；这不会再次执行原操作。" :loading="busy" @cancel="reviewing = null" @confirm="review" />
+    <ConfirmModal :show="!!reviewing" title="确认已核对" :message="reviewing?.kind === 'automatic-spending' ? '请先到游戏核对消费结果。确认后恢复后续自动处理，本次预留仍计入当日用量，不会重新发送原操作。' : '请先到游戏中核对本次操作是否已生效。确认后将解除同类操作保护；这不会再次执行原操作。'" :loading="busy" @cancel="reviewing = null" @confirm="review" />
   </div>
 </template>
 
 <style scoped>
 .scheduled-group {
   min-width: 0;
+  margin-top: 24px;
 }
 .scheduled-group h3 {
   margin-bottom: 8px;

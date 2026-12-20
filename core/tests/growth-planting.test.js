@@ -16,7 +16,7 @@ test('growth task planting uses verified tasks and the live remaining count', ()
     ])], [[20003, 2]]);
 });
 
-test('automatic planting uses task seed stock, buys the missing quantity, then resumes the normal strategy', async () => {
+async function plantingScenario(config = {}, automatic = true) {
     const filename = require.resolve('../dist/services/farm/planting');
     const localRequire = createRequire(filename);
     const module = { exports: {} };
@@ -28,6 +28,7 @@ test('automatic planting uses task seed stock, buys the missing quantity, then r
         { id: 42, item_id: 20001, unlocked: true, price: 1, conds: [{ type: 1, param: 3 }] },
     ];
     const api = {
+        getAllLands: async () => ({ lands: [1, 2, 3].map(id => ({ id, level: id === 1 ? 2 : 1, unlocked: true })) }),
         getShopInfo: async () => ({ goods_list: goods }),
         buyGoods: async (id, count) => {
             calls.push(['buy', id, count]);
@@ -42,6 +43,7 @@ test('automatic planting uses task seed stock, buys the missing quantity, then r
         '../task': { getCurrentGrowthPlantingNeeds: async () => new Map([[20003, 2]]) },
         '../warehouse': { getBagSeeds: async () => [...stock].map(([seedId, count]) => ({ seedId, count, plantSize: 1 })) },
         '../../models/store': {
+            getConfigSnapshot: () => config,
             getAutomation: () => ({ farm_growth_task_planting: true, fertilizer: 'none' }),
             getPlantingStrategy: () => 'level', getPreferredSeed: () => 0, getBagSeedPriority: () => [],
             getBagSeedMultiLandReservationEnabled: () => false, getBagSeedLandTypes: () => ({}),
@@ -65,10 +67,25 @@ test('automatic planting uses task seed stock, buys the missing quantity, then r
         module, exports: module.exports, require: name => overrides[name] ?? localRequire(name),
     }, { filename });
     const result = await module.exports.autoPlantEmptyLands([], [1, 2, 3], {
-        automatic: true, propagateErrors: true, pacing: { lastPlantAt: null, delaySeconds: 0 },
+        knownLands: [1, 2, 3].map(id => ({ id, level: id === 1 ? 2 : 1, unlocked: true })), automatic, propagateErrors: true, pacing: { lastPlantAt: null, delaySeconds: 0 },
     });
+    return { calls, result };
+}
+
+test('automatic planting uses task seed stock, buys the missing quantity, then resumes the normal strategy', async () => {
+    const { result, calls } = await plantingScenario();
     assert.deepEqual([...result.plantedLands], [1, 2, 3]);
     assert.deepEqual(calls, [
         ['plant', 20003, 1], ['buy', 41, 1], ['plant', 20003, 2], ['buy', 42, 1], ['plant', 20001, 3],
     ]);
+});
+
+test('土地指定种子优先于成长任务，先买指定红地种子；手动种植不被自动覆盖', async () => {
+    const config = { plantingLandOverrides: { red: 20001 } };
+    const { result, calls } = await plantingScenario(config);
+    assert.deepEqual([...result.plantedLands], [1, 2, 3]);
+    assert.deepEqual(calls.slice(0, 2), [['buy', 42, 1], ['plant', 20001, 1]]);
+    assert.deepEqual(calls.slice(2), [['plant', 20003, 2], ['buy', 41, 1], ['plant', 20003, 3]]);
+    const manual = await plantingScenario(config, false);
+    assert.ok(manual.calls.filter(row => row[0] === 'plant').every(row => row[1] === 20001));
 });

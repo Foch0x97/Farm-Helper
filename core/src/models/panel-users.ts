@@ -2,6 +2,10 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Database } from 'node-sqlite3-wasm';
 import { inPanelTransaction, insertAudit, readRecords, syncRecords, withPanelDatabase } from './panel-database';
 import type { AuditEntry } from './panel-database';
+import { normalizeGamePlatforms } from '../config/game-platforms';
+import type { GamePlatform } from '../config/game-platforms';
+import { normalizeAccountRuntime } from '../config/account-runtime';
+import type { AccountRuntimeOverrides } from '../config/account-runtime';
 
 const { getDataFile } = require('../config/runtime-paths');
 const { readJsonFileStrict, storageError } = require('../services/json-db');
@@ -18,9 +22,11 @@ interface PanelUser {
     accountLimit: number;
     createdAt: number;
     sessionRevision: string;
+    allowedPlatforms?: GamePlatform[];
+    runtimeOverrides?: AccountRuntimeOverrides;
 }
 
-type PublicUser = Omit<PanelUser, 'passwordHash' | 'sessionRevision'>;
+type PublicUser = Omit<PanelUser, 'passwordHash' | 'sessionRevision' | 'runtimeOverrides'>;
 type VoucherType = 'time' | 'quota';
 interface Voucher {
     id: string;
@@ -48,15 +54,15 @@ interface PanelData { users: PanelUser[]; vouchers: Voucher[]; freePools: FreeVo
 const DAY_MS = 86_400_000;
 const MAX_DATE_MS = 8_640_000_000_000_000;
 const USER_CHANGE_LABELS: Record<string, string> = {
-    enabled: '启用状态', expiresAt: '有效期', accountLimit: '账号额度',
+    enabled: '启用状态', expiresAt: '有效期', accountLimit: '账号额度', allowedPlatforms: '游戏平台',
 };
 const voucherHash = (code: string) => createHash('sha256').update(code).digest('hex');
 function publicVoucher({ hash: _hash, ...voucher }: Voucher) {
     return voucher;
 }
 
-function publicUser({ passwordHash: _hash, sessionRevision: _revision, ...user }: PanelUser): PublicUser {
-    return user;
+function publicUser({ passwordHash: _hash, sessionRevision: _revision, runtimeOverrides: _runtime, ...user }: PanelUser): PublicUser {
+    return { ...user, allowedPlatforms: normalizeGamePlatforms(user.allowedPlatforms) };
 }
 
 function normalizeUsername(value: unknown): string {
@@ -139,6 +145,7 @@ function createPanelUserStore(filePath = getDataFile('panel-users.json'), now = 
 
     function update(user: PanelUser, input: Record<string, unknown>): PanelUser {
         const result = { ...user };
+        if (Object.hasOwn(input, 'allowedPlatforms')) result.allowedPlatforms = normalizeGamePlatforms(input.allowedPlatforms);
         if (Object.hasOwn(input, 'enabled')) {
             if (typeof input.enabled !== 'boolean') throw userError('启用状态无效');
             result.enabled = input.enabled;
@@ -229,6 +236,19 @@ function createPanelUserStore(filePath = getDataFile('panel-users.json'), now = 
 
     return {
         list: userList,
+        getRuntimeOverrides(id: string): AccountRuntimeOverrides {
+            const user = findUser('id', id);
+            if (!user) throw userError('用户不存在');
+            return normalizeAccountRuntime(user.runtimeOverrides);
+        },
+        setRuntimeOverrides(id: string, input: unknown): AccountRuntimeOverrides {
+            const data = read();
+            const user = data.users.find(entry => entry.id === id);
+            if (!user) throw userError('用户不存在');
+            user.runtimeOverrides = normalizeAccountRuntime(input);
+            save(data, auditChange('修改运行环境', id, id));
+            return user.runtimeOverrides;
+        },
         get: (id: string) => {
             const user = findUser('id', id);
             return user ? publicUser(user) : null;
@@ -256,7 +276,7 @@ function createPanelUserStore(filePath = getDataFile('panel-users.json'), now = 
         },
         change(id: string, input: Record<string, unknown>, actor = ADMIN_OWNER_ID): PublicUser {
             if (Object.keys(input).some(key => !Object.hasOwn(USER_CHANGE_LABELS, key))) {
-                throw userError('只能修改用户状态、有效期和账号额度');
+                throw userError('只能修改用户状态、有效期、账号额度和游戏平台');
             }
             const data = read();
             const { users } = data;
@@ -316,6 +336,27 @@ function createPanelUserStore(filePath = getDataFile('panel-users.json'), now = 
             }
             save(data, users.map(user => auditChange('批量停用用户', user.id, actor)));
             return users.map(publicUser);
+        },
+        deleteUsers(ids: string[], actor = ADMIN_OWNER_ID): number {
+            const data = read();
+            const selected = new Set(ids);
+            if (!selected.size || selected.has(ADMIN_OWNER_ID)) throw userError('请选择普通用户');
+            const users = data.users.filter(user => selected.has(user.id));
+            if (users.length !== selected.size || users.some(user => user.enabled)) throw userError('请先停用所有要删除的用户');
+            data.users = data.users.filter(user => !selected.has(user.id));
+            withPanelDatabase(filePath, db => inPanelTransaction(db, () => {
+                if (migrated(db) !== data.revision) throw userError('数据已变更，请刷新后重试', 'PANEL_USER_CONFLICT');
+                persist(db, data);
+                const hasChannels = db.get("SELECT name FROM sqlite_master WHERE type='table' AND name='personal_channels'");
+                for (const id of selected) {
+                    db.run('DELETE FROM panel_users WHERE id = ?', [id]);
+                    db.run('DELETE FROM panel_totp WHERE actor = ?', [id]);
+                    if (hasChannels) db.run('DELETE FROM personal_channels WHERE owner = ?', [id]);
+                    insertAudit(db, { ...auditChange('删除用户', id, actor), at: now() });
+                }
+                db.run("UPDATE panel_meta SET revision = revision + 1 WHERE section = 'users'");
+            }));
+            return users.length;
         },
         authenticate(username: string, password: string, renewalCode?: unknown) {
             if (password.length > 256) return null;

@@ -24,5 +24,6 @@ export async function getTaskCenter(accountId: string, readScheduler: ReadSchedu
         schedules,
         routines: readRoutineSnapshot(accountId),
         ranchPending: listPendingOperationSummaries(accountId),
+        spendingPending: require('./automatic-spending').pendingAutomaticSpending(accountId),
     };
 }

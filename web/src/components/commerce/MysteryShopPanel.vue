@@ -240,12 +240,7 @@ onUnmounted(() => {
   width: 100%;
 
   overflow: hidden;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface);
-  box-shadow:
-    inset 0 1px 0 var(--glass-highlight),
-    var(--ui-shadow-sm);
+  background: transparent;
 }
 
 .merchant-card__head {

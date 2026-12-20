@@ -78,11 +78,21 @@ export interface AutomationConfig extends RanchAutomationConfig {
   travel_auto_activate_collection?: boolean;
   travel_auto_claim_card?: boolean;
   travel_auto_guard_swap?: boolean;
+  travel_auto_dog_priority?: string[];
+  travel_auto_budget_enabled?: boolean;
+  travel_auto_limits?: Record<string, number>;
+  travel_auto_reserves?: Record<string, number>;
+  firework_auto_enabled?: boolean;
+  firework_auto_gids?: string[];
+  firework_auto_item_id?: number;
+  firework_auto_daily_limit?: number;
+  firework_auto_reserve?: number;
   travel_auto_buy_food?: boolean;
   travel_auto_buy_allow_gold?: boolean;
   travel_auto_buy_allow_coupon?: boolean;
   travel_auto_buy_allow_diamond?: boolean;
   travel_auto_invite?: boolean;
+  travel_auto_join?: boolean;
   travel_auto_invite_uids?: string[];
   close_friend_auto_enabled?: boolean;
   close_friend_auto_interval_minutes?: number;
@@ -120,6 +130,9 @@ export interface StealQuietHoursConfig {
 }
 
 export interface AccountConfig {
+  runtimeOverrides?: import('../config/account-runtime').AccountRuntimeOverrides;
+  plantingLandOverrides?: Record<string, number>;
+  twoByTwoRegion?: number[];
   automation: AutomationConfig;
   plantingStrategy: PlantingStrategy;
   preferredSeedId: number;
@@ -158,6 +171,7 @@ export interface AccountConfig {
 }
 
 export interface OfflineReminderChannel {
+  qrImages?: boolean;
   channel: string;
   enabled: boolean;
   endpoint: string;
@@ -166,6 +180,8 @@ export interface OfflineReminderChannel {
 }
 
 export interface OfflineReminder {
+  adminChannelsUnified?: boolean;
+  adminNotificationTypesUnified?: boolean;
   notificationTypes: NotificationTypes;
   channels: OfflineReminderChannel[];
   channel: string;
@@ -181,13 +197,6 @@ export interface UIConfig {
   theme: 'light' | 'dark';
 }
 
-export interface LoginSettings {
-  wechatQrLogin: boolean;
-  qqQrLogin: boolean;
-  napCatEndpoint: string;
-  napCatSignature: string;
-}
-
 export interface DeviceInfo {
   os: string;
   clientVersion: string;
@@ -199,6 +208,7 @@ export interface DeviceInfo {
 }
 
 export interface SystemConfig {
+  runtimeScope?: 'owner';
   serverUrl: string;
   clientVersion: string;
   clientVersionUpdatedAt?: number;
@@ -210,11 +220,20 @@ export interface SystemConfig {
   deviceInfo: DeviceInfo;
 }
 
+export type SavedSystemConfig = Omit<SystemConfig, 'platform'>;
+
+export interface LoginSettings {
+  wechatQrLogin: boolean;
+  qqQrLogin: boolean;
+  napCatEndpoint: string;
+  napCatSignature: string;
+}
+
 export interface GlobalConfig {
+  loginSettings?: LoginSettings;
   accountConfigs: Record<string, AccountConfig>;
   defaultAccountConfig: AccountConfig;
   ui: UIConfig;
-  loginSettings: LoginSettings;
   offlineReminder: OfflineReminder;
-  systemConfig: SystemConfig | null;
+  systemConfig: SavedSystemConfig | null;
 }

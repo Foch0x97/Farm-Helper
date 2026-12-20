@@ -12,8 +12,13 @@ import PageTabs from '@/components/PageTabs.vue'
 import AutomationSettingsForm from '@/components/settings/AutomationSettingsForm.vue'
 import BagSeedPriorityItem from '@/components/settings/BagSeedPriorityItem.vue'
 import PanelUsersSettings from '@/components/settings/PanelUsersSettings.vue'
+import PlantingOverridesSettings from '@/components/settings/PlantingOverridesSettings.vue'
+import QqGatewaySettings from '@/components/settings/QqGatewaySettings.vue'
 import RanchSettingsForm from '@/components/settings/RanchSettingsForm.vue'
 import ReleaseRollbackPanel from '@/components/settings/ReleaseRollbackPanel.vue'
+import RuntimeEnvironmentSettings from '@/components/settings/RuntimeEnvironmentSettings.vue'
+import SettingsSaveBar from '@/components/settings/SettingsSaveBar.vue'
+import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.vue'
 import StrategySettingsCard from '@/components/settings/StrategySettingsCard.vue'
 import StrategyTemplates from '@/components/settings/StrategyTemplates.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -57,9 +62,9 @@ const canManageUsers = computed(() => userStore.userInfo?.role === 'admin')
 const tabs = computed(() => visibleSettingsTabs(settingsSection.value, canManageUsers.value))
 const NotificationSettingsPanel = defineAsyncComponent(() => import('@/components/settings/NotificationSettings.vue'))
 const AccountSecurityPanel = defineAsyncComponent(() => import('@/components/settings/AccountSecuritySettings.vue'))
-const OfficialResourcesPanel = defineAsyncComponent(() => import('@/views/OfficialResources.vue'))
-const RuntimeDiagnosticsPanel = defineAsyncComponent(() => import('@/views/RuntimeDiagnostics.vue'))
-const SecurityAuditPanel = defineAsyncComponent(() => import('@/views/SecurityAudit.vue'))
+const OfficialResourcesPanel = defineAsyncComponent(() => import('@/components/settings/OfficialResourcesPanel.vue'))
+const RuntimeDiagnosticsPanel = defineAsyncComponent(() => import('@/components/settings/RuntimeDiagnosticsPanel.vue'))
+const SecurityAuditPanel = defineAsyncComponent(() => import('@/components/settings/SecurityAuditPanel.vue'))
 const tabStorageKey = computed(() => configuration.value ? 'configuration-active-tab' : 'general-settings-active-tab')
 const activeTab = computed(() => {
   const stored = localStorage.getItem(tabStorageKey.value) ?? localStorage.getItem('settings-active-tab')
@@ -160,8 +165,10 @@ onMounted(async () => {
     await loadStrategyData(currentAccountId.value)
   else if (isAdmin)
     await settingStore.fetchSettings('')
-  if (isAdmin && !configuration.value)
-    await Promise.all([loadSystemConfig(), loadDevicePresets(), loadUpdateStatus()])
+  if (!configuration.value) {
+    if (isAdmin)
+      await loadUpdateStatus()
+  }
 })
 
 function openSettings(account: any) {
@@ -347,6 +354,8 @@ const localStrategySettings = ref({
   bagSeedPriority: [] as number[],
   bagSeedMultiLandReservationEnabled: false,
   bagSeedLandTypes: {} as Record<string, string[]>,
+  plantingLandOverrides: {} as Record<string, number>,
+  twoByTwoRegion: [] as number[],
   bagSeedFallbackStrategy: 'level',
   stealDelaySeconds: 0,
   plantOrderRandom: false,
@@ -819,6 +828,8 @@ function syncLocalStrategySettings() {
       bagSeedPriority: settings.value.bagSeedPriority ?? [],
       bagSeedMultiLandReservationEnabled: !!settings.value.bagSeedMultiLandReservationEnabled,
       bagSeedLandTypes: settings.value.bagSeedLandTypes ?? {},
+      plantingLandOverrides: { ...(settings.value.plantingLandOverrides || {}) },
+      twoByTwoRegion: [...(settings.value.twoByTwoRegion || [])],
       bagSeedFallbackStrategy: settings.value.bagSeedFallbackStrategy ?? 'level',
       stealDelaySeconds: settings.value.stealDelaySeconds ?? 0,
       plantOrderRandom: !!settings.value.plantOrderRandom,
@@ -981,7 +992,12 @@ const defaultTravelAutomation = {
   travel_auto_activate_collection: true,
   travel_auto_claim_card: false,
   travel_auto_guard_swap: false,
+  travel_auto_dog_priority: [] as string[],
   travel_auto_buy_food: false,
+  travel_auto_budget_enabled: false,
+  travel_auto_limits: { 1001: 0, 1002: 0, 1004: 0 } as Record<string, number>,
+  travel_auto_reserves: { 1001: 0, 1002: 0, 1004: 0 } as Record<string, number>,
+  travel_auto_join: false,
   travel_auto_buy_allow_gold: true,
   travel_auto_buy_allow_coupon: false,
   travel_auto_buy_allow_diamond: false,
@@ -1288,209 +1304,10 @@ async function confirmBulkSave() {
 }
 
 // ==================== 系统设置 ====================
-const systemConfigSaving = ref(false)
-const systemConfigLoading = ref(false)
-const loginSettingsSaving = ref(false)
-const savedSystemConfigSnapshot = ref('')
-const savedLoginSettingsSnapshot = ref('')
-
-const defaultDeviceInfo = {
-  os: 'Windows',
-  clientVersion: '',
-  sysSoftware: 'Windows 10',
-  network: 'wifi',
-  memory: '16384',
-  deviceId: 'DESKTOP-PC<WPC>',
-  userAgent: '',
-}
-
-const localSystemConfig = ref({
-  serverUrl: '',
-  clientVersion: '',
-  wxClientVersion: '',
-  platform: 'qq',
-  os: 'Windows',
-  timeZone: 'Asia/Shanghai',
-  deviceInfo: { ...defaultDeviceInfo },
-})
-const defaultSystemConfig = ref({
-  serverUrl: '',
-  clientVersion: '',
-  wxClientVersion: '',
-  platform: 'qq',
-  os: 'Windows',
-  timeZone: 'Asia/Shanghai',
-  deviceInfo: { ...defaultDeviceInfo },
-})
-const localLoginSettings = ref({
-  wechatQrLogin: true,
-  qqQrLogin: false,
-  napCatEndpoint: '',
-  napCatSignature: '',
-})
-const devicePresets = ref<any[]>([])
-const selectedPresetId = ref('')
-const timeZoneOptions = ref([
-  { label: '北京时间 / 上海（UTC+8）', value: 'Asia/Shanghai' },
-])
-const platformOptions = [
-  { label: 'QQ', value: 'qq' },
-  { label: '微信', value: 'wx' },
-]
-const osOptions = [
-  { label: 'Windows', value: 'Windows' },
-  { label: 'iOS', value: 'iOS' },
-  { label: 'Android', value: 'Android' },
-]
-
-function normalizeSystemConfig(source: any, fallback: any) {
-  return {
-    serverUrl: source?.serverUrl || '',
-    clientVersion: source?.clientVersion || '',
-    wxClientVersion: source?.wxClientVersion || fallback.wxClientVersion || '',
-    platform: source?.platform || 'qq',
-    os: source?.os || 'Windows',
-    timeZone: source?.timeZone || fallback.timeZone || 'Asia/Shanghai',
-    deviceInfo: source?.deviceInfo ? { ...fallback.deviceInfo, ...source.deviceInfo } : { ...fallback.deviceInfo },
-  }
-}
-
-function normalizeLoginSettings(source: any) {
-  return {
-    wechatQrLogin: typeof source?.wechatQrLogin === 'boolean' ? source.wechatQrLogin : true,
-    qqQrLogin: typeof source?.qqQrLogin === 'boolean' ? source.qqQrLogin : false,
-    napCatEndpoint: typeof source?.napCatEndpoint === 'string' ? source.napCatEndpoint.trim() : '',
-    napCatSignature: typeof source?.napCatSignature === 'string' ? source.napCatSignature.trim() : '',
-  }
-}
-
-async function loadDevicePresets() {
-  try {
-    const { data } = await api.get('/api/settings/device-presets')
-    if (data?.ok && Array.isArray(data.data))
-      devicePresets.value = data.data
-  }
-  catch (e) {
-    console.error('加载设备预设失败:', e)
-  }
-}
-
-function applyDevicePreset(presetId: string) {
-  const preset = devicePresets.value.find(item => item.id === presetId)
-  if (!preset)
-    return
-  const deviceInfo = { ...defaultDeviceInfo, ...(preset.deviceInfo || {}) }
-  localSystemConfig.value = {
-    ...localSystemConfig.value,
-    os: deviceInfo.os || 'Windows',
-    clientVersion: deviceInfo.clientVersion || '',
-    deviceInfo,
-  }
-  selectedPresetId.value = presetId
-}
-
-async function loadSystemConfig() {
-  systemConfigLoading.value = true
-  try {
-    const { data } = await api.get('/api/settings/system-config')
-    if (data?.ok) {
-      if (Array.isArray(data.data.timeZones) && data.data.timeZones.length) {
-        timeZoneOptions.value = data.data.timeZones.map((option: any) => ({
-          label: String(option.label || option.value || ''),
-          value: String(option.value || 'Asia/Shanghai'),
-        }))
-      }
-      defaultSystemConfig.value = normalizeSystemConfig(data.data.default, defaultSystemConfig.value)
-      localSystemConfig.value = normalizeSystemConfig(data.data.saved || data.data.default, defaultSystemConfig.value)
-      localLoginSettings.value = normalizeLoginSettings(data.data.loginSettings)
-      savedSystemConfigSnapshot.value = JSON.stringify(localSystemConfig.value)
-      savedLoginSettingsSnapshot.value = JSON.stringify(localLoginSettings.value)
-    }
-  }
-  catch (e) {
-    console.error('加载系统配置失败:', e)
-  }
-  finally {
-    systemConfigLoading.value = false
-  }
-}
-
-async function handleSaveLoginSettings() {
-  if (localLoginSettings.value.qqQrLogin
-    && (!localLoginSettings.value.napCatEndpoint.trim() || !localLoginSettings.value.napCatSignature.trim())) {
-    showAlert('开启 QQ 扫码登录前，请配置 NapCat 接口地址和接口签名', 'danger')
-    return
-  }
-  loginSettingsSaving.value = true
-  try {
-    const { data } = await api.post('/api/settings/login-config', localLoginSettings.value)
-    if (data?.ok) {
-      localLoginSettings.value = normalizeLoginSettings(data.data)
-      savedLoginSettingsSnapshot.value = JSON.stringify(localLoginSettings.value)
-    }
-    showAlert(data?.ok ? '登录设置已保存' : getApiErrorMessage(data, '保存失败'), data?.ok ? 'primary' : 'danger')
-  }
-  catch (e: any) {
-    showAlert(`保存失败: ${getApiErrorMessage(e, '未知错误')}`, 'danger')
-  }
-  finally {
-    loginSettingsSaving.value = false
-  }
-}
-
-async function handleSaveSystemConfig() {
-  systemConfigSaving.value = true
-  try {
-    localSystemConfig.value.clientVersion = localSystemConfig.value.deviceInfo.clientVersion
-    localSystemConfig.value.os = localSystemConfig.value.deviceInfo.os
-    const { data } = await api.post('/api/settings/system-config', localSystemConfig.value)
-    if (data?.ok)
-      savedSystemConfigSnapshot.value = JSON.stringify(localSystemConfig.value)
-    showAlert(data?.ok ? '系统配置已保存，连接参数在下次登录时生效' : getApiErrorMessage(data, '保存失败'), data?.ok ? 'primary' : 'danger')
-  }
-  catch (e: any) {
-    showAlert(`保存失败: ${getApiErrorMessage(e, '未知错误')}`, 'danger')
-  }
-  finally {
-    systemConfigSaving.value = false
-  }
-}
-
-async function handleResetSystemConfig() {
-  systemConfigSaving.value = true
-  try {
-    const { data } = await api.post('/api/settings/system-config/reset')
-    if (data?.ok) {
-      localSystemConfig.value = normalizeSystemConfig(data.data.saved, defaultSystemConfig.value)
-      selectedPresetId.value = ''
-      savedSystemConfigSnapshot.value = JSON.stringify(localSystemConfig.value)
-      showAlert('系统配置已重置，连接参数在下次登录时生效', 'primary')
-    }
-    else {
-      showAlert(getApiErrorMessage(data, '重置失败'), 'danger')
-    }
-  }
-  catch (e: any) {
-    showAlert(`重置失败: ${getApiErrorMessage(e, '未知错误')}`, 'danger')
-  }
-  finally {
-    systemConfigSaving.value = false
-  }
-}
-const isSystemConfigDirty = computed(() =>
-  Boolean(savedSystemConfigSnapshot.value)
-  && JSON.stringify(localSystemConfig.value) !== savedSystemConfigSnapshot.value,
-)
-const isLoginSettingsDirty = computed(() =>
-  Boolean(savedLoginSettingsSnapshot.value)
-  && JSON.stringify(localLoginSettings.value) !== savedLoginSettingsSnapshot.value,
-)
 const hasUnsavedSettings = computed(() =>
   showModal.value
   || (Boolean(savedStrategySnapshot.value) && JSON.stringify(localStrategySettings.value) !== savedStrategySnapshot.value)
-  || (Boolean(savedAutomationSnapshot.value) && JSON.stringify(localAutomationSettings.value) !== savedAutomationSnapshot.value)
-  || isSystemConfigDirty.value
-  || isLoginSettingsDirty.value,
+  || (Boolean(savedAutomationSnapshot.value) && JSON.stringify(localAutomationSettings.value) !== savedAutomationSnapshot.value),
 )
 useUnsavedEditGuard(hasUnsavedSettings)
 
@@ -1746,7 +1563,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="settings-page page-stack">
     <div class="settings-content">
-      <PageTabs :value="activeTab" @update:value="setActiveTab">
+      <PageTabs v-if="configuration || canManageUsers" :value="activeTab" @update:value="setActiveTab">
         <NTab v-for="tab in tabs" :key="tab.key" :name="tab.key">
           <span class="inline-flex items-center gap-2">
             <span :class="tab.icon" aria-hidden="true" />
@@ -1755,7 +1572,12 @@ onBeforeUnmount(() => {
         </NTab>
       </PageTabs>
 
-      <div class="settings-body">
+      <div v-if="!configuration && !canManageUsers" class="settings-body personal-settings space-y-6">
+        <NotificationSettingsPanel />
+        <AccountSecurityPanel />
+        <RuntimeEnvironmentSettings />
+      </div>
+      <div v-else class="settings-body">
         <h3 v-if="configuration" class="mb-4 flex flex-wrap items-center gap-2 text-lg text-gray-900 font-bold dark:text-gray-100">
           <span class="i-carbon-settings-adjust shrink-0 text-lg" aria-hidden="true" />
           {{ activeTab === 'strategy' ? '策略设置' : '自动控制' }}
@@ -1792,9 +1614,7 @@ onBeforeUnmount(() => {
         <!-- 账号管理 -->
         <div v-if="activeTab === 'account'" class="space-y-4">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <h3 class="text-lg text-gray-900 font-bold dark:text-gray-100">
-              账号管理
-            </h3>
+            <SettingsSectionHeader title="账号管理" icon="i-carbon-user-profile" />
             <div class="flex flex-wrap gap-2">
               <BaseButton
                 variant="secondary"
@@ -2118,6 +1938,13 @@ onBeforeUnmount(() => {
               </div>
             </StrategySettingsCard>
 
+            <PlantingOverridesSettings
+              v-model:overrides="localStrategySettings.plantingLandOverrides"
+              v-model:region="localStrategySettings.twoByTwoRegion"
+              :account-id="currentAccountId"
+              :connected="isAccountConnected(currentAccountId)"
+              :seeds="seedOptions"
+            />
             <StrategySettingsCard title="巡查间隔" icon="i-carbon-time" tone="blue">
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <BaseInput
@@ -2193,9 +2020,10 @@ onBeforeUnmount(() => {
             </StrategySettingsCard>
 
             <StrategySettingsCard title="操作延迟" icon="i-carbon-timer" tone="amber">
-              <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div class="delay-fields grid grid-cols-1 items-end gap-3 md:grid-cols-3">
                 <BaseSwitch
-                  v-model="localStrategySettings.plantOrderRandom" framed
+                  v-model="localStrategySettings.plantOrderRandom"
+                  class="delay-switch" framed
                   label="种植顺序随机"
                 />
                 <BaseInput
@@ -2215,7 +2043,7 @@ onBeforeUnmount(() => {
               </div>
             </StrategySettingsCard>
 
-            <div class="flex justify-end gap-2">
+            <SettingsSaveBar>
               <BaseButton
                 v-if="canBulkSaveAccounts"
                 variant="secondary"
@@ -2234,7 +2062,7 @@ onBeforeUnmount(() => {
               >
                 保存策略设置
               </BaseButton>
-            </div>
+            </SettingsSaveBar>
           </div>
         </div>
 
@@ -2257,6 +2085,8 @@ onBeforeUnmount(() => {
             :saving-all="bulkSaving && bulkSaveTarget === 'automation'"
             :can-save-all="canBulkSaveAccounts"
             :in-ranch="inRanch"
+            :account-id="currentAccountId"
+            :connected="isAccountConnected(currentAccountId)"
             :fertilizer-land-type-options="fertilizerLandTypeOptions"
             :fertilizer-options="fertilizerOptions"
             @save="saveAutomationSettings"
@@ -2265,227 +2095,19 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 系统设置 -->
-        <div v-else-if="activeTab === 'system'" class="space-y-4">
-          <h2 class="text-lg text-gray-900 font-bold dark:text-gray-100">
-            系统设置
-          </h2>
-
-          <div ref="systemTools" class="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-            <div class="min-w-0 space-y-4">
-              <section class="farm-card rounded-lg p-4">
-                <div class="mb-4 flex items-start gap-3">
-                  <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-900/25 dark:text-blue-400">
-                    <span class="i-carbon-settings-adjust text-xl" />
-                  </div>
-                  <div>
-                    <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
-                      运行环境
-                    </h4>
-                    <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                      服务器连接、时区与客户端设备参数
-                    </p>
-                  </div>
-                </div>
-
-                <div v-if="systemConfigLoading" class="py-8 text-center text-gray-500">
-                  <span class="i-svg-spinners-90-ring-with-bg inline-block text-2xl" />
-                </div>
-                <div v-else class="space-y-3">
-                  <div v-if="devicePresets.length" class="border border-gray-200 rounded-lg bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-900/30">
-                    <label class="mb-2 block text-sm text-gray-700 font-medium dark:text-gray-300">设备预设</label>
-                    <div class="flex flex-wrap gap-2">
-                      <NButton
-                        v-for="preset in devicePresets"
-                        :key="preset.id"
-                        size="small"
-                        :type="selectedPresetId === preset.id ? 'primary' : 'default'"
-                        :secondary="selectedPresetId !== preset.id"
-                        :title="preset.description"
-                        @click="applyDevicePreset(preset.id)"
-                      >
-                        {{ preset.name }}
-                      </NButton>
-                    </div>
-                  </div>
-
-                  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <BaseInput
-                      v-model="localSystemConfig.serverUrl"
-                      label="服务器地址"
-                      type="text"
-                      placeholder="wss://..."
-                    />
-                    <div>
-                      <BaseSelect
-                        v-model="localSystemConfig.timeZone"
-                        label="系统时区"
-                        :options="timeZoneOptions"
-                      />
-                      <p class="mt-1 text-xs text-gray-500 leading-relaxed dark:text-gray-400">
-                        礼包、任务、安静时段和日志均以此时区为准。
-                      </p>
-                    </div>
-                  </div>
-
-                  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div class="border border-gray-200 rounded-lg bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-900/30">
-                      <label class="mb-2 block text-sm text-gray-700 font-medium dark:text-gray-300">平台</label>
-                      <div class="flex flex-wrap gap-2">
-                        <NButton
-                          v-for="option in platformOptions"
-                          :key="option.value"
-                          size="small"
-                          :type="localSystemConfig.platform === option.value ? 'primary' : 'default'"
-                          :secondary="localSystemConfig.platform !== option.value"
-                          @click="localSystemConfig.platform = option.value"
-                        >
-                          {{ option.label }}
-                        </NButton>
-                      </div>
-                    </div>
-                    <div class="border border-gray-200 rounded-lg bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-900/30">
-                      <label class="mb-2 block text-sm text-gray-700 font-medium dark:text-gray-300">系统</label>
-                      <div class="flex flex-wrap gap-2">
-                        <NButton
-                          v-for="option in osOptions"
-                          :key="option.value"
-                          size="small"
-                          :type="localSystemConfig.deviceInfo.os === option.value ? 'primary' : 'default'"
-                          :secondary="localSystemConfig.deviceInfo.os !== option.value"
-                          @click="localSystemConfig.deviceInfo.os = option.value; localSystemConfig.os = option.value"
-                        >
-                          {{ option.label }}
-                        </NButton>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <BaseInput
-                      v-model="localSystemConfig.deviceInfo.clientVersion"
-                      label="QQ 客户端版本"
-                      type="text"
-                      :placeholder="defaultSystemConfig.deviceInfo.clientVersion || '从服务器加载中...'"
-                    />
-                    <BaseInput
-                      v-model="localSystemConfig.wxClientVersion"
-                      label="微信客户端版本"
-                      type="text"
-                      :placeholder="defaultSystemConfig.wxClientVersion || '从服务器加载中...'"
-                    />
-                    <BaseInput
-                      v-model="localSystemConfig.deviceInfo.sysSoftware"
-                      label="系统版本"
-                      type="text"
-                      placeholder="Windows 10"
-                    />
-                    <BaseInput
-                      v-model="localSystemConfig.deviceInfo.deviceId"
-                      label="设备标识"
-                      type="text"
-                      placeholder="DESKTOP-PC<WPC>"
-                    />
-                    <BaseInput
-                      v-model="localSystemConfig.deviceInfo.memory"
-                      label="内存 (MB)"
-                      type="text"
-                      placeholder="16384"
-                    />
-                    <BaseInput
-                      v-model="localSystemConfig.deviceInfo.network"
-                      label="网络"
-                      type="text"
-                      placeholder="wifi"
-                    />
-                    <BaseInput
-                      v-model="localSystemConfig.deviceInfo.userAgent"
-                      label="User-Agent"
-                      type="text"
-                      placeholder="Mozilla/5.0 ..."
-                    />
-                  </div>
-
-                  <div class="flex justify-end gap-2 border-t pt-3 dark:border-gray-700">
-                    <BaseButton variant="secondary" size="sm" :loading="systemConfigSaving" @click="handleResetSystemConfig">
-                      重置
-                    </BaseButton>
-                    <BaseButton variant="primary" size="sm" :loading="systemConfigSaving" @click="handleSaveSystemConfig">
-                      保存运行环境
-                    </BaseButton>
-                  </div>
-                </div>
-              </section>
-
-              <section class="farm-card rounded-lg p-4">
-                <div class="mb-4 flex items-start gap-3">
-                  <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-900/25 dark:text-violet-400">
-                    <span class="i-carbon-login text-xl" />
-                  </div>
-                  <div>
-                    <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
-                      登录设置
-                    </h4>
-                    <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                      控制添加账号时可用的扫码登录方式
-                    </p>
-                  </div>
-                </div>
-
-                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <BaseSwitch v-model="localLoginSettings.wechatQrLogin" label="微信登录" framed />
-                  <BaseSwitch v-model="localLoginSettings.qqQrLogin" label="QQ扫码登录" framed />
-                </div>
-
-                <div
-                  v-if="localLoginSettings.qqQrLogin"
-                  class="grid grid-cols-1 mt-4 gap-3 border border-gray-200 rounded-lg bg-gray-50/70 p-4 sm:grid-cols-2 dark:border-gray-700 dark:bg-gray-900/30"
-                >
-                  <BaseInput
-                    v-model="localLoginSettings.napCatEndpoint"
-                    label="NapCat接口地址"
-                    type="text"
-                    placeholder="http://127.0.0.1:6099"
-                  />
-                  <BaseInput
-                    v-model="localLoginSettings.napCatSignature"
-                    label="NapCat接口签名"
-                    type="password"
-                    placeholder="请输入 NapCat 接口签名"
-                  />
-                </div>
-
-                <div class="mt-3 flex justify-end border-t pt-3 dark:border-gray-700">
-                  <BaseButton
-                    variant="primary"
-                    size="sm"
-                    :loading="loginSettingsSaving"
-                    @click="handleSaveLoginSettings"
-                  >
-                    保存登录设置
-                  </BaseButton>
-                </div>
-              </section>
-            </div>
-
-            <div class="min-w-0 space-y-4">
-              <RuntimeDiagnosticsPanel id="system-runtime-diagnostics" class="system-tool-card" />
-              <OfficialResourcesPanel id="system-official-resources" class="system-tool-card" />
-            </div>
-
-            <section class="system-update-card min-w-0 farm-card rounded-lg p-4 xl:col-span-2">
-              <div class="mb-4 flex items-start gap-3">
-                <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-900/25 dark:text-blue-400">
-                  <span class="i-carbon-renew text-xl" />
-                </div>
-                <div>
-                  <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
-                    版本更新
-                  </h4>
-                  <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                    检查分支更新、拉取代码与回滚历史版本
-                  </p>
-                </div>
+        <div v-else-if="activeTab === 'system'" class="system-settings-layout">
+          <div ref="systemTools" class="system-settings-layout">
+            <div class="system-settings-primary" :class="{ 'system-settings-primary--single': !canManageUsers }">
+              <RuntimeEnvironmentSettings class="system-environment-card" />
+              <div v-if="canManageUsers" class="system-settings-support">
+                <QqGatewaySettings />
+                <RuntimeDiagnosticsPanel id="system-runtime-diagnostics" class="system-tool-card" />
               </div>
+            </div>
+            <OfficialResourcesPanel v-if="canManageUsers" id="system-official-resources" class="system-tool-card" />
+
+            <section v-if="userStore.userInfo?.role === 'admin'" class="system-update-card min-w-0 farm-card rounded-lg p-4">
+              <SettingsSectionHeader title="版本更新" icon="i-carbon-renew" description="检查分支更新、拉取代码与回滚历史版本" />
 
               <div v-if="updateLoading && !updateStatus" class="py-6 text-center text-gray-500">
                 <span class="i-svg-spinners-90-ring-with-bg inline-block text-2xl" />
@@ -2691,8 +2313,46 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.delay-switch {
+  height: 40px;
+  min-height: 40px;
+  align-self: end;
+  padding: 0 14px;
+}
+
 .system-tool-card {
   scroll-margin-top: 20px;
+}
+.system-settings-layout,
+.system-settings-support {
+  display: grid;
+  min-width: 0;
+  gap: 20px;
+}
+.system-settings-layout {
+  container: system-settings / inline-size;
+}
+.system-settings-primary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  min-width: 0;
+}
+.system-environment-card,
+.system-settings-support > * {
+  min-width: 0;
+}
+@container system-settings (min-width: 1000px) {
+  .system-settings-primary:not(.system-settings-primary--single) {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+}
+@container system-settings (max-width: 599px) {
+  .system-settings-primary,
+  .system-settings-support {
+    gap: 16px;
+  }
 }
 .strategy-preview-value {
   display: flex;

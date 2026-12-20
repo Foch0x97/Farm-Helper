@@ -1,7 +1,7 @@
 {
   "name": "qq-farm-bot-web",
   "type": "module",
-  "version": "20261217d",
+  "version": "20261221e",
   "private": true,
   "scripts": {
     "prepare:dist": "node ../tools/clean-dist.cjs",
@@ -16,13 +16,13 @@
   },
   "dependencies": {
     "@vueuse/core": "^14.2.1",
-    "axios": "^1.13.5",
-    "naive-ui": "^2.43.2",
+    "axios": "^1.22.0",
+    "naive-ui": "^2.45.3",
     "nprogress": "^0.2.0",
     "pinia": "^3.0.4",
-    "socket.io-client": "^4.8.3",
-    "vue": "^3.5.25",
-    "vue-router": "^5.0.3"
+    "socket.io-client": "^4.8.4",
+    "vue": "^3.5.48",
+    "vue-router": "^5.7.6"
   },
   "devDependencies": {
     "@antfu/eslint-config": "^7.4.3",
@@ -40,8 +40,11 @@
     "rollup-plugin-visualizer": "^7.0.0",
     "typescript": "~5.9.3",
     "unocss": "^66.5.12",
-    "vite": "^7.3.1",
+    "vite": "^7.3.8",
     "vite-plugin-compression": "^0.5.1",
     "vue-tsc": "^3.1.5"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   }
 }

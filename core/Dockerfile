@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-ARG NODE_IMAGE=node:20.19.6-alpine3.21
+ARG NODE_IMAGE=node:22.24.0-alpine
 ARG PNPM_VERSION=10.30.2
 ARG NPM_REGISTRY=https://registry.npmjs.org/
 
@@ -24,7 +24,7 @@ FROM pnpm-base AS workspace-deps
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
 COPY core/package.json ./core/
 COPY web/package.json ./web/
-COPY packages/session-contract/package.json ./packages/session-contract/
+COPY packages/session-contract/package.json packages/session-contract/runtime.cjs ./packages/session-contract/
 
 RUN --mount=type=cache,id=qq-farm-pnpm-store,target=/pnpm/store,sharing=locked \
     pnpm install --frozen-lockfile
@@ -51,7 +51,7 @@ FROM pnpm-base AS prod-deps
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
 COPY core/package.json ./core/
 COPY web/package.json ./web/
-COPY packages/session-contract/package.json ./packages/session-contract/
+COPY packages/session-contract/package.json packages/session-contract/runtime.cjs ./packages/session-contract/
 
 RUN --mount=type=cache,id=qq-farm-pnpm-store,target=/pnpm/store,sharing=locked \
     pnpm -C core install --prod --frozen-lockfile
@@ -76,6 +76,7 @@ COPY --from=prod-deps /app/package.json ../package.json
 COPY --from=prod-deps /app/core/package.json ./package.json
 
 COPY --from=core-builder /app/packages/session-contract/package.json ../packages/session-contract/package.json
+COPY --from=core-builder /app/packages/session-contract/runtime.cjs ../packages/session-contract/runtime.cjs
 COPY --from=core-builder /app/packages/session-contract/dist ../packages/session-contract/dist
 COPY --from=core-builder /app/core/src/activity-data ./src/activity-data
 COPY --from=core-builder /app/core/client.js ./client.js

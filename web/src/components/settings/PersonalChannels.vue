@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
@@ -49,16 +50,16 @@ onMounted(load)
 
 <template>
   <section class="feature-surface">
-    <header class="feature-heading">
-      <div><h3>我的推送渠道</h3><p>仅向当前用户配置的渠道发送，保存后不回显凭据；留空保留已有值。</p></div><BaseButton size="sm" :loading="loading" :disabled="!ready" @click="save">
+    <SettingsSectionHeader title="我的推送渠道" icon="i-carbon-send">
+      <BaseButton size="sm" :loading="loading" :disabled="!ready" @click="save">
         保存
       </BaseButton>
-    </header>
+    </SettingsSectionHeader>
     <p v-if="error" role="alert" class="feature-error">
       {{ error }}
     </p>
     <article v-for="(row, index) in rows" :key="index" class="feature-item w-full">
-      <div class="feature-actions w-full">
+      <div class="feature-actions channel-controls w-full">
         <BaseSelect v-model="row.channel" label="推送渠道" :options="available.map(o => ({ ...o, disabled: rows.some((r, i) => i !== index && r.channel === o.value) }))" /><BaseSwitch v-model="row.enabled" framed label="启用" />
       </div><BaseInput v-if="['dingtalk', 'wecombot', 'feishu'].includes(row.channel)" v-model="row.endpoint" type="password" label="Webhook 地址" :placeholder="row.configured ? '已配置，留空保留' : '服务商 HTTPS 地址'" autocomplete="off" /><BaseInput v-else v-model="row.token" type="password" label="Token" :placeholder="row.configured ? '已配置，留空保留' : '填写个人 Token'" autocomplete="off" /><BaseSwitch v-if="['telegram', 'wecombot'].includes(row.channel)" v-model="row.qrImages" framed label="直接推送重新登录二维码图片" /><BaseInput v-if="['dingtalk', 'feishu'].includes(row.channel)" v-model="row.secret" type="password" label="签名密钥（可选）" autocomplete="off" /><BaseButton variant="secondary" size="sm" @click="rows.splice(index, 1)">
         移除渠道
@@ -69,3 +70,20 @@ onMounted(load)
     </BaseButton>
   </section>
 </template>
+
+<style scoped>
+.channel-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+.channel-controls > .setting-option {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 14px;
+  flex: none;
+}
+.channel-controls > .base-field {
+  min-width: 0;
+}
+</style>

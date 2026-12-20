@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "经典农场助手",
+  "short_name": "农场助手",
+  "description": "管理农场、牧场与宠物的日常事务。",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f5f7",
+  "theme_color": "#f5f5f7",
+  "icons": [
+    { "src": "/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

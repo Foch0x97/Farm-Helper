@@ -1,3 +1,4 @@
+import { isNumericLoginError } from '../utils/login-code';
 export {};
 const { createScheduler } = require('../services/scheduler');
 
@@ -10,7 +11,7 @@ const DEFAULT_API_CALL_TIMEOUT_MS = 10000;
 // 好友现场天气需要逐个 Enter/Leave，单批最多 5 位好友；
 // 好友列表只读缓存或拉一次名单，给的余量少一些。
 const API_CALL_TIMEOUTS_MS: Record<string, number> = {
-    getTravelActivity: 90000, getTravelPass: 60000, placeTravelItem: 60000, purchaseRareShop: 60000, readNextRankingCareers: 60000, getCloseFriendOverview: 60000,
+    getTravelActivity: 90000, getTravelPass: 60000, placeTravelItem: 60000, purchaseRareShop: 60000, refreshRareShop: 30000, readNextRankingCareers: 60000, getCloseFriendOverview: 60000,
     getPetDiary: 90000,
     operatePetDiary: 180000,
     getPetDiaryRecords: 30000,
@@ -74,6 +75,12 @@ function createWorkerManager(options: WorkerManagerOptions) {
         canStartAccount, isYybScan, verifyWxIdentity, onDisconnect, onOnline, onWorkerExit,
     } = options;
     const managerScheduler = createScheduler('worker_manager');
+    function broadcastTravelPeers() {
+        for (const [id, peer] of Object.entries(workers)) {
+            try { peer.process.send({ type: 'travel_online_peers', gids: buildConfigSnapshotForAccount(id).travelOnlinePeerGids || [] }); }
+            catch { /* Worker may have exited. */ }
+        }
+    }
     const useThreadRuntime = runtimeMode === 'thread' && !(processRef as any).pkg && typeof WorkerThread === 'function';
 
     const managed = Boolean(processRef.env.FARM_SESSION_SOCKET);
@@ -125,6 +132,12 @@ function createWorkerManager(options: WorkerManagerOptions) {
         if (shuttingDown) return false;
         if (!account || !account.id) return false;
         if (workers[account.id] || canStartAccount?.(account) === false) return false;
+        if (!sessionId && account.platform === 'qq' && isNumericLoginError(account.code)) {
+            const reason = 'QQ 登录授权无效，请使用有效 Code 重新登录';
+            log('错误', reason, { accountId: String(account.id), accountName: account.name });
+            addAccountLog('start_failed', reason, account.id, account.name, { reason: 'invalid_authorization' });
+            return false;
+        }
 
         log('系统', `正在启动账号: ${account.name}`, { accountId: String(account.id), accountName: account.name });
 
@@ -207,6 +220,7 @@ function createWorkerManager(options: WorkerManagerOptions) {
 
             if (current && current.process === child) {
                 delete workers[account.id];
+                broadcastTravelPeers();
                 if (!current.stopping && !current.terminalHandled) onDisconnect?.(String(account.id), { source: 'worker_exit' });
                 onWorkerExit?.(String(account.id));
             }
@@ -220,12 +234,15 @@ function createWorkerManager(options: WorkerManagerOptions) {
 
         const proc = worker.process;
         worker.stopping = true;
+        if (worker.status?.connection) worker.status.connection.connected = false;
+        broadcastTravelPeers();
         worker.process.send({ type: 'stop' });
         managerScheduler.setTimeoutTask(`force_kill_${accountId}`, 1000, () => {
             const current = workers[accountId];
             if (current && current.process === proc) {
                 current.process.kill();
                 delete workers[accountId];
+                broadcastTravelPeers();
             }
         });
     }
@@ -281,7 +298,7 @@ function createWorkerManager(options: WorkerManagerOptions) {
                 managerScheduler.clear(fallback);
                 const current = workers[accountId];
                 if (current && current.process !== proc) { resolve(false); return; }
-                if (current) delete workers[accountId];
+                if (current) { delete workers[accountId]; broadcastTravelPeers(); }
                 try { resolve(startWorker(account)); } catch (error) { reject(error); }
             };
             if (typeof proc.exitCode === 'number' || proc.signalCode) { startOnce(); return; }
@@ -327,7 +344,11 @@ function createWorkerManager(options: WorkerManagerOptions) {
         }
 
         if (msg.type === 'status_sync') {
+            const previousPresence = `${worker.status?.connection?.connected}|${worker.status?.status?.gid}`;
             worker.status = normalizeStatusForPanel(msg.data, accountId, worker.name);
+            if (previousPresence !== `${worker.status?.connection?.connected}|${worker.status?.status?.gid}`) {
+                broadcastTravelPeers();
+            }
             if (typeof onStatusSync === 'function') {
                 onStatusSync(accountId, worker.status, worker.name);
             }

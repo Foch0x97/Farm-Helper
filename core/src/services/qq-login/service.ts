@@ -1,4 +1,5 @@
 import type { LoginSettings } from '../../types/config';
+import { isNumericLoginError } from '../../utils/login-code';
 export {};
 
 const axios = require('axios').default;
@@ -56,11 +57,11 @@ function napCatErrorMessage(data: any): string {
         case 'TASK_EXPIRED':
             return 'QQ 登录任务已过期，请重新获取二维码';
         default:
-            return `NapCat 接口返回失败${errorCode ? `（${errorCode}）` : ''}`;
+            return 'NapCat 授权网关返回失败，请检查网关状态';
     }
 }
 
-function normalizeTask(raw: any): QqLoginTask {
+function normalizeTask(raw: any, requireImage: boolean): QqLoginTask {
     const task = (raw?.task && typeof raw.task === 'object') ? raw.task : {};
     const taskId = String(task.id || '').trim();
     const status = String(task.status || '').trim() as QqLoginTaskStatus;
@@ -68,7 +69,7 @@ function normalizeTask(raw: any): QqLoginTask {
     const expiresAt = Number(task.expiresAt);
     if (!taskId)
         throw new Error('NapCat 返回的登录任务无效');
-    if (!qrImage)
+    if (requireImage && !qrImage)
         throw new Error('NapCat 未返回登录二维码');
     return {
         taskId,
@@ -84,6 +85,7 @@ async function requestNapCat(path: string, body: Record<string, unknown>, requir
     try {
         response = await axios.post(apiUrl(settings.napCatEndpoint, path), body, {
             timeout: REQUEST_TIMEOUT_MS,
+            maxRedirects: 0,
             validateStatus: status => status === 200,
             headers: {
                 'Content-Type': 'application/json',
@@ -105,7 +107,7 @@ async function requestNapCat(path: string, body: Record<string, unknown>, requir
 }
 
 async function createLoginTask(): Promise<QqLoginTask> {
-    return normalizeTask(await requestNapCat('/api/qq/login/qrcode', {}));
+    return normalizeTask(await requestNapCat('/api/qq/login/qrcode', {}), true);
 }
 
 async function queryLoginStatus(taskId: string): Promise<QqLoginTask> {
@@ -115,7 +117,7 @@ async function queryLoginStatus(taskId: string): Promise<QqLoginTask> {
     return normalizeTask(await requestNapCat('/api/qq/login/status', {
         taskId: id,
         refresh: false,
-    }));
+    }), false);
 }
 
 async function getMiniappCode(taskId: string): Promise<QqMiniappLoginResult> {
@@ -127,7 +129,7 @@ async function getMiniappCode(taskId: string): Promise<QqMiniappLoginResult> {
         appId: QQ_MINIAPP_APP_ID,
     });
     const code = String(data?.code || '').trim();
-    if (!code)
+    if (!code || isNumericLoginError(code) || code.length > 4096 || /[\r\n\0]/.test(code))
         throw new Error('NapCat 未返回小程序授权 Code');
     const nickname = typeof data?.nickname === 'string' ? data.nickname.trim() : '';
     return nickname ? { code, nickname } : { code };

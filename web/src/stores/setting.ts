@@ -5,6 +5,33 @@ import api, { getApiErrorMessage } from '@/api'
 type RanchFeedStage = 'any' | 'longest' | 'to_production' | 'near_harvest'
 
 export interface AutomationConfig {
+  travel_auto_join?: boolean
+  travel_auto_budget_enabled?: boolean
+  travel_auto_limits?: Record<string, number>
+  travel_auto_reserves?: Record<string, number>
+  firework_auto_enabled?: boolean
+  firework_auto_gids?: string[]
+  firework_auto_item_id?: number
+  firework_auto_daily_limit?: number
+  firework_auto_reserve?: number
+  ranch_market_all_goods?: boolean
+  ranch_market_ticket?: boolean
+  ranch_market_per_goods?: number
+  ranch_market_budget_enabled?: boolean
+  ranch_market_daily_poop?: number
+  ranch_market_daily_ticket?: number
+  ranch_market_daily_pinecone?: number
+  ranch_market_keep_poop?: number
+  ranch_market_keep_ticket?: number
+  ranch_market_keep_pinecone?: number
+  ranch_can_limits_enabled?: boolean
+  ranch_can_daily_normal_minutes?: number
+  ranch_can_daily_organic_minutes?: number
+  ranch_can_keep_normal_minutes?: number
+  ranch_can_keep_organic_minutes?: number
+  ranch_can_keep_normal_items?: number
+  ranch_can_keep_organic_items?: number
+  ranch_friend_enabled?: boolean
   ranch_harvest?: boolean
   ranch_produce?: boolean
   ranch_buy?: boolean
@@ -114,6 +141,7 @@ export interface AutomationConfig {
   travel_auto_activate_collection?: boolean
   travel_auto_claim_card?: boolean
   travel_auto_guard_swap?: boolean
+  travel_auto_dog_priority?: string[]
   travel_auto_buy_food?: boolean
   travel_auto_buy_allow_gold?: boolean
   travel_auto_buy_allow_coupon?: boolean
@@ -186,6 +214,7 @@ export const PUSH_CHANNEL_OPTIONS: PushChannelOption[] = [
 ]
 
 export interface OfflineChannelConfig {
+  qrImages?: boolean
   channel: string
   enabled: boolean
   endpoint: string
@@ -197,6 +226,8 @@ export type PushChannelChange = Pick<OfflineChannelConfig, 'channel' | 'enabled'
 
 export interface OfflineConfig {
   notificationTypes?: {
+    activityDeadline?: boolean
+    dailyReport?: boolean
     offline: boolean
     mysteryArrival: boolean
     mysteryPurchase: boolean
@@ -283,6 +314,7 @@ export function normalizeChannelEntry(raw: Partial<OfflineChannelConfig> | null 
   return {
     channel,
     enabled: raw.enabled === true && configured,
+    qrImages: raw.qrImages === true,
     endpoint,
     token,
     secret,
@@ -349,6 +381,8 @@ export interface UIConfig {
 }
 
 export interface SettingsState {
+  plantingLandOverrides: Record<string, number>
+  twoByTwoRegion: number[]
   plantingStrategy: string
   preferredSeedId: number
   bagSeedPriority: number[]
@@ -383,6 +417,8 @@ type SaveableSettingsKey
     | 'preferredSeedId'
     | 'bagSeedPriority'
     | 'bagSeedMultiLandReservationEnabled'
+    | 'plantingLandOverrides'
+    | 'twoByTwoRegion'
     | 'bagSeedLandTypes'
     | 'bagSeedFallbackStrategy'
     | 'intervals'
@@ -412,6 +448,8 @@ const SAVEABLE_SETTINGS_KEYS: SaveableSettingsKey[] = [
   'preferredSeedId',
   'bagSeedPriority',
   'bagSeedMultiLandReservationEnabled',
+  'plantingLandOverrides',
+  'twoByTwoRegion',
   'bagSeedLandTypes',
   'bagSeedFallbackStrategy',
   'intervals',
@@ -442,6 +480,8 @@ function createDefaultSettings(): SettingsState {
     bagSeedPriority: [],
     bagSeedMultiLandReservationEnabled: false,
     bagSeedLandTypes: {},
+    plantingLandOverrides: {},
+    twoByTwoRegion: [],
     bagSeedFallbackStrategy: 'level',
     intervals: {},
     friendQuietHours: { enabled: false, start: '23:00', end: '07:00', continueFarm: true },
@@ -480,6 +520,18 @@ export const useSettingStore = defineStore('setting', () => {
   let pendingRequests = 0
   let fetchRevision = 0
   let latestRequestedAccountId = ''
+  let sessionRevision = 0
+
+  function resetPrivateState() {
+    sessionRevision++
+    fetchRevision++
+    latestRequestedAccountId = ''
+    loadedAccountId.value = ''
+    settings.value = createDefaultSettings()
+    supportsPushChannels.value = null
+    loading.value = false
+    pendingRequests = 0
+  }
 
   function beginRequest() {
     pendingRequests++
@@ -500,6 +552,8 @@ export const useSettingStore = defineStore('setting', () => {
       bagSeedPriority: cloneValue(data.bagSeedPriority ?? defaults.bagSeedPriority),
       bagSeedMultiLandReservationEnabled: data.bagSeedMultiLandReservationEnabled ?? defaults.bagSeedMultiLandReservationEnabled,
       bagSeedLandTypes: cloneValue(data.bagSeedLandTypes ?? defaults.bagSeedLandTypes),
+      plantingLandOverrides: cloneValue(data.plantingLandOverrides ?? {}),
+      twoByTwoRegion: cloneValue(data.twoByTwoRegion ?? []),
       bagSeedFallbackStrategy: data.bagSeedFallbackStrategy ?? defaults.bagSeedFallbackStrategy,
       intervals: cloneValue(data.intervals || defaults.intervals),
       friendQuietHours: {
@@ -543,6 +597,7 @@ export const useSettingStore = defineStore('setting', () => {
   }
 
   async function fetchSettings(accountId: string) {
+    const session = sessionRevision
     const requestRevision = ++fetchRevision
     latestRequestedAccountId = accountId
     loadedAccountId.value = ''
@@ -561,11 +616,13 @@ export const useSettingStore = defineStore('setting', () => {
       return false
     }
     finally {
-      endRequest()
+      if (session === sessionRevision)
+        endRequest()
     }
   }
 
   async function saveSettings(accountId: string, newSettings: SettingsSavePayload) {
+    const session = sessionRevision
     if (!accountId)
       return { ok: false, error: '未选择账号' }
 
@@ -584,6 +641,8 @@ export const useSettingStore = defineStore('setting', () => {
         headers: { 'x-account-id': accountId },
         timeout: 15000,
       })
+      if (session !== sessionRevision)
+        return { ok: false, error: '登录用户已变更，请重新读取配置' }
       if (!data?.ok) {
         if (data?.saved && (!latestRequestedAccountId || latestRequestedAccountId === accountId)) {
           loadedAccountId.value = accountId
@@ -608,11 +667,13 @@ export const useSettingStore = defineStore('setting', () => {
       return { ok: false, error: getApiErrorMessage(error, '保存失败') }
     }
     finally {
-      endRequest()
+      if (session === sessionRevision)
+        endRequest()
     }
   }
 
   async function saveOfflineConfig(config: Partial<OfflineConfig> & { enabled?: boolean }) {
+    const session = sessionRevision
     beginRequest()
     try {
       let payload = cloneValue(config)
@@ -621,6 +682,8 @@ export const useSettingStore = defineStore('setting', () => {
         payload = config.enabled ? { channel, endpoint, token, secret } : { channel: 'webhook', endpoint: '', token: '', secret: '' }
       }
       const { data } = await api.post('/api/settings/offline-reminder', payload)
+      if (session !== sessionRevision)
+        return { ok: false, error: '登录用户已变更，请重新读取配置' }
       if (data && data.ok) {
         supportsPushChannels.value = Array.isArray(data.data?.channels)
         settings.value.offlineReminder = normalizeOfflineConfig(data.data)
@@ -632,9 +695,10 @@ export const useSettingStore = defineStore('setting', () => {
       return { ok: false, error: error?.response?.data?.error || error?.message || '保存失败' }
     }
     finally {
-      endRequest()
+      if (session === sessionRevision)
+        endRequest()
     }
   }
 
-  return { settings, loading, loadedAccountId, supportsPushChannels, fetchSettings, saveSettings, saveOfflineConfig }
+  return { settings, loading, loadedAccountId, supportsPushChannels, fetchSettings, saveSettings, saveOfflineConfig, resetPrivateState }
 })

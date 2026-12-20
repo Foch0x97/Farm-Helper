@@ -10,29 +10,71 @@ watch(visible, value => emit('available', value), { immediate: true })
 </script>
 
 <template>
-  <section v-if="visible" class="farm-card rounded-xl p-4" aria-labelledby="pet-journey-entry-title">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <div class="min-w-0 flex items-center gap-3">
-        <img src="/activity-assets/chuanshu/journey-icon.png" alt="" width="44" height="44" style="object-fit:contain">
-        <div>
-          <h2 id="pet-journey-entry-title" class="font-semibold">
-            川蜀纪行
-          </h2><p class="feature-muted">
-            宠物主题活动 · 当前进度 {{ pass.progress }}
-          </p>
-          <p v-if="pass.endTime" class="feature-muted">
-            结束时间 {{ new Date(pass.endTime * 1000).toLocaleString() }}
-          </p>
-        </div>
-      </div>
-      <BaseButton to="/activity?activity=pet-journey">
-        查看活动
-      </BaseButton>
-    </div>
-  </section>
-  <p v-else-if="error" class="feature-muted" role="status">
+  <RouterLink v-if="visible" to="/activity?activity=pet-journey" class="activity-entry activity-entry--supported journey-entry">
+    <span class="journey-entry__top"><img src="/activity-assets/chuanshu/journey-icon.png" alt="" width="36" height="36"><span class="journey-entry__status">进行中</span></span>
+    <strong>川蜀纪行</strong>
+    <span class="journey-entry__period">{{ pass.endTime ? `${new Date(pass.endTime * 1000).toLocaleDateString()} 结束` : '活动时间待定' }}</span>
+    <span class="journey-entry__footer"><small>当前进度 {{ pass.progress }}</small><span>查看详情 <span class="i-carbon-arrow-right" /></span></span>
+  </RouterLink>
+  <div v-else-if="error" class="journey-unavailable" role="status">
     川蜀纪行状态暂未获取。<BaseButton variant="text" :loading="loading" @click="load">
       重试
     </BaseButton>
-  </p>
+  </div>
 </template>
+
+<style scoped>
+.journey-entry {
+  text-decoration: none;
+}
+.journey-entry > strong {
+  width: 100%;
+  font-size: 17px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.journey-entry__top,
+.journey-entry__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.journey-entry__top {
+  width: 100%;
+  margin-bottom: 17px;
+}
+.journey-entry__top img {
+  object-fit: contain;
+}
+.journey-entry__status {
+  color: var(--ui-primary);
+  background: var(--ui-primary-soft);
+  border-radius: 20px;
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.journey-entry__period {
+  font-size: 11px;
+  color: var(--ui-muted);
+  margin-top: 5px;
+}
+.journey-entry__footer {
+  width: 100%;
+  padding-top: 15px;
+  margin-top: auto;
+  font-size: 10px;
+  color: var(--ui-muted);
+}
+.journey-entry__footer > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.journey-unavailable {
+  font-size: 13px;
+  color: var(--ui-muted);
+}
+</style>

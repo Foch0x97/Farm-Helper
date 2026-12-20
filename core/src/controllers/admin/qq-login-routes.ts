@@ -1,68 +1,102 @@
-import type { Application, Request, Response } from 'express';
-import type { AdminContext } from './context';
-import { cancelLoginTask, createLoginTask, getMiniappCode, QQ_MINIAPP_APP_ID, queryLoginStatus } from '../../services/qq-login/service';
-export {};
+import { randomBytes } from 'node:crypto';
+import type { Application, Request } from 'express';
+import { canUseGamePlatform } from '../../config/game-platforms';
+import { ADMIN_OWNER_ID } from '../../models/panel-users';
+import * as gateway from '../../services/qq-login/service';
+import { getPanelUserSession } from './panel-user-sessions';
 
-const { createAuthRequired } = require('./middleware');
+const { panelActorId } = require('./middleware');
+const store = require('../../models/store');
 
-function publicTask(task: any) {
-    return {
-        task_id: task.taskId,
-        status: task.status,
-        qr_image: task.qrImage,
-        expires_at: task.expiresAt,
-    };
+type Gateway = Pick<typeof gateway, 'createLoginTask' | 'queryLoginStatus' | 'getMiniappCode' | 'cancelLoginTask'>;
+interface Task {
+    owner: string;
+    upstreamId: string;
+    expiresAt: number;
+    pending: boolean;
+    consumed: boolean;
 }
 
-function sendError(res: Response, error: any, fallback: string): void {
-    res.json({
-        ok: false,
-        error: String(error?.message || '').trim() || fallback,
-    });
-}
+function mountQqLoginRoutes(app: Application, service: Gateway = gateway): void {
+    const tasks = new Map<string, Task>();
+    const creating = new Set<string>();
+    app.use('/api/qq-login', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
-function mountQqLoginRoutes(app: Application, ctx: AdminContext): void {
-    app.use('/api/qq-login', createAuthRequired(ctx));
+    function allowedOwner(req: Request): string {
+        if (!store.getLoginSettings().qqQrLogin) throw new Error('NapCat 扫码登录未开启');
+        const owner = panelActorId(req);
+        if (owner !== ADMIN_OWNER_ID) {
+            const user = getPanelUserSession(String(req.headers['x-admin-token'] || ''));
+            if (user?.id !== owner || !canUseGamePlatform(user, 'qq')) throw new Error('管理员尚未允许此用户使用 QQ');
+        }
+        return owner;
+    }
 
-    app.post('/api/qq-login/tasks', async (_req: Request, res: Response) => {
+    function publicTask(id: string, task: gateway.QqLoginTask, expiresAt: number) {
+        return { task_id: id, status: task.status, qr_image: task.qrImage, expires_at: expiresAt };
+    }
+
+    app.post('/api/qq-login/tasks', async (req, res) => {
+        let owner: string | undefined;
+        let upstream: gateway.QqLoginTask | undefined;
         try {
-            const task = await createLoginTask();
-            res.json({ ok: true, data: publicTask(task) });
-        }
-        catch (error: any) {
-            sendError(res, error, 'QQ 登录任务创建失败');
+            const currentOwner = allowedOwner(req);
+            if (creating.has(currentOwner)) throw new Error('已有二维码正在生成');
+            for (const [id, task] of tasks) {
+                if (!task.pending && task.expiresAt <= Date.now()) tasks.delete(id);
+            }
+            if (tasks.size + creating.size >= 100) throw new Error('扫码任务过多，请稍后重试');
+            if (currentOwner !== ADMIN_OWNER_ID) {
+                const user = getPanelUserSession(String(req.headers['x-admin-token'] || ''))!;
+                const owned = store.getAccounts().accounts.filter((account: { ownerId?: string }) => account.ownerId === currentOwner);
+                const editing = owned.some((account: { id: string; platform: string }) => account.id === String(req.body?.accountId || '') && account.platform === 'qq');
+                if (!editing && owned.length >= user.accountLimit) throw new Error('已达到账号配额，请先增加配额');
+            }
+            owner = currentOwner;
+            creating.add(owner);
+            upstream = await service.createLoginTask();
+            allowedOwner(req);
+            const id = randomBytes(32).toString('hex');
+            const expiresAt = Math.min(upstream.expiresAt || Infinity, Date.now() + 180_000);
+            tasks.set(id, { owner, upstreamId: upstream.taskId, expiresAt, pending: false, consumed: false });
+            res.json({ ok: true, data: publicTask(id, upstream, expiresAt) });
+        } catch (error) {
+            if (upstream) void service.cancelLoginTask(upstream.taskId).catch(() => undefined);
+            res.json({ ok: false, error: error instanceof Error ? error.message : 'NapCat 二维码创建失败' });
+        } finally {
+            if (owner) creating.delete(owner);
         }
     });
 
-    app.post('/api/qq-login/tasks/:taskId/status', async (req: Request, res: Response) => {
-        try {
-            const task = await queryLoginStatus(String(req.params.taskId || ''));
-            res.json({ ok: true, data: publicTask(task) });
-        }
-        catch (error: any) {
-            sendError(res, error, 'QQ 登录状态查询失败');
-        }
-    });
-
-    app.post('/api/qq-login/tasks/:taskId/code', async (req: Request, res: Response) => {
-        try {
-            const result = await getMiniappCode(String(req.params.taskId || ''));
-            res.json({ ok: true, data: { code: result.code, nickname: result.nickname || '', app_id: QQ_MINIAPP_APP_ID } });
-        }
-        catch (error: any) {
-            sendError(res, error, 'QQ 小程序授权 Code 获取失败');
-        }
-    });
-
-    app.post('/api/qq-login/tasks/:taskId/cancel', async (req: Request, res: Response) => {
-        try {
-            await cancelLoginTask(String(req.params.taskId || ''));
-            res.json({ ok: true });
-        }
-        catch (error: any) {
-            sendError(res, error, 'QQ 登录任务取消失败');
-        }
-    });
+    for (const action of ['status', 'code', 'cancel'] as const) {
+        app.post(`/api/qq-login/tasks/:taskId/${action}`, async (req, res) => {
+            let active: Task | undefined;
+            try {
+                const id = String(req.params.taskId || '');
+                const owner = allowedOwner(req);
+                const task = tasks.get(id);
+                if (!task || task.owner !== owner || task.expiresAt <= Date.now()) throw new Error('二维码已失效，请重新获取');
+                if (action === 'cancel') {
+                    tasks.delete(id);
+                    await service.cancelLoginTask(task.upstreamId);
+                    return res.json({ ok: true });
+                }
+                if (task.pending || task.consumed) throw new Error('该扫码任务正在处理或已完成');
+                task.pending = true;
+                active = task;
+                const status = action === 'status' ? await service.queryLoginStatus(task.upstreamId) : null;
+                const result = action === 'code' ? await service.getMiniappCode(task.upstreamId) : null;
+                if (result) task.consumed = true;
+                if (tasks.get(id) !== task || task.expiresAt <= Date.now() || allowedOwner(req) !== owner)
+                    throw new Error('扫码任务已失效');
+                res.json({ ok: true, data: status ? publicTask(id, status, task.expiresAt) : { ...result, app_id: gateway.QQ_MINIAPP_APP_ID } });
+            } catch (error) {
+                res.json({ ok: false, error: error instanceof Error ? error.message : 'NapCat 扫码操作失败' });
+            } finally {
+                if (active) active.pending = false;
+            }
+        });
+    }
 }
 
 module.exports = { mountQqLoginRoutes };

@@ -11,6 +11,15 @@ const { getPreferredSeed, getAutomation, getPlantingStrategy, getBagSeedPriority
 const { getUserState, getWsErrorState, sendMsgAsync } = require('../../utils/network');
 const { toNum, getServerTimeSec, log, logWarn, sleep } = require('../../utils/utils');
 const { types } = require('../../utils/proto');
+const readPlantingOverrides = () => require('../../models/store').getConfigSnapshot?.() || {};
+const reservationLogState = new Map<number, string>();
+function configuredMultiTargets(ids: number[], size: number, map: Map<number, string>) {
+    if (size <= 1) return ids;
+    const settings = readPlantingOverrides();
+    if (Object.keys(settings.plantingLandOverrides || {}).length && !map.size) return [];
+    return require('../../config/planting-overrides').multiLandTargets(ids, map,
+        settings.plantingLandOverrides || {}, settings.twoByTwoRegion || []);
+}
 const { getPlantRankings } = require('../analytics');
 const { recordOperation } = require('../stats');
 const { getBagSeeds } = require('../warehouse');
@@ -274,6 +283,7 @@ function resolveSeedLandTypes(bagSeedLandTypes: any, seedId: any): string[] | nu
 }
 
 async function plantFromBagSeeds(landsToPlant: any[], landTypeById?: Map<number, string>, options: {
+    ignoreLandTypes?: boolean;
     propagateErrors?: boolean;
     allUnlockedLandIds?: number[];
     pacing?: PlantingPacing;
@@ -304,7 +314,7 @@ async function plantFromBagSeeds(landsToPlant: any[], landTypeById?: Map<number,
         .map((id: any) => toNum(id))
         .filter((id: number) => id > 0))];
     const bagSeedLandTypes = getBagSeedLandTypes() || {};
-    const landTypeAvailable = !!(landTypeById && landTypeById.size > 0);
+    const landTypeAvailable = !options.ignoreLandTypes && !!(landTypeById && landTypeById.size > 0);
     const allBagSeeds = (Array.isArray(bagSeeds) ? bagSeeds : []);
     
     const stateLevel = toNum(state && state.level);
@@ -391,8 +401,9 @@ async function plantFromBagSeeds(landsToPlant: any[], landTypeById?: Map<number,
         const allowedLandIds: number[] = seed.landTypes
             ? filterLandIdsByTypes(remainingLandIds, landTypeById, seed.landTypes)
             : remainingLandIds;
-        const allLayouts: PlantingLayout[] = buildPlantingLayouts(allowedLandIds, plantSize);
+        const allLayouts: PlantingLayout[] = buildPlantingLayouts(configuredMultiTargets(allowedLandIds, plantSize, landTypeById || new Map()), plantSize);
         const layouts: PlantingLayout[] = selectNonOverlappingLayouts(allLayouts, toNum(seed.count));
+        if (layouts.length) reservationLogState.delete(Number(seed.seedId));
         const scopeLog = seed.landTypes ? ` 限${formatFertilizerLandTypes(seed.landTypes).join('/')}=${allowedLandIds.length}` : '';
         log('种植', `背包种子 ${seed.name}(${seed.seedId}) size=${plantSize} count=${seed.count} 剩余=${remainingLandIds.length}${scopeLog} allLayouts=${allLayouts.length} selected=${layouts.length}`, {
             module: 'farm', event: '种植种子', result: 'layout_check', strategy: 'bag_priority',
@@ -411,7 +422,7 @@ async function plantFromBagSeeds(landsToPlant: any[], landTypeById?: Map<number,
                 && !reservedSeedIds.has(toNum(seed.seedId))
                 && plantSize > 1
                 && explicitPrioritySeedIds.has(toNum(seed.seedId))
-                ? selectFutureLayoutReservation(allowedLandIds, allEligibleLandIds, plantSize, {
+                ? selectFutureLayoutReservation(allowedLandIds, configuredMultiTargets(allEligibleLandIds, plantSize, landTypeById || new Map()), plantSize, {
                     registered: getRegisteredLayout(seed.seedId),
                     excludeLandIds: claimedLayoutLandIds,
                 })
@@ -431,13 +442,15 @@ async function plantFromBagSeeds(landsToPlant: any[], landTypeById?: Map<number,
                 reservation.reservedLandIds.forEach((id: number) => deferredLandIds.add(id));
                 const reserved = new Set(reservation.reservedLandIds);
                 remainingLandIds = remainingLandIds.filter(id => !reserved.has(id));
-                log('种植', `背包种子 ${seed.name} ${reason}，已预留空地 ${reservation.reservedLandIds.join(',')}，等待布局 ${reservation.layout.landIds.join(',')}`, {
+                const reservationState = JSON.stringify([reason, reservation.reservedLandIds, reservation.layout.landIds]);
+                if (reservationLogState.get(Number(seed.seedId)) !== reservationState) log('种植', `背包种子 ${seed.name} ${reason}，已预留空地 ${reservation.reservedLandIds.join(',')}，等待布局 ${reservation.layout.landIds.join(',')}`, {
                     module: 'farm', event: '种植种子', result: 'reserve_future_layout', strategy: 'bag_priority',
                     seedId: seed.seedId, plantSize, emptyCount: remainingLandIds.length + reservation.reservedLandIds.length,
                     landTypes: seed.landTypes || null, allowedCount: allowedLandIds.length,
                     reservedLandIds: reservation.reservedLandIds,
                     targetLandIds: reservation.layout.landIds,
                 });
+                reservationLogState.set(Number(seed.seedId), reservationState);
             } else {
                 clearRegisteredLayout(seed.seedId);
                 log('种植', `背包种子 ${seed.name} ${reason}，已跳过`, {
@@ -682,7 +695,7 @@ async function getAvailableSeeds(propagateErrors: boolean = false): Promise<any[
             soldOut: false,
         }));
     }
-    return list.sort((a: any, b: any) => {
+    return list.map((row: any) => ({ ...row, plantSize: getPlantSizeBySeedId(row.seedId) })).sort((a: any, b: any) => {
         const av = a.requiredLevel ?? 9999;
         const bv = b.requiredLevel ?? 9999;
         return av - bv;
@@ -726,7 +739,8 @@ async function getLandsDetail(propagateErrors: boolean = false): Promise<{ lands
  * 解析不出来时返回 undefined，调用方按不限制处理。
  */
 async function resolveLandTypeMapForBagSeeds(knownLands: any[]): Promise<Map<number, string> | undefined> {
-    if (Object.keys(getBagSeedLandTypes() || {}).length === 0) return undefined;
+    if (Object.keys(getBagSeedLandTypes() || {}).length === 0
+        && Object.keys(readPlantingOverrides().plantingLandOverrides || {}).length === 0) return undefined;
 
     let lands: any[] = Array.isArray(knownLands) ? knownLands : [];
     if (lands.length === 0) {
@@ -814,6 +828,31 @@ async function autoPlantEmptyLands(deadLandIds: number[], emptyLandIds: number[]
 
     const accountStrategy = String(getPlantingStrategy() || '').trim();
     const taskPlanted: number[] = [];
+    const specified = readPlantingOverrides().plantingLandOverrides || {};
+    if (options.automatic && Object.keys(specified).length) {
+        const landTypes = await resolveLandTypeMapForBagSeeds(latestLands) || new Map<number, string>();
+        for (const [type, seed] of Object.entries(specified)) {
+            if (getPlantSizeBySeedId(Number(seed)) !== 1) continue;
+            const targets = landsToPlant.filter(id => landTypes.get(id) === type);
+            if (!targets.length) continue;
+            const needs = new Map<number, number>([[Number(seed), targets.length]]);
+            const bag = await plantFromBagSeeds(targets, landTypes, { ...options, pacing, taskNeeds: needs, ignoreLandTypes: true });
+            const planted = [...bag.plantedLandIds];
+            if (!bag.fallbackAllowed && bag.remainingLandIds.length) {
+                taskPlanted.push(...planted);
+                return { plantedLands: taskPlanted };
+            }
+            if (!pacing.deferred && bag.remainingLandIds.length) {
+                const shop = await plantFromShop(bag.remainingLandIds, state, 'level', { ...options, pacing, taskNeeds: needs });
+                planted.push(...shop.plantedLands);
+                if (shop.uncertain) return { plantedLands: [...taskPlanted, ...planted] };
+            }
+            taskPlanted.push(...planted);
+            const used = new Set(planted);
+            landsToPlant = landsToPlant.filter(id => !used.has(id));
+            if (pacing.deferred) return { plantedLands: taskPlanted };
+        }
+    }
     if (options.automatic && getAutomation().farm_growth_task_planting === true) {
         const needs: Map<number, number> = await require('../task').getCurrentGrowthPlantingNeeds().catch((error: Error) => {
             logWarn('种植', `成长任务读取失败，继续按常规策略：${error.message}`, {
@@ -922,6 +961,9 @@ async function plantFromShop(landsToPlant: number[], state: any, overrideStrateg
     propagateErrors?: boolean; pacing?: PlantingPacing; taskNeeds?: Map<number, number>;
 } = {}): Promise<any> {
     const pacing = options.pacing || { lastPlantAt: null };
+    const config = readPlantingOverrides();
+    const landTypes: Map<number, string> = Object.keys(config.plantingLandOverrides || {}).length
+        ? await resolveLandTypeMapForBagSeeds([]) || new Map() : new Map();
     if (pacing.deferred || (isSlicedPlanting(pacing) && getRemainingPlantDelayMs(pacing) > 0)) {
         pacing.deferred = true;
         return { plantedLands: [], remainingLandIds: [...landsToPlant], uncertain: false };
@@ -939,7 +981,7 @@ async function plantFromShop(landsToPlant: number[], state: any, overrideStrateg
         const bag = await getBagSeeds();
         const count = Math.min(pacing.shopSeed.remaining, toNum(bag.find((seed: any) => toNum(seed.seedId) === seedId)?.count),
             options.taskNeeds ? options.taskNeeds.get(seedId) ?? 0 : Infinity);
-        const layouts = selectNonOverlappingLayouts(buildPlantingLayouts(remainingLandIds, getPlantSizeBySeedId(seedId)), count);
+        const layouts = selectNonOverlappingLayouts(buildPlantingLayouts(configuredMultiTargets(remainingLandIds, getPlantSizeBySeedId(seedId), landTypes), getPlantSizeBySeedId(seedId)), count);
         if (layouts.length > 0) {
             const result = await plantSeeds(seedId, layouts.map((layout: PlantingLayout) => layout.anchorLandId), {
                 layouts, pacing, propagateErrors: options.propagateErrors,
@@ -982,7 +1024,7 @@ async function plantFromShop(landsToPlant: number[], state: any, overrideStrateg
         const plantSize = getPlantSizeBySeedId(candidate.seedId);
         const growTime = plantCfg ? getPlantGrowTime(plantCfg.id) : 0;
         const growTimeStr = growTime > 0 ? ` 生长${formatGrowTime(growTime)}` : '';
-        const allLayouts: PlantingLayout[] = buildPlantingLayouts(remainingLandIds, plantSize);
+        const allLayouts: PlantingLayout[] = buildPlantingLayouts(configuredMultiTargets(remainingLandIds, plantSize, landTypes), plantSize);
         let layouts: PlantingLayout[] = selectNonOverlappingLayouts(allLayouts, Math.min(allLayouts.length, taskLimit));
         if (layouts.length === 0) {
             log('种植', `${seedName} 无合法${plantSize}x${plantSize} 布局，继续下一候选`, {

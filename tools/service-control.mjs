@@ -12,8 +12,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 const require = createRequire(import.meta.url);
+const { copyDeployment } = require('./copy-deployment.cjs');
 const { RELEASE_META_FILENAME, compareReleaseVersions, pairedWebReleases, readBackupEnabled, readReleaseIpcVersion, readReleaseMeta, readReleaseVersions } = require('../core/src/services/release-compat.js');
 const { buildEnv, compareComponents, hostMaintenanceMessage, inspectInstallation, runningComponents, targetFingerprints, turboArgs } = require('../core/src/services/update-plan.js');
+
+require('../packages/session-contract/runtime.cjs').assertSupportedNodeVersion();
 
 const VERBOSE_OUTPUT = process.argv.includes('--verbose')
     || process.argv.includes('-v')
@@ -713,7 +716,7 @@ async function deployPnpmPackage(filterName, candidateDir, onProgress) {
             fs.mkdirSync(path.dirname(staging), { recursive: true });
             const relStage = path.relative(REPO_ROOT, staging);
             await runPnpm(['--config.prefer-offline=true', '--filter', filterName, 'deploy', '--prod', '--legacy', relStage], { onProgress });
-            await fs.promises.cp(staging, candidateDir, { recursive: true, dereference: true });
+            copyDeployment(staging, candidateDir);
         } finally {
             fs.rmSync(staging, { recursive: true, force: true });
         }
@@ -1633,4 +1636,7 @@ function exitWithError(err) {
     process.exit(1);
 }
 
-main().catch(exitWithError);
+// Keep the command entry separate so staging and recovery can be verified with isolated fixtures.
+export { stageWebRelease, activateReleases };
+const invokedPath = process.argv[1] && fs.existsSync(process.argv[1]) ? fs.realpathSync(process.argv[1]) : '';
+if (invokedPath === fs.realpathSync(__filename)) main().catch(exitWithError);

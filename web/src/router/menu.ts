@@ -17,10 +17,7 @@ export interface MenuItem {
 }
 
 const operationsRoutes: MenuItem[] = [
-  { path: 'official-resources', name: 'official-resources', label: '官方资源', icon: 'i-carbon-update-now', component: () => import('@/views/OfficialResources.vue'), meta: { adminOnly: true, management: true } },
-  { path: 'runtime-diagnostics', name: 'runtime-diagnostics', label: '运行诊断', icon: 'i-carbon-meter', component: () => import('@/views/RuntimeDiagnostics.vue'), meta: { adminOnly: true, management: true } },
   { path: 'task-center', name: 'task-center', label: '任务中心', icon: 'i-carbon-task-complete', component: () => import('@/views/TaskCenter.vue'), meta: { management: true } },
-  { path: 'security-audit', name: 'security-audit', label: '安全审计', icon: 'i-carbon-security', component: () => import('@/views/SecurityAudit.vue'), meta: { adminOnly: true, management: true } },
 ]
 export const menuRoutes: MenuItem[] = [
   ...operationsRoutes.filter(route => route.name === 'task-center'),
@@ -111,7 +108,7 @@ export const ranchMenuRoutes: MenuItem[] = [
   { path: 'ranch/settings', name: 'ranch-Settings', label: '通用设置', icon: 'i-carbon-settings', component: () => import('@/views/Settings.vue'), meta: { gameSpace: 'ranch', settingsSection: 'general' } },
 ]
 
-export const legacyManagementRoutes = operationsRoutes.filter(route => route.name !== 'task-center').flatMap(route => [
+export const legacyManagementRoutes = [{ path: 'official-resources', name: 'official-resources' }, { path: 'runtime-diagnostics', name: 'runtime-diagnostics' }, { path: 'security-audit', name: 'security-audit' }].flatMap(route => [
   { path: route.path, name: route.name, target: 'Settings', tab: route.name },
   { path: `ranch/${route.path}`, name: `ranch-${route.name}`, target: 'ranch-Settings', tab: route.name },
 ])

@@ -417,6 +417,7 @@ function startMysteryShopTimer(): void {
 }
 
 function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
+    if (snapshot?.travelOnlinePeerGids) require('../services/travel-auto').setOnlineTravelPeers(snapshot.travelOnlinePeerGids);
     const rev = Number((snapshot || {}).__revision || 0);
     if (rev > 0 && rev < appliedConfigRevision) {
         if (syncNow) syncStatus();
@@ -544,6 +545,8 @@ onMasterMessage(async (msg: any) => {
             handleApiCall(msg);
         } else if (msg.type === 'config_sync') {
             applyRuntimeConfig(msg.config || {}, true);
+        } else if (msg.type === 'travel_online_peers') {
+            require('../services/travel-auto').setOnlineTravelPeers(msg.gids);
         } else if (msg.type === 'reload_config') {
             if (typeof loadConfigs === 'function') loadConfigs();
         }

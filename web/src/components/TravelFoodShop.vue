@@ -15,6 +15,7 @@ const emit = defineEmits<{ action: [value: { action: string, label: string, body
 const toast = useToastStore()
 const goods = computed(() => props.foods.filter(food => food.shop))
 const buyCounts = reactive<Record<string, number>>({})
+const interactedFoods = reactive<Record<string, boolean>>({})
 
 interface FoodShortage {
   currency: string
@@ -68,6 +69,7 @@ function getCount(food: any) {
 }
 
 function setCount(food: any, value: string | number | undefined) {
+  interactedFoods[food.id] = true
   const parsed = Math.trunc(Number(value) || 1)
   buyCounts[food.id] = Math.max(1, Math.min(maxCount(food), parsed))
 }
@@ -80,6 +82,7 @@ function formatDurationHours(minutes: unknown) {
 }
 
 function buy(food: any) {
+  interactedFoods[food.id] = true
   const shortage = getShortage(food)
   if (shortage) {
     toast.error(`${shortage.currency}不足：需要 ${shortage.required.toLocaleString('zh-CN')} ${shortage.currency}，当前仅 ${shortage.balance.toLocaleString('zh-CN')} ${shortage.currency}`)
@@ -135,10 +138,11 @@ function buy(food: any) {
               type="number"
               :min="1"
               :max="maxCount(food)"
-              :status="getShortage(food) ? 'error' : undefined"
+              :status="interactedFoods[food.id] && getShortage(food) ? 'error' : undefined"
               :aria-label="`${food.name}购买份数`"
               :disabled="busy || !food.unlocked"
               class="travel-goods__qty"
+              @focus="interactedFoods[food.id] = true"
               @update:model-value="value => setCount(food, value)"
             />
             <BaseButton

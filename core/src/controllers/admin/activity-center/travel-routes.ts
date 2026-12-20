@@ -29,6 +29,8 @@ export function mountTravelActivityRoutes({ app, ctx, withAccount, mountGet }: A
             dogId: req.body?.dogId,
             companionUid: req.body?.companionUid,
             inviteCode: req.body?.inviteCode,
+            buyMissingFood: req.body?.buyMissingFood === true,
+            expectedFoodCost: req.body?.expectedFoodCost,
         })
     )));
     // 邀请好友同游：uid 必填（好友 uid 数字串）。

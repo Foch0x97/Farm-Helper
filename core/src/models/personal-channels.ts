@@ -16,9 +16,8 @@ export function migrateLegacyPersonalChannel(owner:string, token:string):void {
     database(db=>db.run('INSERT OR IGNORE INTO personal_channels(owner,payload) VALUES(?,?)',[owner,payload]));
 }
 export function personalChannelSummary(owner:string) {return readPersonalChannels(owner).map(c=>({channel:c.channel,enabled:c.enabled,configured:!!(c.token||c.endpoint),qrImages:c.qrImages===true,hasSecret:!!c.secret}));}
-export function savePersonalChannels(owner:string,input:unknown) {
+export function normalizePersonalChannels(input:unknown,previous:Channel[]):Channel[] {
     if (!Array.isArray(input) || input.length>PERSONAL_CHANNELS.length) throw new Error('推送渠道配置无效');
-    const previous=readPersonalChannels(owner);
     const names=new Set();
     const next=input.map((value:any):Channel=>{
         if (!value || !PERSONAL_CHANNELS.includes(value.channel) || names.has(value.channel) || typeof value.enabled!=='boolean') throw new Error('渠道类型无效或重复');
@@ -38,6 +37,10 @@ export function savePersonalChannels(owner:string,input:unknown) {
         } else {c.endpoint='';if(c.enabled&&!c.token)throw new Error('请填写推送 Token');}
         return c;
     });
+    return next;
+}
+export function savePersonalChannels(owner:string,input:unknown) {
+    const next=normalizePersonalChannels(input,readPersonalChannels(owner));
     const sealed=sealPanelSecret(JSON.stringify(next),`channels:${owner}`);
     database(db=>db.run('INSERT INTO personal_channels(owner,payload) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET payload=excluded.payload',[owner,sealed]));
     return personalChannelSummary(owner);

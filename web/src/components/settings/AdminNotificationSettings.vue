@@ -2,6 +2,7 @@
 import type { PushChannelChange } from '@/stores/setting'
 import { computed, onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
@@ -69,7 +70,7 @@ async function handleSaveOffline() {
   try {
     const { title, msg, offlineDeleteSec, notificationTypes } = localOffline.value
     await saveConfig({ title, msg, offlineDeleteSec, notificationTypes })
-    useToastStore().success('全局通知设置已保存')
+    useToastStore().success('通知设置已保存')
   }
   catch (cause) { error.value = getApiErrorMessage(cause) }
   finally { offlineSaving.value = false }
@@ -98,36 +99,20 @@ onMounted(load)
       {{ error }}
     </p>
     <section class="farm-card rounded-lg p-4">
-      <div class="mb-4 flex items-start gap-3">
-        <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600 dark:bg-green-900/25 dark:text-green-400">
-          <span class="i-carbon-notification text-xl" />
-        </div>
-        <div>
-          <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
-            全局通知
-          </h4>
-          <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-            管理员专用的全局渠道、通知类型与下线处理规则。
-          </p>
-        </div>
-      </div>
+      <SettingsSectionHeader title="通知设置" icon="i-carbon-notification" />
 
       <fieldset v-if="localOffline.notificationTypes" class="mb-4 min-w-0">
         <legend class="notification-type-label mb-3">
-          通知类型
+          推送类型
         </legend>
-        <div class="flex flex-wrap gap-2">
-          <BaseSwitch v-model="localOffline.notificationTypes.offline" label="账号下线" framed />
-          <div class="setting-option flex-wrap justify-between gap-x-3 gap-y-2" role="group" aria-labelledby="notification-merchant-label">
-            <span id="notification-merchant-label" class="notification-type-label">神秘商人</span>
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <BaseSwitch v-model="localOffline.notificationTypes.mysteryArrival" label="到货" />
-              <BaseSwitch v-model="localOffline.notificationTypes.mysteryPurchase" label="自动购买" />
-            </div>
-          </div>
+        <div class="notification-types-row flex flex-wrap gap-3">
+          <BaseSwitch v-model="localOffline.notificationTypes.offline" label="下线与重新授权" framed />
+          <BaseSwitch v-model="localOffline.notificationTypes.activityDeadline" label="活动截止" framed />
+          <BaseSwitch v-model="localOffline.notificationTypes.dailyReport" label="运行日报" framed />
+          <BaseSwitch v-model="localOffline.notificationTypes.mysteryArrival" label="商人到货" framed />
+          <BaseSwitch v-model="localOffline.notificationTypes.mysteryPurchase" label="商人购买" framed />
         </div>
       </fieldset>
-
       <PushChannelsManager
         :config="localOffline"
         :saving="offlineSaving || supportsChannels === null"

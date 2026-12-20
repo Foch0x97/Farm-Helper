@@ -116,12 +116,8 @@ async function confirmAction() {
 </script>
 
 <template>
-  <section class="feature-surface decor-panel" aria-label="场景装扮">
-    <header class="feature-heading">
-      <div>
-        <h2>场景装扮</h2>
-        <p>查看已拥有的农场场景装扮、一键切换槽位装备，或购买道具商店在售装扮。</p>
-      </div>
+  <section class="commerce-panel decor-panel" aria-label="场景装扮">
+    <header class="flex justify-end">
       <div class="feature-actions">
         <BaseButton variant="secondary" :loading="loading" :disabled="busy" @click="load">
           刷新

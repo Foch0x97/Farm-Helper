@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { httpRequest, numericCode, parseJson } from './http';
+import { exchangeCallback } from './oauth-callback';
 import {
     AUTH_ACCESS_KEY,
     requestTokenRefresh,
@@ -38,9 +39,7 @@ const QR_EMBED_HREF = `data:text/css;base64,${  Buffer.from(
 ).toString('base64')}`;
 /** 官方网页脚本里的 Ual-Access 签名口令，非用户凭据。 */
 const LOGIN_BUFFER_ACCESS_KEY = 'wgrdg373hy26ww2';
-const DEFAULT_EXPIRES_IN_SECONDS = 7200;
 const GUID_REGISTER_TIMEOUT_MS = 12_000;
-const MAX_CALLBACK_HOPS = 5;
 
 /** 32 位小写十六进制 UUIDv4 guid，与桌面客户端形态一致。 */
 export function newAppStoreGuid(): string {
@@ -207,22 +206,6 @@ export async function fetchNickname(openid: string, accessToken: string, guid: s
     return '';
 }
 
-function positiveSeconds(value: unknown, fallback = DEFAULT_EXPIRES_IN_SECONDS): number {
-    const parsed = Number.parseInt(String(value ?? ''), 10);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-function extractBizCode(body: Buffer): number | null {
-    const text = body.toString('utf8').trim();
-    if (!text.startsWith('{')) return null;
-    try {
-        const parsed = JSON.parse(text);
-        return numericCode(parsed?.code);
-    } catch {
-        return null;
-    }
-}
-
 /**
  * 应用宝渠道：
  * 1. 从本机持久化设备身份取 32 位 UUIDv4 guid，经 subscribe 通道发送 TEXT 帧登记；
@@ -301,66 +284,15 @@ export const appstoreChannel: ScanChannel = {
             );
         }
 
-        // 单次逐跳跟随：pcyyb_oauth 成功时在首跳 302 Set-Cookie 里直接下发凭据，
-        // 立刻提取可避免后续落地页返回 403 导致误失败，同时绝不重复消费一次性 OAuth code。
-        let currentUrl = `${CALLBACK_URL}?${params.toString()}`;
-        let lastStatus = 0;
-        let lastBizCode: number | null = null;
-        let openid = '';
-        let accessToken = '';
+        let credential;
         try {
-            for (let hop = 0; hop <= MAX_CALLBACK_HOPS; hop++) {
-                const response = await httpRequest(currentUrl, ctx.jar, {
-                    timeout,
-                    followRedirects: false,
-                    headers: officialHeaders,
-                });
-                lastStatus = response.status;
-                openid = ctx.jar.get(host, 'openid') || '';
-                accessToken = ctx.jar.get(host, 'accesstoken') || '';
-                if (openid && accessToken) break;
-                const location = response.headers.get('location');
-                if (response.status >= 300 && response.status < 400 && location) {
-                    currentUrl = new URL(location, currentUrl).toString();
-                    continue;
-                }
-                if (response.status < 200 || response.status >= 400) {
-                    lastBizCode = extractBizCode(response.body);
-                    console.warn('[wx-login-diag] appstore oauth_callback rejected', {
-                        hop,
-                        status: response.status,
-                        bizCode: lastBizCode,
-                        wsOnline: Boolean(localKeepAlive?.isOpen() || ctx.keepAlive?.isOpen()),
-                        cookieNames: [...ctx.jar.entries(host).keys()],
-                    });
-                }
-                break;
-            }
+            credential = await exchangeCallback('appstore', `${CALLBACK_URL}?${params.toString()}`, ctx.jar, officialHeaders, timeout, 'pc.yyb.qq.com');
         } finally {
             localKeepAlive?.close();
         }
-
-        if (!openid || !accessToken) {
-            if (lastStatus < 200 || lastStatus >= 400) {
-                if (lastBizCode === -107 || lastStatus === 403) {
-                    throw new ChannelExchangeError(
-                        'appstore',
-                        'oauth_callback',
-                        `应用宝授权回调被拒绝（HTTP ${lastStatus}${lastBizCode !== null ? ` / ${lastBizCode}` : ''}），请刷新二维码重试；若持续出现可运行 tools/wx-import-identity.cjs 导入本机官方抓包`,
-                        lastBizCode,
-                    );
-                }
-                throw new ChannelExchangeError('appstore', 'oauth_callback', `HTTP ${lastStatus}`, lastBizCode);
-            }
-            if (!openid) throw new ChannelExchangeError('appstore', 'oauth_callback', '回调未返回 openid');
-            throw new ChannelExchangeError('appstore', 'oauth_callback', '回调未返回 access token');
-        }
-
-        const refreshToken = ctx.jar.get(host, 'refreshtoken') || '';
-        const loginType = (ctx.jar.get(host, 'logintype') || 'WX').toUpperCase();
-        const expiresIn = positiveSeconds(ctx.jar.get(host, 'expires_in'));
+        const { openid, accessToken, refreshToken, loginType, expiresIn, expiresAt } = credential;
         const { loginBuffer, hostAppId } = await requestLoginBuffer({ openid, accessToken, refreshToken }, timeout);
-        const nickname = await fetchNickname(openid, accessToken, guid, timeout);
+        const nickname = credential.nickname || await fetchNickname(openid, accessToken, guid, timeout);
         return {
             provider: 'appstore',
             openid,
@@ -370,11 +302,11 @@ export const appstoreChannel: ScanChannel = {
             accessToken,
             refreshToken,
             loginType,
-            expiresAt: Date.now() + expiresIn * 1000,
+            expiresAt,
             expiresIn,
             observedAt: Date.now(),
             hostAppId,
-            providerData: { guid, qimei36: identity.qimei36 },
+            providerData: { guid, qimei36: ctx.jar.get(host, 'qimei36') || identity.qimei36, scope: credential.scope },
         };
     },
 

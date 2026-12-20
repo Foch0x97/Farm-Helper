@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
@@ -70,27 +71,41 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="surface-panel space-y-3 rounded-xl p-4">
-    <h3 class="font-semibold"><span class="i-carbon-gift mr-2" aria-hidden="true" />免费领卡</h3>
+  <section class="surface-panel rounded-xl p-4 space-y-3">
+    <SettingsSectionHeader title="免费领卡" icon="i-carbon-gift" />
     <form class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-5" @submit.prevent="submit()">
       <BaseSelect v-model="type" label="发放类型" :options="types" :disabled="busy" />
       <BaseInput id="free-pool-amount" v-model="amount" type="number" :min="1" :label="type === 'time' ? '每张续期天数' : '每张增加额度'" :disabled="busy" />
       <BaseInput id="free-pool-total" v-model="total" type="number" :min="1" :max="10000" label="发放总量" :disabled="busy" />
       <BaseInput id="free-pool-limit" v-model="perUser" type="number" :min="1" label="每人领取上限" :disabled="busy" />
-      <BaseButton type="submit" size="sm" :loading="busy" :disabled="loading">开始发放</BaseButton>
+      <BaseButton type="submit" size="sm" :loading="busy" :disabled="loading">
+        开始发放
+      </BaseButton>
     </form>
-    <p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ error }}</p>
-    <p v-else-if="loading" class="text-sm text-gray-500">正在读取发放批次</p>
-    <p v-else-if="!pools.length" class="text-sm text-gray-500">暂无发放批次</p>
-    <ul v-else class="divide-y divide-[var(--ui-border)] text-sm">
+    <p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-400">
+      {{ error }}
+    </p>
+    <p v-else-if="loading" class="text-sm text-gray-500">
+      正在读取发放批次
+    </p>
+    <p v-else-if="!pools.length" class="text-sm text-gray-500">
+      暂无发放批次
+    </p>
+    <ul v-else class="text-sm divide-y divide-[var(--ui-border)]">
       <li v-for="pool in pools" :key="pool.id" class="flex flex-wrap items-center justify-between gap-2 py-2">
         <div>
-          <p class="font-medium">{{ pool.type === 'time' ? `续期 ${pool.amount} 天` : `账号额度 +${pool.amount}` }}</p>
-          <p class="text-gray-500">剩余 {{ pool.remaining }} / {{ pool.total }} · 每人 {{ pool.perUser }} 张</p>
+          <p class="font-medium">
+            {{ pool.type === 'time' ? `续期 ${pool.amount} 天` : `账号额度 +${pool.amount}` }}
+          </p>
+          <p class="text-gray-500">
+            剩余 {{ pool.remaining }} / {{ pool.total }} · 每人 {{ pool.perUser }} 张
+          </p>
         </div>
         <span v-if="pool.closedAt" class="text-gray-500">已结束</span>
         <span v-else-if="!pool.remaining" class="text-gray-500">已领完</span>
-        <BaseButton v-else size="sm" variant="secondary" :disabled="busy" @click="submit(pool.id)">结束发放</BaseButton>
+        <BaseButton v-else size="sm" variant="secondary" :disabled="busy" @click="submit(pool.id)">
+          结束发放
+        </BaseButton>
       </li>
     </ul>
   </section>

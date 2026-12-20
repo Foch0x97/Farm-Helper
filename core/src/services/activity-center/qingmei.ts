@@ -23,20 +23,26 @@ function createQingMeiActivityService(deps: any) {
         getActivityCenterSnapshot,
     } = deps;
 
-    const QINGMEI_DAILY_ACTIVITY_ID = '2026081201';
-    const QINGMEI_BREW_ACTIVITY_ID = '2026081202';
-    const QINGMEI_ITEM_ID = 41221;
-    const QINGMEI_DAILY_GRANT_ID = 3;
+    const QINGMEI_DAILY_ACTIVITY_ID = '2026121701';
+    const QINGMEI_BREW_ACTIVITY_ID = '2026121702';
+    const QINGMEI_ITEM_ID = 40017;
+    const QINGMEI_DAILY_GRANT_ID = 5;
     const QUERY_QINGMEI_OPERATE_TYPE = 7;
     const CLAIM_QINGMEI_SEED_OPERATE_TYPE = 4;
     const START_QINGMEI_BREW_OPERATE_TYPE = 14;
     const CONTINUE_QINGMEI_BREW_OPERATE_TYPE = 15;
     const SELL_QINGMEI_BREW_OPERATE_TYPE = 16;
-    const QINGMEI_SHARE_SOURCE = 11;
-    const QINGMEI_SHARE_SCENE = 215;
+    const QINGMEI_SHARE_SOURCE = 32;
+    const QINGMEI_SHARE_SCENE = 216;
     const QINGMEI_SHARED_SETTLEMENT_MODE = 2;
     const QINGMEI_DAILY_ALREADY_CLAIMED_CODE = 1034014;
+    // December parameters verified against qq-farm-bot-404 (53a55c8, 2026-12-19).
     let qingMeiSeedClaimedDateKey = '';
+    async function ensureActive() {
+        const windows = await getActivityWindows();
+        if (!windows.some((a:any)=>['2026121700','2026121701','2026121702'].includes(String(a.id)) && activityWindowIsActive(a)))
+            throw businessError('QINGMEI_INACTIVE', '本期琼酿换万金尚未开放或已结束');
+    }
 
     async function operateQingMei(requestType: any, payload: any, expectedErrorCodes: number[] = []): Promise<any> {
         const body = Buffer.from(requestType.encode(requestType.create(payload)).finish());
@@ -46,7 +52,10 @@ function createQingMeiActivityService(deps: any) {
             body,
             { expectedErrorCodes },
         );
-        return types.ActivityOperateReply.decode(replyBody);
+        const reply = types.ActivityOperateReply.decode(replyBody);
+        if (int64String(reply.activity_id) !== String(payload.activity_id) || int64String(reply.operate_type) !== String(payload.operate_type))
+            throw businessError('QINGMEI_RECEIPT_UNCONFIRMED', '活动回执不匹配，请刷新核对，勿重复提交');
+        return reply;
     }
 
     async function queryQingMeiReply(): Promise<any> {
@@ -91,7 +100,7 @@ function createQingMeiActivityService(deps: any) {
         return {
             activityId: int64String(activity?.activity_id) === '0' ? QINGMEI_BREW_ACTIVITY_ID : int64String(activity?.activity_id),
             dailyActivityId: QINGMEI_DAILY_ACTIVITY_ID,
-            name: bytesToText(activity?.name) || '青酿换万金',
+            name: bytesToText(activity?.name) || '琼酿换万金',
             startTime: int64String(activity?.begin_time),
             endTime: int64String(activity?.end_time),
             rules,
@@ -131,21 +140,35 @@ function createQingMeiActivityService(deps: any) {
     async function getCurrentQingMeiActivity() {
         const activityWindows = await getActivityWindows();
         const qingMeiWindow = activityWindows.find((activity: any) => (
-            [QINGMEI_DAILY_ACTIVITY_ID, QINGMEI_BREW_ACTIVITY_ID, '2026081200'].includes(String(activity?.id || ''))
+            [QINGMEI_DAILY_ACTIVITY_ID, QINGMEI_BREW_ACTIVITY_ID, '2026121700'].includes(String(activity?.id || ''))
             && activityWindowIsActive(activity)
         ));
         if (!qingMeiWindow) return null;
     
         const reply = await queryQingMeiReply();
+        if (!reply.data?.qingmei_daily_seed) {
+            const body = Buffer.from(types.GetGroupRequest.encode(types.GetGroupRequest.create({group_id:'2026121700'})).finish());
+            const response = await sendMsgAsync('gamepb.activitypb.ActivityService','GetGroup',body);
+            const group = types.GetGroupReply.decode(response.body).group;
+            const daily = group?.children?.find((a:any)=>int64String(a.activity?.activity_id)==='2026121701');
+            if (daily?.qingmei_daily_seed) {
+                reply.data ||= {};
+                reply.data.qingmei_daily_seed = daily.qingmei_daily_seed;
+            }
+        }
         let ingredients: any[] | null = null;
+        let rewardBalance: string | null = null;
         try {
-            ingredients = qingMeiIngredients(await getBag());
+            const bag = await getBag();
+            ingredients = qingMeiIngredients(bag);
+            rewardBalance = getBagItems(bag).filter((item:any)=>int64String(item.id??item.item_id)==='1005').reduce((sum:bigint,item:any)=>sum+BigInt(int64String(item.count)),0n).toString();
         } catch {}
-        return qingMeiDto(reply, ingredients);
+        return { ...qingMeiDto(reply, ingredients), rewardBalance };
     }
 
     async function claimQingMeiDailySeed() {
         return serializeMutation(async () => {
+            await ensureActive();
             let reply: any = null;
             let alreadyClaimed = false;
             try {
@@ -163,7 +186,7 @@ function createQingMeiActivityService(deps: any) {
             qingMeiSeedClaimedDateKey = getSystemDateKey();
             return {
                 rewards: (Array.isArray(reply?.rewards) ? reply.rewards : []).map(itemDto),
-                message: alreadyClaimed ? '今日青梅种子已经领取，无需重复领取' : '青梅种子领取成功',
+                message: alreadyClaimed ? '今日黑布林种子已经领取，无需重复领取' : '黑布林种子领取成功',
                 snapshot: await getActivityCenterSnapshot(),
             };
         });
@@ -171,6 +194,7 @@ function createQingMeiActivityService(deps: any) {
 
     async function startQingMeiBrew(input: unknown) {
         return serializeMutation(async () => {
+            await ensureActive();
             const bagReply = await getBag();
             const candidates = qingMeiIngredients(bagReply);
             let requested: any[];
@@ -181,7 +205,7 @@ function createQingMeiActivityService(deps: any) {
                 const candidate = candidates.find((item: any) => BigInt(item.count) >= BigInt(legacyCount));
                 requested = [{ uid: candidate?.uid, count: legacyCount }];
             }
-            if (requested.length === 0) throw businessError('INVALID_QINGMEI_INGREDIENTS', '至少选择一组青梅');
+            if (requested.length === 0) throw businessError('INVALID_QINGMEI_INGREDIENTS', '至少选择一组黑布林');
             const seenUids = new Set<string>();
             const ingredients = requested.map((entry: any) => {
                 const uid = positiveDecimal(entry?.uid, 'INVALID_QINGMEI_UID', 'uid');
@@ -202,7 +226,7 @@ function createQingMeiActivityService(deps: any) {
             });
             return {
                 activity: qingMeiDto(reply),
-                message: `已投入 ${totalCount} 个青梅开始酿造`,
+                message: `已投入 ${totalCount} 个黑布林开始酿造`,
                 snapshot: await getActivityCenterSnapshot(),
             };
         });
@@ -210,6 +234,7 @@ function createQingMeiActivityService(deps: any) {
 
     async function continueQingMeiBrew() {
         return serializeMutation(async () => {
+            await ensureActive();
             const reply = await operateQingMei(types.ContinueQingMeiBrewRequest, {
                 activity_id: QINGMEI_BREW_ACTIVITY_ID,
                 operate_type: CONTINUE_QINGMEI_BREW_OPERATE_TYPE,
@@ -223,7 +248,7 @@ function createQingMeiActivityService(deps: any) {
                     totalGold: int64String(quote.total_gold),
                     doubled: !!quote.doubled,
                 } : null,
-                message: quote ? `第 ${int64Number(quote.round)} 轮报价：${int64String(quote.total_gold)} 金币` : '酿造进度已更新',
+                message: quote ? `第 ${int64Number(quote.round)} 轮报价：${int64String(quote.total_gold)} 金豆` : '酿造进度已更新',
                 snapshot: await getActivityCenterSnapshot(),
             };
         });
@@ -231,6 +256,7 @@ function createQingMeiActivityService(deps: any) {
 
     async function settleQingMeiBrew() {
         return serializeMutation(async () => {
+            await ensureActive();
             await reportActivityShare(QINGMEI_SHARE_SOURCE, QINGMEI_SHARE_SCENE);
             const reply = await operateQingMei(types.SettleQingMeiBrewRequest, {
                 activity_id: QINGMEI_BREW_ACTIVITY_ID,
@@ -246,8 +272,8 @@ function createQingMeiActivityService(deps: any) {
                     totalGold: int64String(settlement.total_gold),
                 } : { mode: QINGMEI_SHARED_SETTLEMENT_MODE, totalGold: '0' },
                 message: settlement
-                    ? `分享出售成功（1.5倍），获得 ${int64String(settlement.total_gold)} 金币`
-                    : '青梅酿已按分享奖励出售（1.5倍）',
+                    ? `分享出售成功（1.5倍），获得 ${int64String(settlement.total_gold)} 金豆`
+                    : '结算回执未附奖励明细，请刷新并核对背包，勿重复提交',
                 snapshot: await getActivityCenterSnapshot(),
             };
         });

@@ -10,6 +10,8 @@
  */
 export {};
 
+const { normalizeTravelDogPriority, travelFoodCost, travelWallet } = require('../config/travel-automation');
+
 const TRAVEL_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 const TRAVEL_CHECK_PHASE_MS = 3 * 60 * 1000;
 const TRAVEL_INITIAL_DELAY_MS = 170_000;
@@ -20,6 +22,11 @@ const MAX_ALBUM_CLAIMS_PER_TICK = 5;
 const MAX_COLLECTION_ACTIVATIONS_PER_TICK = 6;
 const COLLECT_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 const MAX_INVITES_PER_TICK = 3;
+let onlinePeerGids = new Set<string>();
+export function setOnlineTravelPeers(gids: unknown): void {
+    onlinePeerGids = new Set(travelWhiteList(gids));
+}
+export function isOnlineTravelPeer(gid: unknown): boolean { return onlinePeerGids.has(String(gid)); }
 
 const CURRENCY_SWITCH: Record<string, string> = {
     1001: 'travel_auto_buy_allow_gold',
@@ -73,12 +80,15 @@ export function isTraveling(state: any): boolean {
         || number(state?.trip?.remainingSec) > 0;
 }
 
-export function rankTravelDogs(dogs: any[]): any[] {
+export function rankTravelDogs(dogs: any[], priority: unknown = []): any[] {
+    const order = new Map<string, number>(normalizeTravelDogPriority(priority).map((id: string, index: number) => [id, index]));
+    const rank = (dog: any) => order.get(String(dog.id)) ?? order.size;
     return (Array.isArray(dogs) ? dogs : [])
         .filter(dog => dog && dog.unlocked === true)
         .slice()
         .sort((a: any, b: any) =>
-            number(b.speedBonus) - number(a.speedBonus)
+            rank(a) - rank(b)
+            || number(b.speedBonus) - number(a.speedBonus)
             || number(b.speed) - number(a.speed)
             || number(b.id) - number(a.id));
 }
@@ -100,8 +110,8 @@ export function canGuard(dog: any, tripDogId: string): boolean {
     return true;
 }
 
-export function pickTripDog(dogs: any[], allowGuardSwap = false): { dog: any; needWithdraw: boolean } | null {
-    for (const dog of rankTravelDogs(dogs)) {
+export function pickTripDog(dogs: any[], allowGuardSwap = false, priority: unknown = []): { dog: any; needWithdraw: boolean } | null {
+    for (const dog of rankTravelDogs(dogs, priority)) {
         if (canTravel(dog)) return { dog, needWithdraw: false };
         if (allowGuardSwap && dog.guarding === true && canTravel({ ...dog, guarding: false }))
             return { dog, needWithdraw: true };
@@ -116,7 +126,7 @@ export function guardDogIdOf(state: any): string {
     return row ? String(row.id) : '';
 }
 
-export function pickTravelFood(state: any, automation: any): any | null {
+export function pickTravelFood(state: any, automation: any, requiredMinutes = 0): any | null {
     const foods = (state?.foods || [])
         .filter((food: any) => food && food.unlocked === true)
         .slice()
@@ -126,12 +136,22 @@ export function pickTravelFood(state: any, automation: any): any | null {
             || number(b.rarity) - number(a.rarity)
             || number(b.id) - number(a.id));
     for (const food of foods) {
-        if (number(food.owned) > 0) return food;
+        const required = requiredMinutes > 0 ? Math.ceil(requiredMinutes / number(food.travelMinutes)) : 1;
+        if (!Number.isSafeInteger(required) || required < 1 || required > 99) continue;
+        const candidate = { ...food, tripFoodCount: required };
+        if (number(food.owned) >= required) return candidate;
         if (automation?.travel_auto_buy_food !== true) continue;
         if (!food.shop?.goodsId) continue;
         const switchKey = CURRENCY_SWITCH[String(food.shop?.currencyId || food.shop?.currency_id || '')]
             || CURRENCY_NAME_SWITCH[String(food.currency || food.shop?.currency || '')];
-        if (switchKey && automation[switchKey] === true) return food;
+        if (required - number(food.owned) > number(food.shop?.oneBuyCount || 99)) continue;
+        if (switchKey && automation[switchKey] === true) {
+            const cost = travelFoodCost(food, required - number(food.owned));
+            const balance = cost && travelWallet(state.wallet)[cost.id];
+            if (!cost || balance === undefined || balance - number(automation.travel_auto_reserves?.[cost.id]) < cost.amount) continue;
+            if (automation.travel_auto_budget_enabled && cost.amount > number(automation.travel_auto_limits?.[cost.id])) continue;
+            return candidate;
+        }
     }
     return null;
 }
@@ -186,7 +206,7 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
         return `${name} 状态 ${number(row?.state)}`;
     };
 
-    let pick = pickTripDog(effectiveDogs(state), allowGuardSwap);
+    let pick = pickTripDog(effectiveDogs(state), allowGuardSwap, automation.travel_auto_dog_priority);
     if (pick?.needWithdraw) {
         const target = pick.dog;
         const result = await run('收回守护中的宠物犬', 'withdraw-guard', () => deps.withdrawTravelDog());
@@ -203,7 +223,7 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
         const withdrawnId = String(result.dogId || target.id);
         withdrawnDogId = withdrawnId;
         if (guardDogIdOf(state) === withdrawnId) clearedGuardId = withdrawnId;
-        pick = pickTripDog(effectiveDogs(state), false);
+        pick = pickTripDog(effectiveDogs(state), false, automation.travel_auto_dog_priority);
     }
 
     if (!pick) {
@@ -220,25 +240,41 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
     }
     const dog = pick.dog;
 
-    let food = pickTravelFood(state, automation);
+    const companion = ctx.companion;
+    const duration = companion ? number(companion.durationMin) || Math.ceil(number(companion.durationSec) / 60) : 0;
+    const remainingLimits = automation.travel_auto_budget_enabled && deps.spendingUsage
+        ? Object.fromEntries(['1001', '1002', '1004'].map(id => [id, Math.max(0, number(automation.travel_auto_limits?.[id]) - Number(deps.spendingUsage('travel', id)))]))
+        : automation.travel_auto_limits;
+    let food = pickTravelFood(state, { ...automation, travel_auto_limits: remainingLimits }, duration);
     if (!food) {
         await restoreWithdrawnGuard('没有可用行囊食物');
         skip('no-food', '没有已解锁且可用的行囊食物，跳过出发');
         return;
     }
-    if (number(food.owned) <= 0) {
+    const foodCount = Number(food.tripFoodCount || 1);
+    if (number(food.owned) < foodCount) {
         if (automation.travel_auto_buy_food !== true || !food.shop?.goodsId) {
             await restoreWithdrawnGuard('行囊食物库存不足');
-            skip('no-food', '食物库存为 0 且未允许自动购买，跳过出发');
+            skip('no-food', '食物库存不足且未允许自动购买，跳过出发');
             return;
         }
-        const bought = await run(`购买「${food.name || food.id}」`, 'buy-food', () => deps.buyTravelFood(food.shop.goodsId, 1));
+        const missing = foodCount - number(food.owned);
+        const cost = travelFoodCost(food, missing);
+        const bought = await run(`购买「${food.name || food.id}」`, 'buy-food', async () => {
+            if (!cost) throw new Error('旅行食物价格或币种尚未确认');
+            const plan = { scope: 'travel', target: `food:${food.id}`, costs: { [cost.id]: cost.amount },
+                balances: travelWallet(state.wallet), limits: automation.travel_auto_budget_enabled ? automation.travel_auto_limits : undefined,
+                reserves: automation.travel_auto_reserves };
+            if (deps.spend) return deps.spend(plan, () => deps.buyTravelFood(food.shop.goodsId, missing));
+            if (automation.travel_auto_budget_enabled) throw new Error('旅行消费记录未就绪');
+            return deps.buyTravelFood(food.shop.goodsId, missing);
+        });
         if (!bought) {
             await restoreWithdrawnGuard('购买行囊食物失败');
             return;
         }
         summary.bought++;
-        tlog(`已购买「${food.name || food.id}」×1（${food.currency || food.shop?.currency || ''} ${number(food.price)}）`, 'success', {
+        tlog(`已购买「${food.name || food.id}」×${missing}（${food.currency || food.shop?.currency || ''} ${cost?.amount || 0}）`, 'success', {
             action: 'buy-food', goodsId: food.shop.goodsId,
         });
         await pause(STEP_SPACER_MS);
@@ -251,9 +287,9 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
             return;
         }
         const fresh = (state?.foods || []).find((row: any) => String(row.id) === String(food.id));
-        if (!fresh || number(fresh.owned) <= 0) {
+        if (!fresh || number(fresh.owned) < foodCount) {
             summary.errors++;
-            tlog(`购买后「${food.name || food.id}」库存仍为 0，本轮不出发`, 'error', { action: 'buy-food' });
+            tlog(`购买后「${food.name || food.id}」库存未达到 ${foodCount} 份，本轮不出发`, 'error', { action: 'buy-food' });
             await restoreWithdrawnGuard('购买后食物库存未增加');
             return;
         }
@@ -270,8 +306,9 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
         foodId: food.id,
         toyId: toy ? toy.id : '',
         dogId: dog.id,
-        foodCount: 1,
+        foodCount,
         toyCount: 1,
+        ...(companion ? { companionUid: companion.uid, inviteCode: companion.inviteCode } : {}),
     }));
     if (!trip) {
         await restoreWithdrawnGuard('自动出发失败');
@@ -280,7 +317,7 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
     summary.trip++;
     if (trip.autoSettled)
         tlog('出发前发现上一趟游历结算未领，已自动领取并重新出发', 'success', { action: 'auto-settle', dogId: dog.id });
-    tlog(`已出发：「${dog.name || dog.id}」携带「${food.name || food.id}」×1${toy ? ` + 「${toy.name || toy.id}」×1` : '（不带玩具）'}`, 'success', {
+    tlog(`已出发：「${dog.name || dog.id}」携带「${food.name || food.id}」×${foodCount}${toy ? ` + 「${toy.name || toy.id}」×1` : '（不带玩具）'}${companion ? '，已结伴出发' : ''}`, 'success', {
         action: 'place-item', dogId: dog.id, foodId: food.id, toyId: toy ? toy.id : '',
     });
 
@@ -579,7 +616,18 @@ export async function runTravelAutomation(automation: any, deps: any): Promise<a
         } else if (!settleClearedThisTick && (state?.settlePending === true || state?.trip?.settlePending === true)) {
             skip('settle-pending', '游历结算待领取，先结算再出发');
         } else if (placeTravelItem) {
+            let companion: any = null;
+            if (automation.travel_auto_join === true && getTravelInvites) {
+                const invitations = await run('读取同游邀请', 'read-join-invites', () => getTravelInvites());
+                if (invitations && !invitations.degraded) {
+                    const allowed = new Set(travelWhiteList(automation.travel_auto_invite_uids));
+                    companion = (invitations.received || []).filter((row: any) => allowed.has(String(row.uid))
+                        && Number(row.state) === 1 && row.inviteCode && (number(row.durationMin) > 0 || number(row.durationSec) > 0))
+                        .sort((a: any, b: any) => Number(isOnlineTravelPeer(b.uid)) - Number(isOnlineTravelPeer(a.uid)))[0] || null;
+                }
+            }
             await startTrip(automation, deps, state, {
+                companion,
                 summary,
                 tlog,
                 skip,
@@ -613,13 +661,26 @@ export async function runTravelAutomation(automation: any, deps: any): Promise<a
                 const sent = fresh?.sent || [];
                 const targets = allow
                     .map(uid => sent.find((row: any) => String(row?.uid || '') === uid))
-                    .filter((row: any) => row && number(row.state) === 1 && row.pending !== true && String(row.uid || ''));
+                    .filter((row: any) => row && number(row.state) === 1 && row.pending !== true && String(row.uid || ''))
+                    .sort((a: any, b: any) => Number(isOnlineTravelPeer(b.uid)) - Number(isOnlineTravelPeer(a.uid)));
                 if (!targets.length) {
                     skip('invite-no-candidate', '白名单好友当前均不可邀请（已同行 / 旅行中 / 疲劳中 / 已邀请待响应）');
                 } else {
                     for (const row of targets.slice(0, MAX_INVITES_PER_TICK)) {
-                        const result = await run(`邀请「${row.nickname || row.uid}」同游`, 'send-invite', () => sendTravelInvite(row.uid));
-                        if (!result) break;
+                        let rejected = false;
+                        const result = await run(`邀请「${row.nickname || row.uid}」同游`, 'send-invite', async () => {
+                            try {
+                                return await sendTravelInvite(row.uid);
+                            } catch (error: any) {
+                                rejected = error?.code === 'TRAVEL_REJECTED';
+                                throw error;
+                            }
+                        });
+                        if (!result) {
+                            if (!rejected) break;
+                            await pause(STEP_SPACER_MS);
+                            continue;
+                        }
                         summary.invited++;
                         tlog(`已邀请「${row.nickname || row.uid}」同游${result.note ? `（${result.note}）` : ''}`, 'success', {
                             action: 'send-invite', uid: String(row.uid || ''),
@@ -667,6 +728,8 @@ async function runTravelTick(scheduler: any, isReady: () => boolean): Promise<vo
             claimTravelPass: () => service.claimTravelPass(),
             claimTravelAlbumReward: (rewardId: unknown) => service.claimTravelAlbumReward(undefined, rewardId),
             buyTravelFood: (goodsId: unknown, count: unknown) => service.buyTravelFood(undefined, goodsId, count),
+            spend: (plan: any, run: () => Promise<any>) => require('./automatic-spending').currentAutomaticSpending().spend(plan, run),
+            spendingUsage: (scope: string, currency: string) => require('./automatic-spending').currentAutomaticSpending().usage(scope, currency),
             placeTravelItem: (input: any) => service.placeTravelItem(undefined, input),
             withdrawTravelDog: () => service.withdrawTravelDog(),
             deployTravelDog: (dogId: unknown) => service.deployTravelDog(undefined, dogId),
@@ -723,6 +786,8 @@ export function startTravelTimer(scheduler: any, isReady: () => boolean): void {
 }
 
 module.exports = {
+    setOnlineTravelPeers,
+    isOnlineTravelPeer,
     runTravelAutomation,
     startTravelTimer,
     stopTravelTimer,
