@@ -1,16 +1,11 @@
-import pendingContent from '../activity-data/pending-content.json';
-
-type ActivityDetailTarget = 'invite-gifts' | 'travel' | 'constellation' | 'shop' | 'solar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'maple' | 'pet-travel';
+type ActivityDetailTarget = 'travel' | 'constellation' | 'shop' | 'solar' | 'qingmei';
 
 interface ActivityGameplayContext {
     season?: any;
     shop?: any;
     solarTerms?: any;
     constellation?: any;
-    qixi?: any;
     qingMei?: any;
-    charity?: any;
-    weather?: any;
 }
 
 interface ActivityGameplayAdapter {
@@ -27,23 +22,6 @@ interface ActivityGameplayBinding {
 }
 
 const GAMEPLAY_ADAPTERS: readonly ActivityGameplayAdapter[] = [
-    {
-        gameplayKey: 'maple',
-        detailTarget: 'maple',
-        priority: 1,
-        activityIds: () => pendingContent.activities.find(entry => entry.gameplayKey === 'maple')?.activityIds || [],
-    },
-    { gameplayKey: 'invite-gifts', detailTarget: 'invite-gifts' as ActivityDetailTarget, priority: 1, activityIds: () => ['2026121600','2026121601','2026121602','2026121603'] },
-    { gameplayKey: 'muge', detailTarget: 'muge', priority: 1, activityIds: () => ['2026111700', '2026111702', '2026111703', '2026111704', '2026111705'] },
-    { gameplayKey: 'wish', detailTarget: 'wish', priority: 1, activityIds: () => ['2026092400', '2026092401'] },
-    { gameplayKey: 'happy', detailTarget: 'happy', priority: 2, activityIds: () => ['2026092500', '2026092501', '2026110104'] },
-    { gameplayKey: 'milk', detailTarget: 'milk', priority: 1, activityIds: () => ['2026110100', '2026110101', '2026110102', '2026110103'] },
-    {
-        gameplayKey: 'pet',
-        detailTarget: 'pet',
-        priority: 5,
-        activityIds: () => ['2026090100', '2026090101', '2026090102', '2026090103'],
-    },
     {
         gameplayKey: 'stellar',
         detailTarget: 'travel',
@@ -78,19 +56,6 @@ const GAMEPLAY_ADAPTERS: readonly ActivityGameplayAdapter[] = [
         ],
     },
     {
-        gameplayKey: 'qixi',
-        detailTarget: 'qixi',
-        priority: 50,
-        activityIds: context => [
-            '2026081800',
-            '2026081801',
-            '2026081802',
-            context.qixi?.groupId,
-            context.qixi?.bridgeActivityId,
-            context.qixi?.giftActivityId,
-        ],
-    },
-    {
         gameplayKey: 'qingmei',
         detailTarget: 'qingmei',
         priority: 60,
@@ -100,38 +65,6 @@ const GAMEPLAY_ADAPTERS: readonly ActivityGameplayAdapter[] = [
             '2026121702',
             context.qingMei?.dailyActivityId,
             context.qingMei?.activityId,
-        ],
-    },
-    {
-        gameplayKey: 'charity',
-        detailTarget: 'charity',
-        priority: 70,
-        activityIds: context => [
-            '2026090900',
-            '2026090901',
-            context.charity?.groupId,
-            context.charity?.activityId,
-        ],
-    },
-    {
-        gameplayKey: 'weather',
-        detailTarget: 'weather',
-        priority: 80,
-        activityIds: context => [
-            '2026070300',
-            '2026070301',
-            '2026070302',
-            '2026070303',
-            '2026070304',
-            '2026070305',
-            context.weather?.groupId,
-            context.weather?.shop?.activityId,
-            context.weather?.mutation?.activityId,
-            context.weather?.collector?.activityId,
-            context.weather?.research?.activityId,
-            context.weather?.catalogActivityId,
-            context.weather?.taskActivityId,
-            context.weather?.researchActivityId,
         ],
     },
 ];

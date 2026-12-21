@@ -58,6 +58,7 @@ test('worker defers automation at login, resumes on the deadline, and clears the
         '../services/status': { setRecordGoldExpHook: noop },
         '../services/automation-lock': { runExclusiveAutomationTask: () => Promise.resolve() },
         '../services/mystery-shop-auto': { isMysteryShopWatchEnabled: () => false },
+        '../services/rare-shop-auto': { startRareShopTimer: () => {} },
         '../services/travel-auto': { startTravelTimer: noop, stopTravelTimer: noop },
         '../services/close-friend-auto': { startCloseFriendTimer: noop, stopCloseFriendTimer: noop, closeFriendAutoConfigChanged: () => false },
         '../utils/utils': { setLogHook: noop, getSystemDateKey: () => '2026-12-03' },

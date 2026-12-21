@@ -4,6 +4,7 @@ function createVerification(action: string, plan: any): any | undefined {
     if (action === 'setItemLock' && plan.marker?.items?.length) return {kind:'item-lock',items:plan.marker.items.map((i:any)=>String(i.uid)),locked:plan.marker.locked};
     if (action === 'upgrade' || action === 'completeUpgrade') return {kind:'facility',instanceId:String(plan.payload.inst_id),previousId:Number(plan.marker.facilityId),targetId:Number(plan.next?.facility_id),targetLevel:Number(plan.next?.level),allowUpgrading:action==='upgrade'};
     if (action === 'activateShed') return {kind:'activate',instanceId:String(plan.payload.instance_id),facilityId:Number(plan.marker)};
+    if (action === 'activate-lab') return {kind:'activate-lab',instanceId:String(plan.payload.instance_id),facilityId:8001001};
     return undefined;
 }
 function verificationSatisfied(verification:any, raw:any):boolean {
@@ -15,6 +16,7 @@ function verificationSatisfied(verification:any, raw:any):boolean {
     }
     const facility=raw.cells?.facilities?.find((f:any)=>String(f.instance_id)===verification.instanceId);
     if (!facility) return false;
+    if (verification.kind === 'activate-lab') return facility.module_type===10 && facility.state===1 && Number(facility.facility_id)===verification.facilityId;
     if (verification.kind==='activate') return facility.module_type===7 && facility.state===1 && Number(facility.facility_id)===verification.facilityId && !!facility.ranch;
     if (verification.kind==='facility') {
         if (verification.targetId>0 && Number(facility.facility_id)===verification.targetId && Number(facility.level)>=verification.targetLevel) return true;

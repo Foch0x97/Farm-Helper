@@ -32,6 +32,7 @@ namespace FarmHelperLauncher
     {
         public const string AppName = "经典农场助手";
         public const string Version = "__FARM_HELPER_VERSION__";
+        public const string WebVersion = "__FARM_HELPER_WEB_VERSION__";
         public const string RepoUrl = "https://github.com/Foch0x97/Farm-Helper";
         public const string ReleasesUrl = "https://github.com/Foch0x97/Farm-Helper/releases/latest";
         public const string DocsUrl = "https://github.com/Foch0x97/Farm-Helper/blob/master/docs/features.md";
@@ -1249,7 +1250,7 @@ namespace FarmHelperLauncher
 
             _versionBadgeText.Text = "v" + LauncherMeta.Version;
             _repoUrlText.Text = LauncherMeta.RepoUrl;
-            _footerMetaText.Text = "免费开源 · 仅供个人学习与研究 · 内核与面板 v" + LauncherMeta.Version + " · 数据保存在同级 data/ 目录";
+            _footerMetaText.Text = "免费开源 · 内核 " + LauncherMeta.Version + " · 面板 " + LauncherMeta.WebVersion + " · 数据位于同级 data/ 目录";
 
             try
             {

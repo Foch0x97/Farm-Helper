@@ -19,6 +19,7 @@ const originalLogger = logger.createModuleLogger;
 logger.createModuleLogger = () => ({ info() {}, warn() {}, error() {}, debug() {} });
 const { mountAuthRoutes } = require('../dist/controllers/admin/auth-routes');
 const { mountFarmRoutes } = require('../dist/controllers/admin/farm-routes');
+const { mountRanchRoutes } = require('../dist/controllers/admin/ranch-routes');
 const { mountFriendRoutes } = require('../dist/controllers/admin/friend-routes');
 const { mountCommerceRoutes } = require('../dist/controllers/admin/commerce-routes');
 const { mountActivityCenterRoutes } = require('../dist/controllers/admin/activity-center-routes');
@@ -57,6 +58,7 @@ test('ordinary users can access all own gameplay routes while blocked from admin
     const ctx = { tokens: new Set(['admin-iso-token']), io: null, provider };
     mountAuthRoutes(app, ctx);
     mountFarmRoutes(app, ctx);
+    mountRanchRoutes(app, ctx);
     mountFriendRoutes(app, ctx);
     mountCommerceRoutes(app, ctx);
     mountActivityCenterRoutes(app, ctx);
@@ -96,15 +98,30 @@ test('ordinary users can access all own gameplay routes while blocked from admin
     }
     assert.equal(settingsWrites.length, 1);
 
+    for (const [method, route] of [
+        ['GET', '/api/activity-center/pet-diary'],
+        ['GET', '/api/activity-center/weather'],
+        ['POST', '/api/activity-center/maple-market/share'],
+        ['POST', '/api/activity-center/invite-gifts/exchange'],
+        ['POST', '/api/activity-center/qixi/gift'],
+        ['POST', '/api/activity-center/charity-red-flower/love/donate'],
+    ]) {
+        const response = await fetch(`${base}${route}`, {
+            method,
+            headers: { 'x-admin-token': 'admin-iso-token', 'x-account-id': '3' },
+        });
+        assert.equal(response.status, 404, `retired route ${route}`);
+    }
+
     // 1. Ordinary user CAN access own gameplay endpoints previously missing from allowlist
     const ownGets = [
+        '/api/ranch?view=shine',
+        '/api/ranch?view=shine-book',
+        '/api/ranch?view=lab',
         '/api/activity-center/travel/trip',
         '/api/activity-center/travel/memory',
         '/api/activity-center/travel/invites',
         '/api/activity-center/travel/card/inbox',
-        '/api/activity-center/pet-diary',
-        '/api/activity-center/pet-diary/records',
-        '/api/activity-center/weather',
         '/api/decor-state',
         '/api/pet-shop',
         '/api/pet-decor',
@@ -135,6 +152,19 @@ test('ordinary users can access all own gameplay routes while blocked from admin
     for (const [route, body] of ownPosts) {
         const res = await asUserA(route, 'POST', '1', body);
         assert.equal(res.status, 200, `expected 200 for own POST ${route}, got ${res.status}`);
+    }
+    for (const action of ['activate-lab', 'research', 'shine-place', 'shine-claim', 'shine-recall', 'open-shine-gift', 'claimIllustrated']) {
+        for (const suffix of ['', '/quote']) {
+            const route = `/api/ranch/${action}${suffix}`;
+            const body = action === 'claimIllustrated' ? { kind: 'shine' } : {};
+            assert.equal((await asUserA(route, 'POST', '1', body)).status, 200, route);
+            assert.equal((await asUserA(route, 'POST', '2', body)).status, 403, route);
+            assert.equal((await asUserA(route, 'POST', '3', body)).status, 403, route);
+            const adminForeign = await fetch(`${base}${route}`, { method: 'POST',
+                headers: { 'x-admin-token': 'admin-iso-token', 'x-account-id': '1', 'content-type': 'application/json' },
+                body: JSON.stringify(body) });
+            assert.equal(adminForeign.status, 403, route);
+        }
     }
 
     assert.equal((await asUserA('/api/plant-blacklist/20001', 'DELETE', '1')).status, 200);

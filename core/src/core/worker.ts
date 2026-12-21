@@ -1,7 +1,7 @@
 import { createPatrolCoordinator } from './patrol-coordinator';
 import { createWorkerRpcDispatcher } from './worker-rpc';
 import { persistDailyRoutineSnapshot, runDailyRoutines } from '../services/daily-routines';
-import { createMapleRoutineCoordinator } from '../services/maple-routine';
+import { startRareShopTimer } from '../services/rare-shop-auto';
 /**
  * 子进程 Worker - 负责运行单个账号的挂机逻辑
  */
@@ -157,31 +157,6 @@ function onRanchFacilitiesChanged(facilities: any[]): void {
     if (ranchAutomation.noteRanchFacilities(facilities)) patrols.wake();
 }
 
-const mapleRoutine = typeof createMapleRoutineCoordinator === 'function'
-    ? createMapleRoutineCoordinator({
-        isReady: () => loginReady,
-        isPaused: automationIsPaused,
-        generation: () => runtimeGeneration,
-    })
-    : {
-        queue: () => {},
-        resetNextCheck: () => {},
-        onAutomationUpdated: () => {},
-        projectStatus: () => ({
-            lastStartedAt: 0,
-            lastFinishedAt: 0,
-            lastSuccessAt: 0,
-            lastResult: 'pending' as const,
-            reasons: [] as string[],
-            state: 'offline' as const,
-            nextCheckAt: null as number | null,
-        }),
-    };
-
-function queueMapleDailyShare(): void {
-    mapleRoutine.queue();
-}
-
 function queueFarmRewardClaims(): void {
     const generation = runtimeGeneration;
     const canRun = () => loginReady && businessLoopsReady && !automationIsPaused()
@@ -253,12 +228,10 @@ function queueSolarAutomation(): void {
 function startDailyRoutineTimer(runImmediately: boolean = true): void {
     stopDailyRoutineTimer();
     lastDailyRunDate = getSystemDateKey();
-    mapleRoutine.resetNextCheck();
     // 登录时检查日常任务，邮箱仍遵守配置的领取时间。
     if (runImmediately) runExclusiveAutomationTask('daily_routines', () => runDailyRoutines(() => loginReady && !automationIsPaused(), true)).catch(() => null);
     workerScheduler.setIntervalTask('daily_routine_interval', 30 * 1000, () => {
         if (!loginReady) return;
-        queueMapleDailyShare();
         queueFarmRewardClaims();
         queueSolarAutomation();
         const today = getSystemDateKey();
@@ -319,7 +292,6 @@ async function runStartupSequence(canContinue: () => boolean = () => loginReady)
         if (!loginReady || !canContinue()) return;
         // 登录串行部分跑完，才挂上主循环和后续周期性定时器，避免启动期任务叠跑。
         startBusinessLoops();
-        queueMapleDailyShare();
     } catch (e: any) {
         log('系统', `登录启动序列执行失败: ${e.message}`, { module: 'system', event: '启动序列', result: 'error' });
     }
@@ -348,6 +320,7 @@ function suspendBusinessLoops(): void {
     stopFriendCheckLoop();
     stopDailyRoutineTimer();
     stopMysteryShopTimer();
+    workerScheduler.clear('rare_shop_interval');
     require('../services/travel-auto').stopTravelTimer(workerScheduler);
     require('../services/close-friend-auto').stopCloseFriendTimer(workerScheduler);
     workerScheduler.clear('pet_auto_feed');
@@ -358,7 +331,6 @@ function suspendBusinessLoops(): void {
 function resumeBusinessLoops(): void {
     startBusinessLoops();
     runExclusiveAutomationTask('daily_routines', () => runDailyRoutines(() => loginReady && !automationIsPaused(), true)).catch(() => null);
-    queueMapleDailyShare();
 }
 
 function startBusinessLoops(): void {
@@ -374,6 +346,7 @@ function startBusinessLoops(): void {
     nextFarmRewardCheckAt = 0;
     queueFarmRewardClaims();
     startMysteryShopTimer();
+    scheduleRareShop();
     require('../services/travel-auto').startTravelTimer(workerScheduler, () => loginReady && !automationIsPaused());
     require('../services/close-friend-auto').startCloseFriendTimer(workerScheduler, () => loginReady && !automationIsPaused());
     const generation = runtimeGeneration;
@@ -402,6 +375,11 @@ function runMysteryShopTick(): Promise<void> {
             sendToMaster({ type: 'push_notify', candidates: result.notifications });
         }
     });
+}
+
+function scheduleRareShop() {
+    startRareShopTimer(workerScheduler, () => loginReady && !automationIsPaused(),
+        work => runExclusiveAutomationTask('rare_shop', work));
 }
 
 function startMysteryShopTimer(): void {
@@ -480,7 +458,6 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                 nextFarmRewardCheckAt = 0;
                 queueFarmRewardClaims();
             }
-            mapleRoutine.onAutomationUpdated(prevAuto, nextAuto);
 
             const prevFertilizerMode = String(prevAuto && prevAuto.fertilizer ? prevAuto.fertilizer : '').toLowerCase();
             const nextFertilizerMode = String(nextAuto && nextAuto.fertilizer ? nextAuto.fertilizer : '').toLowerCase();
@@ -503,6 +480,7 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             }
 
             startMysteryShopTimer();
+            scheduleRareShop();
             require('../services/travel-auto').startTravelTimer(workerScheduler, () => loginReady && !automationIsPaused());
             const closeFriendAuto = require('../services/close-friend-auto');
             closeFriendAuto.startCloseFriendTimer(
@@ -731,7 +709,6 @@ async function startBot(config: any): Promise<void> {
             startBusinessLoops();
             syncStatus();
             await activateHostedSession();
-            if (canContinueLogin()) queueMapleDailyShare();
             return;
         }
         resetSessionGains();
@@ -953,12 +930,6 @@ function syncStatus(force: boolean = false): void {
     fullStats.automation = getAutomation();
     const paused = automationIsPaused();
     fullStats.automationPausedUntil = paused ? automationPausedUntil : 0;
-    fullStats.mapleTask = mapleRoutine.projectStatus({
-        connected,
-        paused,
-        pausedUntil: automationPausedUntil,
-        automation: fullStats.automation,
-    });
     fullStats.preferredSeed = getPreferredSeed();
     fullStats.levelProgress = expProgress;
     fullStats.levelForecast = require('../services/level-forecast').getLevelForecast(

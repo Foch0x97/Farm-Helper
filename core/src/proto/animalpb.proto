@@ -55,6 +55,7 @@ message AnimalDetail {
     int64 expected_produce_exp = 23;
     repeated corepb.ItemEntry expected_produce_sells = 24;
     int64 mature_ready_at_ms = 25;
+    int64 shine_cub_item_id = 27;
     AnimalMutationView mutation = 30;
 }
 
@@ -97,6 +98,7 @@ message PlaceAnimalItem {
     int64 ranch_inst_id = 1;
     int64 animal_id = 2;
     int64 giant_cub_item_id = 3;
+    int64 shine_cub_item_id = 4;
 }
 
 message PlaceAnimalRequest {

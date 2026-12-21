@@ -1,11 +1,14 @@
 import { recordAccountReceipt } from '../account-ledger';
 import type { RanchFeedStage } from '../../config/ranch-automation';
 import { RANCH_NEAR_HARVEST_MS } from '../../config/ranch-automation';
+import { isShineAdult, planShineAction, verifyShineAction } from './shine';
+import { SHINE_GIFT_ITEM_ID, SHINE_REQUIRED_LEVEL, shineCubs } from '../../config/ranch-shine';
+import { isActiveLab, labActivationConfirmed, planLabActivation, planResearch, verifyResearch } from './lab';
 export {};
 
 const { rpc, inScene } = require('./transport');
 const { loadBag, loadRaw, snapshot, balance, taskList, catalog, market, canCatalog, ranchMallCatalog, canLockRanchItem, resourceBalance, salePrices, shedAwaitingActivation } = require('./state');
-const { animalMap, cubMap, canMap, facilityMap, itemMap, taskMap, error, positiveId, positiveCount, quantity, itemDto, sumItems, signature } = require('./model');
+const { animalMap, cubMap, canMap, facilityMap, itemMap, taskMap, levelInfo, error, positiveId, positiveCount, quantity, itemDto, sumItems, signature } = require('./model');
 const reservations = require('./operation-state');
 const { recordOperation } = require('../stats');
 const { getServerTimeSec } = require('../../utils/utils');
@@ -23,6 +26,10 @@ const LABELS: Record<string, string> = {
     claimDailyShare: '领取每日首次分享礼包',
     buyCan: '购买牧场罐头', buyMall: '购买牧场商城商品', setItemLock: '设置物品锁定',
     release: '放生动物',
+    'shine-place': '放置闪耀动物', 'shine-claim': '领取闪耀礼包', 'shine-recall': '收回闪耀动物',
+    'open-shine-gift': '打开闪耀礼包',
+    research: '培育闪耀幼崽',
+    'activate-lab': '启用动物培育所',
 };
 
 function selectedAnimals(raw: any, input: any, eligible: (animal: any) => boolean, allowSelection = false): any[] {
@@ -91,7 +98,24 @@ function remainingUpgradeSeconds(endMs: number): number {
 async function planAction(action: string, input: any, raw: any, produceTargets?: any[], feedStage?: RanchFeedStage): Promise<any> {
     if (!ACTIONS.includes(action)) throw error('INVALID_ARGUMENT', '不支持的牧场操作');
     const plan: any = { action, label: LABELS[action], route: action, payload: {}, costItems: [], marker: null, expectedRewards: [], count: 1 };
-    if (action === 'buy') {
+    if (action.startsWith('shine-')) {
+        Object.assign(plan, await planShineAction(action, input, raw.bag));
+    } else if (action === 'open-shine-gift') {
+        const uid = positiveId(input.uid, '礼包批次');
+        const count = positiveCount(input.count);
+        const item = raw.bag.physical_items.find((entry: any) => quantity(entry.uid) === uid);
+        if (!item || Number(item.id) !== SHINE_GIFT_ITEM_ID || item.is_locked || BigInt(quantity(item.count)) < BigInt(count)) {
+            throw error('RANCH_STATE_CHANGED', '闪耀礼包库存或锁定状态已变化');
+        }
+        plan.route = 'useShineGift';
+        plan.payload = { item: { id: SHINE_GIFT_ITEM_ID, uid, count } };
+        plan.marker = { uid, count, before: quantity(item.count) };
+        plan.costItems = [itemDto({ id: SHINE_GIFT_ITEM_ID, count })];
+    } else if (action === 'activate-lab') {
+        Object.assign(plan, planLabActivation(input, raw));
+    } else if (action === 'research') {
+        Object.assign(plan, await planResearch(input, raw));
+    } else if (action === 'buy') {
         const goodsId = positiveId(input.goodsId, '商品');
         const count = positiveCount(input.count);
         const shop = await catalog(raw, Number(input.shopId));
@@ -146,14 +170,19 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
         const ranchId = positiveId(input.ranchId, '牧场设施');
         const itemId = Number(positiveId(input.itemId, '幼崽'));
         const count = positiveCount(input.count);
-        const animal = cubMap.get(itemId);
+        const shine = shineCubs.get(itemId);
+        const animal = cubMap.get(itemId) || shine;
         const ranch = raw.cells.facilities.find((facility: any) => quantity(facility.instance_id) === ranchId)?.ranch;
         if (!animal || !ranch || ranch.husbandry_type !== (animal.husbandry_type === '窝' ? 1 : 2)) throw error('RANCH_ANIMAL_MISMATCH', '幼崽与窝或棚不匹配');
         if (count > ranch.capacity - ranch.animal_count) throw error('RANCH_FULL', '窝或棚的空位不足');
-        plan.payload = { items: Array.from({ length: count }, () => ({ ranch_inst_id: ranchId, animal_id: animal.id, giant_cub_item_id: animal.giantCubItemId })) };
+        plan.payload = { items: Array.from({ length: count }, () => ({
+            ranch_inst_id: ranchId, animal_id: animal.id, giant_cub_item_id: animal.giantCubItemId,
+            ...(shine ? { shine_cub_item_id: itemId } : {}),
+        })) };
         plan.costItems = [itemDto({ id: itemId, count })];
         plan.label = `放养${plan.costItems[0].name} ×${count}`;
         plan.marker = { ranchId, animalId: animal.id, capacity: ranch.capacity, occupied: ranch.animal_count };
+        if (shine) plan.shineCubId = itemId;
         plan.count = count;
     } else if (action === 'addGrass') {
         const facilityId = positiveId(input.facilityId, '牧草机');
@@ -250,7 +279,7 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
     } else if (action === 'sell') {
         let requested: Array<{ item: any; count: string | number; prices: any[] }>;
         if (input.all === true) {
-            requested = raw.bag.physical_items.filter((item: any) => [106, 107].includes(itemMap.get(Number(item.id))?.type))
+            requested = raw.bag.physical_items.filter((item: any) => [106, 107].includes(itemMap.get(Number(item.id))?.type) && !isShineAdult(item))
                 .map((item: any) => ({ item, count: quantity(item.count), prices: salePrices(item) }))
                 .filter((entry: any) => entry.prices.length);
         } else {
@@ -332,8 +361,11 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
         plan.marker = plan.reportTasks.map((task: any) => task.id);
         plan.count = plan.reportTasks.length;
     } else if (action === 'claimIllustrated') {
+        if (input.kind === 'shine' && levelInfo(Number(balance(raw.bag, 1102).total)).level < SHINE_REQUIRED_LEVEL)
+            throw error('RANCH_STATE_CHANGED', `五色图鉴在牧场 ${SHINE_REQUIRED_LEVEL} 级开放`);
         plan.bookClaim = await require('./book').prepareBookClaim(input.kind);
-        plan.label = plan.bookClaim.kind === 'normal' ? '领取牧场普通图鉴奖励' : '领取牧场巨大图鉴奖励';
+        const names: Record<string, string> = { normal: '普通', giant: '巨大', shine: '五色' };
+        plan.label = `领取牧场${names[plan.bookClaim.kind]}图鉴奖励`;
         plan.marker = { kind: plan.bookClaim.kind, ids: plan.bookClaim.ids, rewards: plan.bookClaim.rewards };
         plan.expectedRewards = plan.bookClaim.rewards;
         plan.count = plan.bookClaim.count;
@@ -383,7 +415,7 @@ async function prepareAction(action: string, input: any = {}, feedStage?: RanchF
     if (action === 'steal') return require('./friends').prepareSteal(input);
     if (FRIEND_INTERACTIONS.has(action)) return require('./friends').prepareInteraction(action, input);
     return inActionScene(action, input, async (cells, recipient) => {
-        const raw = action === 'claimIllustrated' ? null : { ...await loadRaw(cells), recipient };
+        const raw = action === 'claimIllustrated' && input.kind !== 'shine' ? null : { ...await loadRaw(cells), recipient };
         const plan = await planAction(action, input, raw, undefined, feedStage);
         return { action, label: plan.label, costs: plan.costs, costItems: plan.costItems, rewards: plan.expectedRewards, count: plan.count,
             expected: { signature: plan.signature }, skipped: plan.count === 0, message: plan.message };
@@ -429,7 +461,8 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
         let after: any = null;
         let fedResults: any[] = [];
         const target = before.recipient ? `ranch:addGrass:${before.recipient.gid}:${plan.payload.instance_id}`
-            : `ranch:${action}:${input.goodsId || input.facilityId || input.uid || input.taskId || input.ranchId || 'all'}`;
+            : action === 'claimIllustrated' && input.kind === 'shine' ? 'ranch:claimIllustrated:shine'
+            : `ranch:${action}:${input.goodsId || input.facilityId || input.uid || input.taskId || input.ranchId || input.slot || 'all'}`;
         const result = await reservations.forCurrentAccount().spend({ target, label: plan.label, costs: plan.costs, balances: plan.balances, verification: require('./reconciliation').createVerification(action,plan) }, async () => {
             let reply: any; let rewards: any[] = []; let actualCosts = plan.costItems;
             let completed = plan.count;
@@ -477,6 +510,21 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
                 if (before.recipient) {
                     const filled = reply.detail?.feed_count;
                     if (filled === undefined || filled < plan.count || filled > plan.marker.capacity) unknown(action, '好友牧草机回包不匹配');
+                } else if (action.startsWith('shine-')) {
+                    const confirmed = verifyShineAction(action, reply, plan);
+                    if (!confirmed) unknown(action, '游戏回执与装扮位、数量或奖励不符');
+                    rewards = confirmed;
+                } else if (action === 'open-shine-gift') {
+                    if (reply.used_items.length
+                        && signature(reply.used_items) !== signature(plan.costItems)) unknown(action, '礼包消耗与请求不符');
+                    rewards = reply.items;
+                    if (!rewards.length || rewards.some((item: any) => Number(item.id) <= 0 || BigInt(quantity(item.count)) <= 0n))
+                        unknown(action, '礼包奖励未确认');
+                } else if (action === 'activate-lab') {
+                    if (!isActiveLab(reply.facility, plan.marker)) unknown(action, '培育所启用回执不符');
+                } else if (action === 'research') {
+                    if (!verifyResearch(reply, plan)) unknown(action, '培育次数或幼崽奖励不符');
+                    rewards = reply.items;
                 } else if (action === 'setItemLock') {
                     const confirmed = reply.item_uids.map(quantity).sort();
                     if (JSON.stringify(confirmed) !== JSON.stringify(plan.payload.item_uids)) unknown(action, '锁定回包与物品不符');
@@ -588,6 +636,14 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
             if (action === 'speedUpUpgrade' && (!after || BigInt(balance(before.bag, 1006).total) - BigInt(balance(after.bag, 1006).total) !== BigInt(actualCosts[0].count))) {
                 unknown(action, '沙漏库存扣减未能确认');
             }
+            if (action === 'place' && plan.shineCubId) {
+                const previous = before.cells.facilities.find((facility: any) => quantity(facility.instance_id) === plan.marker.ranchId)?.ranch;
+                const current = after?.cells.facilities.find((facility: any) => quantity(facility.instance_id) === plan.marker.ranchId)?.ranch;
+                const existing = new Set(previous?.animals.map((animal: any) => quantity(animal.animal_inst_id)));
+                const placed = current?.animals.filter((animal: any) => !existing.has(quantity(animal.animal_inst_id))
+                    && Number(animal.shine_cub_item_id) === plan.shineCubId && Number(animal.animal_id) === plan.marker.animalId);
+                if (placed?.length !== plan.count) unknown(action, '闪耀幼崽的入栏状态未确认');
+            }
             if (action === 'setItemLock') {
                 if (!after) unknown(action, '未能读取背包的锁定状态');
                 const byUid = new Map<string, any>(after.bag.physical_items.map((item: any) => [quantity(item.uid), item]));
@@ -598,7 +654,16 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
                     }
                 }
             }
-            if (['place', 'addGrass', 'useCan', 'exchange', 'buyCan', 'buyMall'].includes(action)) {
+            if (action === 'open-shine-gift') {
+                const entry = after?.bag.physical_items.find((item: any) => quantity(item.uid) === plan.marker.uid);
+                if (!after || (entry && Number(entry.id) !== SHINE_GIFT_ITEM_ID)
+                    || BigInt(plan.marker.before) - BigInt(quantity(entry?.count)) !== BigInt(plan.marker.count)) {
+                    unknown(action, '未能确认本次礼包批次的扣减');
+                }
+            }
+            if (action === 'activate-lab' && !labActivationConfirmed(after, plan.marker))
+                unknown(action, '未能回读启用后的培育所状态');
+            if (['place', 'addGrass', 'useCan', 'exchange', 'buyCan', 'buyMall', 'research'].includes(action)) {
                 if (!after) unknown(action, '操作后的库存未能读取');
                 for (const cost of plan.costItems) {
                     const actual = BigInt((await resourceBalance(before, cost.id)).total) - BigInt((await resourceBalance(after, cost.id)).total);
@@ -625,9 +690,10 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
                     ? (rewardSummary && !plan.autoPlaceAnimalId ? `购买成功：获得 ${rewardSummary}` : `购买成功：${plan.label}${rewardSummary ? `（获得 ${rewardSummary}）` : ''}`)
                 : action === 'exchange'
                     ? (rewardSummary ? `兑换成功：获得 ${rewardSummary}` : `${plan.label}完成`)
-                : action === 'claimTasks' || action === 'claimDailyShare' || action === 'claimIllustrated'
+                : action === 'claimTasks' || action === 'claimDailyShare' || action === 'claimIllustrated' || action === 'shine-claim'
                     ? (rewardSummary ? `领取成功：获得 ${rewardSummary}` : `${plan.label}完成`)
-                : action === 'harvest' || action === 'release' || action === 'sell'
+                : action === 'harvest' || action === 'release' || action === 'sell' || action.startsWith('shine-') || action === 'open-shine-gift'
+                    || action === 'research' || action === 'activate-lab'
                     ? `${plan.label}完成${rewardSummary ? `，获得 ${rewardSummary}` : ''}`
                 : undefined;
             return { status: skipped ? 'skipped' : 'confirmed', snapshot: after && !before.recipient ? snapshot(after) : null,

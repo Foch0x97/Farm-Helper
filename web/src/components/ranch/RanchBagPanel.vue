@@ -59,7 +59,7 @@ const sorted = computed(() => [...items.value].sort((a, b) => RANK[categoryOf(a)
   || Number(a.id) - Number(b.id)
   || String(a.uid).localeCompare(String(b.uid))))
 const filtered = computed(() => category.value === 'all' ? sorted.value : sorted.value.filter(item => categoryOf(item) === category.value))
-const canSellProducts = computed(() => items.value.some(item => item.canSell && [106, 107].includes(Number(item.type))))
+const canSellProducts = computed(() => items.value.some(item => !item.shineAdult && item.canSell && [106, 107].includes(Number(item.type))))
 const selectedItems = computed(() => filtered.value.filter(item => item.lockable && selectedUids.value.includes(item.uid)))
 
 function toggleBatchLockMode() {
@@ -74,7 +74,7 @@ function submitBatchLock(locked: boolean) {
 }
 
 interface BagAction {
-  key: 'useCan' | 'place' | 'sell'
+  key: 'useCan' | 'place' | 'sell' | 'open-shine-gift'
   label: string
   title: string
   submit: string
@@ -84,6 +84,8 @@ function actionsFor(item: any): BagAction[] {
   if (item.locked)
     return []
   const actions: BagAction[] = []
+  if (item.canOpenShineGift)
+    actions.push({ key: 'open-shine-gift', label: '打开', title: '打开闪耀礼包', submit: '下一步' })
   if (item.can)
     actions.push({ key: 'useCan', label: '添加', title: '添加到罐头桶', submit: '添加到罐头桶' })
   else if (item.animalId)

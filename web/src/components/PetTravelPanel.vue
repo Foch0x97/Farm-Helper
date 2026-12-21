@@ -189,9 +189,11 @@ function dogStatusText(dog: any) {
     return '尚未解锁'
   if (dog.busy)
     return '旅行中'
+  if (dog.pendingClaim)
+    return '已返程 · 待领奖'
   if (dog.resting || Number(dog.restRemainingSec || 0) > 0) {
-    const mins = Math.max(1, Math.ceil(Number(dog.restRemainingSec || 0) / 60))
-    return `休息中 · 剩 ${mins} 分钟`
+    const mins = Math.ceil(Number(dog.restRemainingSec || 0) / 60)
+    return mins > 0 ? `休息中 · 剩 ${mins} 分钟` : '休息中'
   }
   if (dog.fatigued)
     return '疲劳中'
@@ -201,7 +203,7 @@ function dogStatusText(dog: any) {
 }
 
 function canDeployDog(dog: any) {
-  return dog.unlocked && !dog.guarding && !dog.busy && !dog.fatigued
+  return dog.unlocked && !dog.guarding && !dog.busy && !dog.pendingClaim && !dog.fatigued
 }
 
 function joinCompanion(invite: any) {
@@ -483,17 +485,33 @@ async function execute() {
           </BaseButton>
         </div>
 
-        <div v-if="data.trip?.beginTime && isTraveling" class="travel-active-banner">
+        <div v-if="data.settlePending" class="travel-active-banner" aria-live="polite">
+          <div class="min-w-0">
+            <strong>{{ data.trip?.dogName ? `${data.trip.dogName}已归家` : '宠物已归家' }}</strong>
+            <p class="feature-muted">
+              {{ formatRewardItems(data.trip?.pendingRewards) || '返程奖励待领取' }}
+            </p>
+          </div>
+        </div>
+
+        <div v-if="data.trip?.beginTime && isTraveling && !data.settlePending" class="travel-active-banner">
           <img v-if="data.trip.dogAvatar" :src="data.trip.dogAvatar" :alt="data.trip.dogName" width="48" height="48" class="travel-dog-avatar">
           <div class="min-w-0 flex-1">
             <strong>{{ data.trip.dogName }} 正在旅行中</strong>
-            <p class="feature-muted">
-              出发 {{ new Date(data.trip.beginTime * 1000).toLocaleString('zh-CN', { hour12: false }) }}
-              · 预计归来 {{ data.trip.endTime ? new Date(data.trip.endTime * 1000).toLocaleString('zh-CN', { hour12: false }) : '等待游戏同步' }}
-            </p>
-            <p v-if="data.invites?.companions?.length" class="feature-muted">
-              同游伙伴：{{ data.invites.companions.map((c: any) => c.nickname || c.uid).join('、') }}
-            </p>
+            <dl class="travel-detail-grid feature-muted">
+              <dt>出发</dt>
+              <dd>{{ new Date(data.trip.beginTime * 1000).toLocaleString('zh-CN', { hour12: false }) }}</dd>
+              <dt>预计归家</dt>
+              <dd>{{ data.trip.endTime ? new Date(data.trip.endTime * 1000).toLocaleString('zh-CN', { hour12: false }) : '等待游戏同步' }}</dd>
+              <template v-if="data.trip.food || data.trip.toy">
+                <dt>行囊</dt>
+                <dd>{{ [data.trip.food?.name, data.trip.toy?.name].filter(Boolean).join('、') }}</dd>
+              </template>
+              <template v-if="data.invites?.companions?.length">
+                <dt>同行伙伴</dt>
+                <dd>{{ data.invites.companions.map((c: any) => c.nickname || c.uid).join('、') }}</dd>
+              </template>
+            </dl>
           </div>
         </div>
 
@@ -772,6 +790,20 @@ async function execute() {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.travel-detail-grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 10px;
+  margin: 6px 0 0;
+}
+.travel-detail-grid dt {
+  white-space: nowrap;
+}
+.travel-detail-grid dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .travel-dog-card {
   display: flex;

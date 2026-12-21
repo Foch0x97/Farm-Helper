@@ -12,12 +12,6 @@ const DEFAULT_API_CALL_TIMEOUT_MS = 10000;
 // 好友列表只读缓存或拉一次名单，给的余量少一些。
 const API_CALL_TIMEOUTS_MS: Record<string, number> = {
     getTravelActivity: 90000, getTravelPass: 60000, placeTravelItem: 60000, purchaseRareShop: 60000, refreshRareShop: 30000, readNextRankingCareers: 60000, getCloseFriendOverview: 60000,
-    getPetDiary: 90000,
-    operatePetDiary: 180000,
-    getPetDiaryRecords: 30000,
-    getPetDiaryFriend: 30000,
-    scanWeatherFriends: 60000,
-    getWeatherFriends: 30000,
     clearRanchIllustratedNew: 40000,
 };
 

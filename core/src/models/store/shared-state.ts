@@ -52,8 +52,6 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         farm: true,
         farm_harvest_tiangong: true,
         farm_push: true,
-        farm_keep_activity_seeds: false,
-        farm_activity_seed_deadline: false,
         farm_growth_task_planting: false,
         farm_auto_illustrated: false,
         solar_auto_claim: false,
@@ -82,9 +80,6 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         friend_bad: true,
         friend_help_protect_dog_ignore_exp_limit: true,
         task: true,
-        maple_auto_share: false,
-        maple_auto_claim_seeds: false,
-        maple_auto_claim_commission: false,
         fertilizer_gift: false,
         fertilizer_buy_organic: false,
         fertilizer_buy_normal: false,
@@ -95,6 +90,9 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         mystery_shop_allow_diamond: false,
         mystery_shop_arrival_notify: false,
         mystery_shop_purchase_notify: false,
+        rare_shop_auto_buy: false,
+        rare_shop_only_uncollected: false,
+        rare_shop_daily_gold: 0,
         sell: true,
         sell_gold_fruits: true,
         fertilizer: 'none',
@@ -540,6 +538,8 @@ function applyAutomationPatch(target: AutomationConfig, rawAutomation: Record<st
         if (!ALLOWED_AUTOMATION_KEYS.has(k)) continue;
         if (k === 'daily_report_hour') {
             (target as any)[k] = Math.min(23, Math.max(0, Math.floor(Number(v) || 0)));
+        } else if (k === 'rare_shop_daily_gold') {
+            target.rare_shop_daily_gold = Math.min(1_000_000_000, Math.max(0, Math.trunc(Number(v) || 0)));
         } else if (k === 'fertilizer') {
             target.fertilizer = normalizeFertilizerMode(v, target.fertilizer);
         } else if (k === 'fertilizer_land_types') {

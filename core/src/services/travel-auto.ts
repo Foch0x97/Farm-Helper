@@ -95,7 +95,7 @@ export function rankTravelDogs(dogs: any[], priority: unknown = []): any[] {
 
 export function canTravel(dog: any): boolean {
     if (!dog || dog.unlocked !== true) return false;
-    if (dog.busy === true || number(dog.state) === 2) return false;
+    if (dog.busy === true || dog.pendingClaim === true || number(dog.state) === 2) return false;
     if (dog.resting === true || number(dog.state) === 3 || number(dog.restRemainingSec) > 0) return false;
     if (dog.fatigued === true || number(dog.state) === 4) return false;
     if (dog.guarding === true) return false;
@@ -105,7 +105,7 @@ export function canTravel(dog: any): boolean {
 export function canGuard(dog: any, tripDogId: string): boolean {
     if (!dog || dog.unlocked !== true || String(dog.id) === String(tripDogId)) return false;
     if (dog.guarding === true) return false;
-    if (dog.busy === true || number(dog.state) === 2) return false;
+    if (dog.busy === true || dog.pendingClaim === true || number(dog.state) === 2) return false;
     if (dog.fatigued === true || number(dog.state) === 4) return false;
     return true;
 }
@@ -679,6 +679,8 @@ export async function runTravelAutomation(automation: any, deps: any): Promise<a
                         if (!result) {
                             if (!rejected) break;
                             await pause(STEP_SPACER_MS);
+                            const verified = await run('复核同游窗口', 'verify-invite-window', () => readTripState());
+                            if (!isTraveling(verified) || verified.invites?.inviteOpen !== true) break;
                             continue;
                         }
                         summary.invited++;

@@ -146,7 +146,7 @@ function createTravelService(deps: any) {
         return cities.map((row: any) => `${str(row?.city_id)}:${str(row?.end_time)}:${num(row?.field_3)}`).join('|');
     }
     function markSettleClaimed(data: any) {
-        const key = settleKey(data);
+        const key = settleKey(data) || tripReceiptKey(data);
         if (key) claimedSettleKeys.add(key);
     }
     /** 读到「已领」特征（0x65 标记或 status=0）就记住这份结算单。 */
@@ -156,7 +156,7 @@ function createTravelService(deps: any) {
         if (!cities.length) return;
         const flag = settle?.field_1;
         const claimedFlag = flag != null && Number(flag.length || 0) > 0;
-        if (claimedFlag || num(data?.status) <= 0) markSettleClaimed(data);
+        if (claimedFlag || (num(data?.status) <= 0 && !hasReturnedRewards(data))) markSettleClaimed(data);
     }
 
     /** uid 在协议里是「bytes 里塞 varint」，不是 int64 字段，见 SendInviteRequest 注释。 */
@@ -460,19 +460,30 @@ function createTravelService(deps: any) {
         return items;
     }
 
+    function hasReturnedDog(data: any): boolean {
+        return (data?.trip?.dog_states || []).some((dog: any) => num(dog.state) === 3);
+    }
+
+    function hasReturnedRewards(data: any): boolean {
+        return hasReturnedDog(data) && extractPendingRewards(data).length > 0;
+    }
+
     function settleIsPending(data: any): boolean {
         if (!data || typeof data !== 'object') return false;
-        if (num(data?.status) <= 0) return false;
+        if (num(data?.status) <= 0 && !hasReturnedRewards(data)) return false;
         const settle = data?.settle;
         const flag = settle?.field_1;
         const flagLen = flag == null ? 0 : Number(flag.length || 0);
         if (flagLen > 0) return false;
-        if (claimedSettleKeys.has(settleKey(data))) return false;
+        const key = settleKey(data) || tripReceiptKey(data);
+        if (claimedSettleKeys.has(key) || receipts.has('settle', key)) return false;
+        if (hasTravelingDog(data)) return false;
+        if (hasReturnedDog(data)) return true;
         const cities = Array.isArray(settle?.cities) ? settle.cities : [];
         if (cities.length > 0) return true;
         // 2026-12-12 实测：部分待结算回包省略 settle.cities，奖励落在 pending(field 5)
         const pendingRewards = Array.isArray(data?.pending?.rewards) ? data.pending.rewards : [];
-        return pendingRewards.length > 0 && !hasTravelingDog(data);
+        return pendingRewards.length > 0;
     }
 
     function tripDto(data: any) {
@@ -480,7 +491,9 @@ function createTravelService(deps: any) {
         const placement = data?.placement || {};
         // field 2 = 每只狗的状态（0 空闲 / 2 旅行中），field 1 = 已解锁的狗
         const states = trip.dog_states || [];
-        const traveling = states.find((slot: any) => num(slot.state) === 2);
+        const pending = settleIsPending(data);
+        const traveling = states.find((slot: any) => num(slot.state) === 2)
+            || (pending ? states.find((slot: any) => num(slot.state) === 3) : undefined);
         const owned = (trip.owned_dogs || []).map((slot: any) => str(slot.dog_id)).filter(Boolean);
         // str(undefined) 是 '0'（真值），不能直接 ||，这里统一过滤掉占位 0
         const pickDog = (value: any) => {
@@ -502,10 +515,10 @@ function createTravelService(deps: any) {
         return {
             status,
             /** 归家后「游历结算」待领（ClaimSettle），前端与自动化都用这个判据 */
-            settlePending: settleIsPending(data),
+            settlePending: pending,
             starterKnown: data?.field_10 != null,
             starterPending: num(data?.field_10?.pending) === 1,
-            pendingRewards: extractPendingRewards(data),
+            pendingRewards: pending ? extractPendingRewards(data) : [],
             dogId,
             dogName: dogName(dogId),
             dogAvatar: String(itemDto({ id: dogId, count: 1 })?.image || ''),
@@ -818,7 +831,7 @@ function createTravelService(deps: any) {
             active: beginTime > 0 && endTime > beginTime && now >= beginTime && now <= endTime,
             trip,
             /** 游历结算待领（TravelData.field 6 结算单，页面「领取」按钮与自动化共用） */
-            settlePending: settleIsPending(data),
+            settlePending: trip.settlePending,
             /** 宠物游历等级与经验（basic.field 1/2）；等级决定食物解锁段位 */
             level,
             exp,
@@ -838,7 +851,13 @@ function createTravelService(deps: any) {
                 })),
             /** 当前守护中的宠物犬 id；非空时对应狗卡片要显示「守护中」并提供收回 */
             guardDogId,
-            dogs: (catalog.dogs || []).map((dog: any) => ({
+            dogs: (catalog.dogs || []).map((dog: any) => {
+                const id = str(dog.dog_id);
+                const state = dogStateMap.get(id) ?? 0;
+                const restEndTime = restEndMap.get(id) || 0;
+                const pendingClaim = state === 3 && trip.settlePending;
+                const resting = !pendingClaim && (restEndTime > now || (state === 3 && restEndTime === 0));
+                return {
                 id: str(dog.dog_id),
                 name: String(dog.name || ''),
                 speed: Number(dog.speed) || 0,
@@ -857,23 +876,18 @@ function createTravelService(deps: any) {
                 avatar: String(itemDto({ id: dog.dog_id, count: 1 })?.image || ''),
                 // 协议只在 trip.field 1 下发「已拥有的宠物犬」，不在列表里的就是没解锁
                 unlocked: ownedDogIds.has(str(dog.dog_id)),
-                /**
-                 * trip.field 2 的每只狗状态（2026-12-11 多份抓包实测）：
-                 * 0 空闲 / 2 旅行中 / 3 休息中（旅行回来要歇，界面有倒计时，期间不能出游）。
-                 * 4 未在自家宠物上出现过，按好友侧枚举（4=疲劳中）同义处理，仅作展示。
-                 */
-                state: dogStateMap.get(str(dog.dog_id)) ?? 0,
-                busy: (dogStateMap.get(str(dog.dog_id)) ?? 0) === 2,
-                resting: (dogStateMap.get(str(dog.dog_id)) ?? 0) === 3,
-                /** 休息结束时间戳（trip.owned_dogs.field 2），0 表示不在休息 */
-                restEndTime: restEndMap.get(str(dog.dog_id)) || 0,
-                restRemainingSec: Math.max(0, (restEndMap.get(str(dog.dog_id)) || 0) - now),
-                pendingClaim: false,
-                fatigued: (dogStateMap.get(str(dog.dog_id)) ?? 0) === 4,
+                state: state === 3 && !resting && !pendingClaim ? 0 : state,
+                busy: state === 2,
+                resting,
+                restEndTime,
+                restRemainingSec: Math.max(0, restEndTime - now),
+                pendingClaim,
+                fatigued: state === 4,
                 /** 正在农场守护：必须先收回才能出游（DogService.WithdrawDog） */
                 guarding: guardDogId === str(dog.dog_id),
                 shop: dog.shop || null,
-            })),
+                };
+            }),
             foods: (catalog.foods || []).map((food: any) => foodDto(food, data)),
             // 玩具库存和食物同源于 data.remaining（实测 70110003×2），
             // 之前写死 count:1 导致界面既不显示库存、也判不出没货。
@@ -1071,7 +1085,7 @@ function createTravelService(deps: any) {
                 // 1049003「当前不能调整行囊」常见于上一趟游历结算尚未领取，自动补领一次再重发。
                 if (!/code=1049003/.test(String(error?.message || '')))
                     throw error;
-                const claim = await claimSettleOnce();
+                const claim = await claimSettleOnce(true);
                 if (!claim.claimed) throw error;
                 autoSettled = true;
                 try {
@@ -1101,13 +1115,9 @@ function createTravelService(deps: any) {
 
     /** 回读已发邀请列表里某 uid 的行（SendInvite 异常回包时核实邀请是否实际已建立）。 */
     async function findSentInvite(target: string): Promise<{ state: number; pending: boolean } | null> {
-        try {
-            const reply = await rpc('ListSentInvites', 'TravelListSentInvitesReply', 'TravelListSentInvitesReply');
-            const row = (reply?.invites || []).find((item: any) => str(item?.friend?.uid) === target);
-            return row ? { state: num(row.state) || 0, pending: num(row.pending) === 1 } : null;
-        } catch {
-            return null;
-        }
+        const reply = await rpc('ListSentInvites', 'TravelListSentInvitesReply', 'TravelListSentInvitesReply');
+        const row = (reply?.invites || []).find((item: any) => str(item?.friend?.uid) === target);
+        return row ? { state: num(row.state) || 0, pending: num(row.pending) === 1 } : null;
     }
 
     async function sendInvite(uid: any) {
@@ -1118,11 +1128,10 @@ function createTravelService(deps: any) {
                 uid: encodeUidVarint(target),
             });
             const status = num(reply?.status);
-            // status=1 是唯一抓包确认的成功样本（{1:1, 2:30, 3:uuid}）。
-            // status=3 的语义没有实证（FRIEND_STATE 里 3=好友旅行中，也可能是重复邀请），
-            // 按 PlaceItem 的教训不能凭单一字段判死：回读邀请列表核实邀请是否实际已建立。
-            if (status !== 1) {
-                const row = await findSentInvite(target);
+            const expires = num(reply?.expire_minutes) || 0;
+            const inviteCode = String(reply?.invite_code || '');
+            if (!inviteCode && (status !== 0 || expires <= 0)) {
+                const row = await findSentInvite(target).catch(() => fail('同游邀请结果无法确认，请刷新邀请名单核对', 'TRAVEL_UNAVAILABLE'));
                 // pending=1 或 state=2 表示邀请已发出待响应；6=已同行。
                 if (row && (row.pending || row.state === 2 || row.state === FRIEND_STATE.COMPANION)) {
                     return {
@@ -1136,8 +1145,8 @@ function createTravelService(deps: any) {
             }
             return {
                 status,
-                expireMinutes: num(reply?.expire_minutes) || 0,
-                inviteCode: String(reply?.invite_code || ''),
+                expireMinutes: expires,
+                inviteCode,
             };
         });
     }
@@ -1534,8 +1543,13 @@ function createTravelService(deps: any) {
         });
     }
 
-    async function claimSettleOnce(): Promise<{ claimed: boolean; trip: any; rewards: any[] }> {
-        const before = await readInfo().then(plainReply).catch(() => null);
+    async function claimSettleOnce(retryAfterRejectedDeparture = false): Promise<{ claimed: boolean; trip: any; rewards: any[] }> {
+        const before = await readInfo().then(plainReply);
+        const pending = settleIsPending(before);
+        const beforeKey = settleKey(before) || tripReceiptKey(before);
+        if (receipts.has('settle', beforeKey) || (!pending && !retryAfterRejectedDeparture)) {
+            return { claimed: false, trip: tripDto(before), rewards: [] };
+        }
         let reply: any;
         try {
             reply = await rpc('ClaimSettle', 'TravelClaimSettleRequest', 'TravelClaimSettleReply', {});
@@ -1545,13 +1559,18 @@ function createTravelService(deps: any) {
             let data: any = null;
             try { data = plainReply(await readInfo()); }
             catch { /* 读状态失败也不影响后续按 status / 缓存判定 */ }
+            if (before) markSettleClaimed(before);
             if (data) markSettleClaimed(data);
             return { claimed: false, trip: data ? tripDto(data) : null, rewards: [] };
         }
-        const data = plainReply(reply);
+        const data = reply?.data;
+        if (!data) fail('旅行结算回执未确认，请刷新旅行状态再核对', 'TRAVEL_SETTLE_UNCONFIRMED');
+        if (before) markSettleClaimed(before);
         markSettleClaimed(data);
-        receipts.record('settle', settleKey(data) || settleKey(before), tripReceiptKey(before) || tripReceiptKey(data), extractPendingRewards(data), getServerTimeSec());
-        return { claimed: true, trip: tripDto(data), rewards: extractPendingRewards(data) };
+        const confirmed = extractPendingRewards(data);
+        const rewards = confirmed.length ? confirmed : pending ? extractPendingRewards(before) : [];
+        receipts.record('settle', beforeKey || settleKey(data), tripReceiptKey(before) || tripReceiptKey(data), rewards, getServerTimeSec());
+        return { claimed: true, trip: tripDto(data), rewards };
     }
 
     async function claimTravelSettle() {

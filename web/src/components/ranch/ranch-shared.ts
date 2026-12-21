@@ -108,7 +108,7 @@ export function provideRanchActions(): RanchActions {
     if (!quote || accountId !== String(currentAccountId.value || ''))
       return
     if (quote.skipped) {
-      toast.info('当前没有可操作项目')
+      toast.info(quote.message || '当前没有可操作项目')
       return
     }
     const chosen = { accountId, action, input, quote }

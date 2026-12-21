@@ -41,6 +41,12 @@ const purchaseCount = ref(1)
 const purchasingSeedId = ref<number | null>(null)
 const filter = ref('all')
 const query = ref('')
+const grouping = ref('default')
+const groupOptions = [
+  { value: 'default', label: '默认分组' },
+  { value: 'quality', label: '按品质' },
+  { value: 'layer', label: '按层级' },
+]
 
 const book = computed(() => data.value?.[currentType.value] || null)
 const items = computed<any[]>(() => Array.isArray(book.value?.items) ? book.value.items : [])
@@ -73,8 +79,8 @@ const filters = computed(() => [
 ])
 
 function matches(item: any) {
-  const keyword = query.value.trim()
-  if (keyword && !String(item.name || '').includes(keyword))
+  const keyword = query.value.trim().toLowerCase()
+  if (keyword && ![item.name, item.seedId, item.fruitId].some(value => String(value ?? '').toLowerCase().includes(keyword)))
     return false
   if (filter.value === 'owned')
     return !!item.unlocked
@@ -90,8 +96,33 @@ const MUTANT_GROUPS = [
   { key: 'decoration', label: '装扮果实' },
   { key: 'activity', label: '活动果实' },
 ] as const
-/** 超变图鉴按果实来源分组显示；作物图鉴只有一组。 */
+const qualities = ['其他', '普通', '稀有', '珍品', '天工']
+
+function qualityOf(item: any) {
+  const reported = Number(item.rewardCategory)
+  const catalogQuality = Math.floor(Number(item.sort) / 10000)
+  if (Number.isInteger(reported) && reported >= 1 && reported <= 4)
+    return reported
+  return catalogQuality >= 1 && catalogQuality <= 4 ? catalogQuality : 0
+}
+
 const sections = computed(() => {
+  if (grouping.value !== 'default') {
+    const byQuality = grouping.value === 'quality'
+    const groups = new Map<number, any[]>()
+    for (const item of items.value) {
+      const key = byQuality ? qualityOf(item) : Math.max(0, Number(item.cropCategory) || 0)
+      const group = groups.get(key) || []
+      group.push(item)
+      groups.set(key, group)
+    }
+    return [...groups].sort(([a], [b]) => (a || Infinity) - (b || Infinity)).map(([key, all]) => ({
+      key: `${grouping.value}-${key}`,
+      label: byQuality ? qualities[key]! : key ? `第 ${key} 层` : '其他',
+      all,
+      items: all.filter(matches),
+    }))
+  }
   if (!isMutant.value)
     return [{ key: 'crop', label: '全部作物', all: items.value, items: items.value.filter(matches) }]
   const sorted = [...items.value].sort((a, b) => Number(a.sort || 0) - Number(b.sort || 0))
@@ -337,7 +368,16 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
         </template>
       </BookOverview>
 
-      <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookName}筛选`" :placeholder="isMutant ? '搜索果实' : '搜索作物'" />
+      <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookName}筛选`" :placeholder="isMutant ? '搜索果实名或编号' : '搜索作物名或编号'">
+        <label class="book-group-select">
+          <span class="sr-only">图鉴分组方式</span>
+          <select v-model="grouping">
+            <option v-for="option in groupOptions" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
+          </select>
+        </label>
+      </BookToolbar>
 
       <BookSection v-for="section in visibleSections" :key="section.key" :title="section.label" :count="sectionCount(section)" :accent="isMutant ? 'var(--ui-warning)' : undefined">
         <template v-if="isMutant">
@@ -458,6 +498,16 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
 </template>
 
 <style scoped>
+.book-group-select select {
+  max-width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  color: var(--ui-ink);
+  background: var(--ui-surface-solid);
+}
+
 .book-page {
   display: flex;
   min-width: 0;

@@ -7,9 +7,8 @@ import { useAccountResource } from '@/composables/useAccountResource'
 import { useToastStore } from '@/stores/toast'
 import { formatRewardItems } from '@/utils/reward-toast'
 
-const props = defineProps<{ kind: 'qingmei' | 'invite-gifts' }>()
 defineEmits<{ back: [] }>()
-const { data, loading, busy, error, load, act, accountId } = useAccountResource<any>(`/api/activity-center/${props.kind}`)
+const { data, loading, busy, error, load, act, accountId } = useAccountResource<any>('/api/activity-center/qingmei')
 const toast = useToastStore()
 const quantities = ref<Record<string, number>>({})
 const selected = ref<string[]>([])
@@ -21,13 +20,7 @@ watch(accountId, () => {
 }, { flush: 'sync' })
 watch(data, (value) => {
   for (const item of value?.ingredients || []) quantities.value[item.uid] ??= 1
-  for (const good of value?.goods || []) quantities.value[good.id] ??= 1
 })
-function canExchange(good: any) {
-  const count = quantities.value[good.id] || 1
-  return data.value?.balance !== null && Number.isSafeInteger(count) && count > 0 && BigInt(data.value?.balance || '0') >= BigInt(good.price) * BigInt(count)
-}
-const name = computed(() => props.kind === 'qingmei' ? '琼酿换万金' : '邀友兑好礼')
 const ingredients = computed(() => (data.value?.ingredients || []).filter((i: any) => selected.value.includes(i.uid)).map((i: any) => ({ uid: i.uid, count: String(quantities.value[i.uid] || 1) })))
 function selectAllIngredients() {
   const available = data.value?.ingredients || []
@@ -37,7 +30,7 @@ function selectAllIngredients() {
 
 async function perform(path: string, body: any = {}) {
   try {
-    const result = await act(`/api/activity-center/${props.kind}/${path}`, body)
+    const result = await act(`/api/activity-center/qingmei/${path}`, body)
     if (result) {
       const rewards = formatRewardItems(result.rewards)
       toast.success((result.message || '操作成功') + (rewards ? `：获得 ${rewards}` : ''))
@@ -45,12 +38,6 @@ async function perform(path: string, body: any = {}) {
     pending.value = null
   }
   catch { /* The resource retains the actionable error. */ }
-}
-function exchange(good: any) {
-  const count = quantities.value[good.id] || 1
-  if (!Number.isSafeInteger(count) || count < 1)
-    return
-  pending.value = { path: 'exchange', body: { id: good.id, count, price: good.price }, message: `兑换 ${good.item.name} × ${count}，消耗 ${BigInt(good.price) * BigInt(count)} 张活动兑换券。` }
 }
 </script>
 
@@ -65,12 +52,12 @@ function exchange(good: any) {
       </BaseButton>
     </div>
     <h2 class="text-xl font-semibold">
-      {{ name }}
+      琼酿换万金
     </h2>
     <p v-if="data?.endTime" class="feature-muted">
       结束时间 {{ new Date(Number(data.endTime) * 1000).toLocaleString('zh-CN') }}
     </p>
-    <p v-if="kind === 'qingmei' && data" class="feature-muted">
+    <p v-if="data" class="feature-muted">
       金豆余额 {{ data.rewardBalance ?? '未获取' }}
     </p>
     <p v-if="error" role="alert" class="feature-error">
@@ -82,7 +69,7 @@ function exchange(good: any) {
     <p v-else-if="!data" class="feature-muted">
       当前账号未返回本期活动，或活动已结束。
     </p>
-    <template v-else-if="kind === 'qingmei'">
+    <template v-else>
       <section class="feature-surface">
         <header class="feature-heading">
           <h3>今日种子</h3><BaseButton :loading="busy" :disabled="data.dailySeed?.claimed" @click="perform('daily-seed/claim')">
@@ -130,36 +117,6 @@ function exchange(good: any) {
         </BaseButton>
       </section>
     </template>
-    <template v-else>
-      <div class="page-toolbar">
-        <span>活动兑换券 {{ data.balance ?? '未获取' }}</span>
-      </div>
-      <div class="feature-grid">
-        <article v-for="good in data.goods" :key="good.id" class="feature-item">
-          <img v-if="good.item.image" :src="good.item.image" alt="" width="56" height="56">
-          <h3>{{ good.item.name }} × {{ good.item.count }}</h3><span>{{ good.price }} 张活动兑换券 / 份</span>
-          <div class="feature-actions activity-exchange-actions w-full">
-            <BaseInput v-model.number="quantities[good.id]" type="number" label="兑换数量" :min="1" /><BaseButton :disabled="busy || !canExchange(good)" @click="exchange(good)">
-              兑换
-            </BaseButton>
-          </div>
-        </article>
-      </div>
-      <p v-for="line in data.rules" :key="line" class="feature-muted">
-        {{ line }}
-      </p>
-    </template>
-    <ConfirmModal :show="!!pending" :title="name" :message="pending?.message || ''" :loading="busy" @cancel="pending = null" @confirm="pending && perform(pending.path, pending.body)" />
+    <ConfirmModal :show="!!pending" title="琼酿换万金" :message="pending?.message || ''" :loading="busy" @cancel="pending = null" @confirm="pending && perform(pending.path, pending.body)" />
   </div>
 </template>
-
-<style scoped>
-.activity-exchange-actions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-}
-.activity-exchange-actions > .base-field {
-  min-width: 0;
-}
-</style>

@@ -3,12 +3,11 @@ import { computed, ref } from 'vue'
 import api from '@/api'
 import { formatClaimToast, formatExchangeToast } from '@/utils/reward-toast'
 
-export type ActivityTabKey = 'qingmei' | 'invite-gifts' | 'pet-travel' | 'maple' | 'travel' | 'constellation' | 'shop' | 'solar'
-export type ActivityGameplayKey = 'qingmei' | 'invite-gifts' | 'pet-travel' | 'maple' | 'stellar'
+export type ActivityTabKey = 'qingmei' | 'pet-travel' | 'travel' | 'constellation' | 'shop' | 'solar'
+export type ActivityGameplayKey = 'qingmei' | 'pet-travel' | 'stellar'
 export type ActivityVariant = 'blue' | 'violet' | 'gold' | 'green'
 export type ActivityRecord = Record<string, unknown>
 
-export const WEATHER_SCAN_BATCH_SIZE = 5
 
 export interface ActivityDirectoryItemDto {
   id: string
@@ -620,7 +619,7 @@ function normalizeSolarTerms(value: unknown): SolarTermsDto | null {
 }
 
 export function normalizeActivityDirectory(value: unknown): ActivityDirectoryItemDto[] {
-  const detailTargets = ['qingmei', 'invite-gifts', 'pet-travel', 'maple', 'travel', 'constellation', 'shop', 'solar']
+  const detailTargets = ['qingmei', 'pet-travel', 'travel', 'constellation', 'shop', 'solar']
   return records(value).map((entry) => {
     const detailTarget = text(entry.detailTarget, entry.detail_target)
     const normalizedDetailTarget = detailTargets.includes(detailTarget)
@@ -644,13 +643,9 @@ export function normalizeActivityDirectory(value: unknown): ActivityDirectoryIte
       endTime: toMilliseconds(first(entry.endTime, entry.end_time)),
       gameplayKey: gameplayKey === 'qingmei' || normalizedDetailTarget === 'qingmei'
         ? 'qingmei' as const
-        : gameplayKey === 'invite-gifts' || normalizedDetailTarget === 'invite-gifts'
-          ? 'invite-gifts' as const
-          : gameplayKey === 'pet-travel' || normalizedDetailTarget === 'pet-travel'
-            ? 'pet-travel' as const
-            : gameplayKey === 'maple' || normalizedDetailTarget === 'maple'
-              ? 'maple' as const
-              : gameplayKey === 'stellar' || normalizedDetailTarget ? 'stellar' as const : null,
+        : gameplayKey === 'pet-travel' || normalizedDetailTarget === 'pet-travel'
+          ? 'pet-travel' as const
+          : gameplayKey === 'stellar' || normalizedDetailTarget ? 'stellar' as const : null,
       gameplayTargets: gameplayTargets.length > 0 ? gameplayTargets : normalizedDetailTarget ? [normalizedDetailTarget] : [],
       detailTarget: normalizedDetailTarget,
     }

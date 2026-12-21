@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package gamepb.ranchlabpb;
+import "corepb.proto";
+
+message LabInfo {
+    int32 pinecone_used = 1;
+    int32 pinecone_limit = 2;
+    int32 coupon_used = 3;
+    int32 coupon_limit = 4;
+    int32 coupon_price = 5;
+    int64 reset_time_ms = 6;
+}
+message GetLabInfoRequest {}
+message GetLabInfoReply { repeated LabInfo info = 1; }
+message ResearchAnimalRequest { int64 animal_id = 1; }
+message ResearchAnimalReply { repeated corepb.Item items = 2; LabInfo info = 3; }

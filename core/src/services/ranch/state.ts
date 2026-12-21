@@ -1,5 +1,8 @@
 import { ranchExperienceOverview } from './experience';
 import { getRanchFriendList } from './friend-roster';
+import { getShinePanel, isShineAdult } from './shine';
+import { SHINE_GIFT_ITEM_ID, shineCubs } from '../../config/ranch-shine';
+import { getLab, labActivation } from './lab';
 
 export {};
 
@@ -59,9 +62,10 @@ function animalDto(animal: any): any {
     const deliveringUntilMs = Number(animal.delivering_until_ms) || null;
     const nextTimes = [animal.infant_ready_at_ms, animal.grow_ready_at_ms, animal.produce_ready_at_ms, animal.mature_ready_at_ms].map(Number).filter(time => time > getServerTimeSec() * 1000);
     const mutation = animalMutationDto(animal.mutation);
+    const shine = Number(animal.shine_cub_item_id) > 0;
     return {
         id: animal.animal_inst_id, ranchId: quantity(animal.ranch_inst_id), animalId: Number(animal.animal_id), slot: animal.slot_index,
-        name: `${mutation ? '巨大' : ''}${cfg?.name || `动物${animal.animal_id}`}`, image: itemDto({ id: (mutation && mutationMap.get(Number(animal.animal_id))?.giant_product_item) || cfg?.product_item?.id || Number(animal.animal_id), count: 1 }).image,
+        name: `${shine ? '闪耀' : mutation ? '巨大' : ''}${cfg?.name || `动物${animal.animal_id}`}`, image: itemDto({ id: (!shine && mutation && mutationMap.get(Number(animal.animal_id))?.giant_product_item) || cfg?.product_item?.id || Number(animal.animal_id), count: 1 }).image,
         stage: animal.stage, stageName: animal.can_harvest ? '可收获' : animal.can_deliver ? '可生产' : animal.grass_blocked ? '缺少牧草' : stageNames[animal.stage],
         nextAtMs: nextTimes.length ? Math.min(...nextTimes) : null, deliveringUntilMs, grassBlocked: animal.grass_blocked,
         produceCount: animal.produce_count, maxProduceCount: cfg?.max_produce_count ?? null,
@@ -145,12 +149,18 @@ function canLockRanchItem(item: any): boolean {
 function inventory(raw: any): any[] {
     return raw.bag.physical_items.map((item: any) => {
         const metadata = itemMap.get(Number(item.id));
-        const animal = cubMap.get(Number(item.id));
+        const animal = cubMap.get(Number(item.id)) || shineCubs.get(Number(item.id));
+        const shineAdult = isShineAdult(item);
+        const display = itemDto(item);
         return {
-            ...itemDto(item), uid: quantity(item.uid), locked: item.is_locked, lockable: canLockRanchItem(item), tabId: Number(item.tab_id) || Number(metadata?.show_tab_ids) || 0,
+            ...display, name: shineAdult ? `闪耀${display.name}` : display.name,
+            uid: quantity(item.uid), locked: item.is_locked, lockable: canLockRanchItem(item), tabId: Number(item.tab_id) || Number(metadata?.show_tab_ids) || 0,
             type: metadata?.type || 0, sellPrices: item.show?.sells?.map(itemDto) || [],
             canSell: salePrices(item).length > 0,
+            shineAdult,
+            canOpenShineGift: Number(item.id) === SHINE_GIFT_ITEM_ID && !item.is_locked && quantity(item.uid) !== '0',
             can: canMap.get(Number(item.id)) || null, animalId: animal?.id || null, giantCub: !!animal?.giantCubItemId,
+            shineCub: shineCubs.has(Number(item.id)),
             husbandryType: animal?.husbandry_type ?? null,
             product: item.item_detail?.ranch_product ? {
                 weightX10: item.item_detail.ranch_product.weight_x10, tier: item.item_detail.ranch_product.tier,
@@ -265,7 +275,7 @@ async function ranchCareer(gid: number): Promise<any> {
 }
 
 async function getState(view = 'animals', shopId?: number, hostGid?: string): Promise<any> {
-    if (!['animals', 'facilities', 'bag', 'shop', 'market', 'tasks', 'friends', 'illustrated', 'activities', 'cans', 'overview', 'mall'].includes(view)) throw error('INVALID_ARGUMENT', '未知牧场页面');
+    if (!['animals', 'facilities', 'bag', 'shop', 'market', 'tasks', 'friends', 'illustrated', 'activities', 'cans', 'overview', 'mall', 'shine', 'lab', 'shine-book'].includes(view)) throw error('INVALID_ARGUMENT', '未知牧场页面');
     if (!isUnlocked()) return { unlocked: false, sceneId: 2, reason: '牧场尚未解锁，请先在游戏中完成开启条件' };
     return inScene(async (cells: any) => {
         const raw = await loadRaw(cells);
@@ -279,6 +289,12 @@ async function getState(view = 'animals', shopId?: number, hostGid?: string): Pr
             state.career = await ranchCareer(getUserState().gid);
         }
         if (view === 'bag') state.bag = inventory(raw);
+        if (view === 'shine') state.shine = await getShinePanel(raw.bag);
+        if (view === 'lab') {
+            const lab = await getLab(raw);
+            state.lab = lab && { animals: lab.animals, pineconeRemaining: lab.pineconeRemaining, couponRemaining: lab.couponRemaining, resetAt: lab.resetAt };
+            state.labActivation = labActivation(raw);
+        }
         if (view === 'shop') state.shop = await catalog(raw, Number(shopId ?? 5));
         if (view === 'market') state.market = await market(raw);
         if (view === 'cans') state.canShop = await canCatalog(raw, Number(shopId ?? 6));
@@ -290,6 +306,7 @@ async function getState(view = 'animals', shopId?: number, hostGid?: string): Pr
             state.dailyBenefit = await require('./daily-benefit').read();
         }
         if (view === 'illustrated') state.book = await require('./book').getBook();
+        if (view === 'shine-book') state.shineBook = await require('./book').getShineBook(state.level);
         if (view === 'activities') {
             state.dailyShare = require('./daily-share').getState();
             const reply = await rpc('activities', { game_scene_id: 2 });

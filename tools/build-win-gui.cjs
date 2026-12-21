@@ -38,7 +38,9 @@ function compileLauncherStub(outStubPath) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-launcher-compile-'))
   try {
     const srcTemplate = fs.readFileSync(path.join(LAUNCHER_DIR, 'FarmHelperLauncher.cs'), 'utf8')
-    const patchedSrc = srcTemplate.replace(/__FARM_HELPER_VERSION__/g, version)
+    const patchedSrc = srcTemplate
+      .replace(/__FARM_HELPER_VERSION__/g, version)
+      .replace(/__FARM_HELPER_WEB_VERSION__/g, webVersion)
     const patchedCs = path.join(tempDir, 'FarmHelperLauncher.cs')
     fs.writeFileSync(patchedCs, patchedSrc, 'utf8')
 

@@ -113,7 +113,7 @@ test('实际来信和结算归入同一趟，零值权威时间不会挡住旧�
     const encode = (type, data) => types[type].encode(types[type].fromObject(data)).finish().toString('hex');
     const trip = { begin_time: '0', field_3: '1796972487' };
     const map = { ...replies,
-        GetTravelInfo: encode('TravelGetTravelInfoReply', { data: { trip, letters: [{ state: 1, letter_id: 5, created_at: '1796978433', begin_time: '1796972487' }] } }),
+        GetTravelInfo: encode('TravelGetTravelInfoReply', { data: { status: 1, trip, settle: { cities: [{ city_id: 4010101, end_time: '1796979999', field_3: 1 }] }, letters: [{ state: 1, letter_id: 5, created_at: '1796978433', begin_time: '1796972487' }] } }),
         ClaimLetter: encode('TravelClaimLetterReply', { rewards: [{ id: 1005, count: 20 }] }),
         ClaimSettle: encode('TravelClaimSettleReply', { data: { trip: {}, settle: { cities: [{ city_id: 4010101, end_time: '1796979999', field_3: 1 }] }, pending: { rewards: [{ parts: [{ item: { id: 1005, count: 30 } }] }] } } }),
     };
@@ -620,7 +620,7 @@ function travelInfoHex(types, { settle = 'pending', status = 1, beginTime = 0, e
             basic: { level: 2, exp: 59 },
             trip: {
                 owned_dogs: [{ dog_id: 90031, state: 1796987128 }],
-                dog_states: [{ dog_id: 90031, state: 3 }],
+                dog_states: [{ dog_id: 90031, state: settle === 'none' ? 2 : 3 }],
                 ...(beginTime > 0 ? { begin_time: String(beginTime) } : {}),
                 ...(endTime > 0 ? { end_time: String(endTime) } : {}),
             },
@@ -701,7 +701,7 @@ test('ClaimSettle 请求体为空，回包是全量 TravelData（与 GetTravelIn
             },
         },
     })).finish();
-    const harness = buildHarness(types, { ...replies, ClaimSettle: Buffer.from(bytes).toString('hex') });
+    const harness = buildHarness(types, { ...replies, GetTravelInfo: travelInfoHex(types, { settle: 'pending', status: 1 }), ClaimSettle: Buffer.from(bytes).toString('hex') });
     const result = await harness.service.claimTravelSettle(undefined);
     const call = harness.sent.find(entry => entry.method === 'ClaimSettle');
     assert.ok(call, '应发出 ClaimSettle');
@@ -743,6 +743,32 @@ test('结算标记丢失不再误判待领：status=0 与已领结算单标识�
     map.GetTravelInfo = travelInfoHex(types, { settle: 'pending', status: 1 });
     assert.equal((await h.service.getTravelActivity(undefined)).settlePending, false, '已领结算单标识生效');
     assert.equal((await h.service.getTravelActivity(undefined)).trip.settlePending, false);
+});
+
+test('返程奖励可预览，旧结算单在重建服务后也不会重复提交', async () => {
+    const types = await loadTypes();
+    const { createTravelReceipts } = require('../dist/services/travel-receipts');
+    let rows = [];
+    const receipts = createTravelReceipts(() => rows, value => { rows = value; });
+    const pending = types.TravelGetTravelInfoReply;
+    const data = {
+        trip: { field_3: 1796972487, dog_states: [{ dog_id: 90031, state: 3 }] },
+        pending: { rewards: [{ parts: [{ item: { id: 1005, count: 30 } }] }] },
+    };
+    const map = { ...replies,
+        GetTravelInfo: Buffer.from(pending.encode(pending.fromObject({ data })).finish()).toString('hex'),
+        ClaimSettle: claimSettleHex(types),
+    };
+    const first = buildHarness(types, map, {}, [], { travelReceipts: receipts });
+    const activity = await first.service.getTravelActivity();
+    assert.equal(activity.settlePending, true);
+    assert.deepEqual(activity.trip.pendingRewards.map(item => [item.id, item.count]), [['1005', '30']]);
+    assert.equal((await first.service.claimTravelSettle()).rewards[0].count, '30');
+    assert.equal(first.sent.filter(call => call.method === 'ClaimSettle').length, 1);
+    const later = buildHarness(types, map, {}, [], { travelReceipts: receipts });
+    assert.equal((await later.service.getTravelActivity()).settlePending, false);
+    assert.equal((await later.service.claimTravelSettle()).alreadyClaimed, true);
+    assert.equal(later.sent.filter(call => call.method === 'ClaimSettle').length, 0);
 });
 
 test('ClaimSettle 返回 1049013 视为已领：alreadyClaimed 且清除待领状态', async () => {

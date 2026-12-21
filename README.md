@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载 v1.3.2</strong></a>
+  <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载最新正式版</strong></a>
   &nbsp;·&nbsp; <a href="#docker-compose">Docker 部署</a>
   &nbsp;·&nbsp; <a href="docs/features.md">完整功能</a>
   &nbsp;·&nbsp; <a href="CHANGELOG.md">更新日志</a>
@@ -20,9 +20,7 @@
 
 ## 功能概览
 
-v1.3.2 整合了旅行、种植、牧场消费、用户平台管理、公告与独立运行环境；详细入口及验证范围见[本轮整合说明](docs/next-features.md)。
-
-本版修正宠物资本模式，普通用户设置合并为一页，管理员用户管理增加直接启停、平台开关和确认删除。QQ 账号可输入 Code，或使用管理员开启的 NapCat 扫码，详见[部署指南](docs/deployment.md#首次使用)。
+牧场可培育闪耀幼崽、管理装扮、领取闪耀礼包，并在五色图鉴查看历史收录。农场可按品质或层级筛选图鉴，给稀有商店自动购买设置每日金币预算，并查看宠物返程待领的奖励。
 
 | 打理农场与牧场 | 好友与宠物 | 查看与管理 |
 | --- | --- | --- |

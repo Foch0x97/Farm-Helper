@@ -75,7 +75,6 @@ test('application readers recover users, redeemed cards, notifications, rotation
         const { addOrUpdateAccount, getAccounts } = require(path.join(core, 'models/store/accounts'));
         const { openStockingRotation } = require(path.join(core, 'services/ranch/stocking-rotation'));
         const { scanStore } = require(path.join(core, 'services/yyb-scan-store'));
-        const { loadMapleReward, persistMapleReward } = require(path.join(core, 'services/activity-center-state'));
         const { configureAccountLedger, recordAccountReceipt, readAccountLedger } = require(path.join(core, 'services/account-ledger'));
         const { getSystemDateKey } = require(path.join(core, 'utils/utils'));
         const accountKey = 'fixture-account-key';
@@ -89,7 +88,6 @@ test('application readers recover users, redeemed cards, notifications, rotation
             addOrUpdateAccount({ name: '还原账号', code: 'synthetic-code', platform: 'wx' }, user.id);
             scanStore.set('1', {}, 'synthetic-code', { provider: 'yyb', openid: 'fixture-app', accessToken: 'fake-token', refreshToken: 'fake-refresh' });
             scanStore.set('2', {}, 'synthetic-code-2', { provider: 'pcmgr', openid: 'fixture-pcmgr', accessToken: 'fake-token', refreshToken: 'fake-refresh' });
-            persistMapleReward('share', getSystemDateKey(date), 4, '1');
             const rotation = openStockingRotation(accountKey);
             rotation.confirm('coop', 10);
             rotation.confirm('shed', 20);
@@ -106,7 +104,6 @@ test('application readers recover users, redeemed cards, notifications, rotation
             assert.equal(scanStore.matches('1', { platform: 'wx', code: 'synthetic-code' }), true);
             assert.equal(scanStore.get('1').credentials.provider, 'yyb');
             assert.equal(scanStore.get('2').credentials.provider, 'pcmgr');
-            assert.equal(loadMapleReward('share', getSystemDateKey(date), '1'), 4);
             const rotation = openStockingRotation(accountKey);
             assert.equal(rotation.last('coop'), 10);
             assert.equal(rotation.last('shed'), 20);

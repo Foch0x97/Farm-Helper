@@ -6,7 +6,6 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import api from '@/api'
 import { activityHasGameplay } from '@/components/activity/gameplays'
 import PetJourneyEntry from '@/components/PetJourneyEntry.vue'
-import { MAPLE_MARKET_ICON } from '@/constants/maple-market'
 import { useAccountStore } from '@/stores/account'
 import { normalizeActivityDirectory, useActivityCenterStore } from '@/stores/activity-center'
 import { useActivityClock } from './useActivityClock'
@@ -46,6 +45,18 @@ interface ArchivedActivity {
 }
 
 const archivedActivities: ArchivedActivity[] = [
+  {
+    name: '邀友兑好礼',
+    ids: ['2026121600', '2026121601', '2026121602', '2026121603'],
+    startTime: Date.parse('2026-12-18T00:00:00+08:00'),
+    endTime: Date.parse('2026-12-20T23:59:59+08:00'),
+  },
+  {
+    name: '以薯换福',
+    ids: ['2026111707', '2026111708'],
+    endTime: Date.parse('2026-12-10T00:00:00+08:00'),
+    icon: '/activity-assets/maple-market/entry.png',
+  },
   {
     name: '牧歌初启',
     ids: ['2026111700', '2026111702', '2026111703', '2026111704', '2026111705'],
@@ -104,8 +115,8 @@ const archivedActivities: ArchivedActivity[] = [
   { name: '青酿换万金', ids: ['2026081200', '2026081201', '2026081202'], icon: '/activity-assets/archive/liqueur.png' },
 ]
 
-function archivedActivity(id: string) {
-  return archivedActivities.find(entry => entry.ids.includes(id))
+function archivedActivity(activity: ActivityDirectoryItemDto) {
+  return archivedActivities.find(entry => entry.ids.includes(activity.id) || activity.activityIds.some(id => entry.ids.includes(id)))
 }
 
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
@@ -132,7 +143,7 @@ const stellarDetailEntry = computed<ActivityDirectoryItemDto | null>(() => {
   }
 })
 const displayActivities = computed<ActivityDirectoryItemDto[]>(() => {
-  const entries = activities.value.filter(activity => !archivedActivity(activity.id))
+  const entries = activities.value.filter(activity => !archivedActivity(activity))
   const stellar = stellarDetailEntry.value
   if (stellar) {
     const match = entries.findIndex(item => item.activityIds.includes(stellar.id))
@@ -265,7 +276,7 @@ const pastActivities = computed(() => {
   const archivedRows = archivedActivities
     .filter(entry => (entry.space ?? 'farm') === props.space)
     .map((entry) => {
-      const reported = activities.value.filter(activity => entry.ids.includes(activity.id)
+      const reported = activities.value.filter(activity => archivedActivity(activity) === entry
         && activityStatus(activity) === 'ended')
       const starts = reported.flatMap(activity => validActivityTime(activity.startTime) ?? [])
       const ends = reported.flatMap(activity => validActivityTime(activity.endTime) ?? [])
@@ -347,7 +358,7 @@ const pickerSummary = computed(() => {
   return parts.join(' · ')
 })
 function activityIconSrc(activity: ActivityDirectoryItemDto) {
-  return activity.gameplayKey === 'maple' ? MAPLE_MARKET_ICON : archivedActivities.find(entry => entry.ids.some(id => [activity.id, ...(activity.activityIds || [])].includes(id)) || entry.name === activity.name)?.icon ?? ''
+  return archivedActivities.find(entry => entry.ids.some(id => [activity.id, ...(activity.activityIds || [])].includes(id)) || entry.name === activity.name)?.icon ?? ''
 }
 const shortDateFormatter = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit' })
 function formatShortPeriod(activity: ActivityDirectoryItemDto) {

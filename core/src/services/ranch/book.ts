@@ -1,7 +1,8 @@
 const mutationRules: typeof import('../../gameConfig/ranch/MCMutantInfo.json') = JSON.parse(require('node:fs').readFileSync(require('../../config/runtime-paths').getResourcePath('gameConfig', 'ranch/MCMutantInfo.json'), 'utf8'));
 const tiers: typeof import('../../gameConfig/ranch/MCRanchWeightTier.json') = JSON.parse(require('node:fs').readFileSync(require('../../config/runtime-paths').getResourcePath('gameConfig', 'ranch/MCRanchWeightTier.json'), 'utf8'));
 const illustratedConfig: typeof import('../../gameConfig/Illustrated.json') = JSON.parse(require('node:fs').readFileSync(require('../../config/runtime-paths').getResourcePath('gameConfig', 'Illustrated.json'), 'utf8'));
-
+import { SHINE_COLORS } from './shine';
+import { SHINE_REQUIRED_LEVEL } from '../../config/ranch-shine';
 export {};
 
 const { inScene, rpc } = require('./transport');
@@ -51,6 +52,51 @@ async function getBook(): Promise<any> {
     };
 }
 
+async function readShineBook() {
+    const reply = await rpc('book', { type: 102 });
+    if (reply.type !== 102) throw error('RANCH_RESPONSE_MISMATCH', '五色图鉴类型未确认');
+    return reply;
+}
+
+async function prepareShineClaim(book?: any) {
+    const current = book || await readShineBook();
+    const empty = { kind: 'shine', ids: [], count: 0, rewards: [] };
+    if (!current.has_claimable_reward) return empty;
+    const detail = await rpc('bookLevels', { type: 102 });
+    if (detail.current_level !== current.current_level || detail.total_progress !== current.total_progress) return empty;
+    const levels = detail.level_list.filter((row: any) => row.can_claim && !row.claimed);
+    const ids = levels.map((row: any) => row.level).sort((a: number, b: number) => a - b);
+    if (!ids.length || new Set(ids).size !== ids.length || levels.some((row: any) => row.level <= 0
+        || row.level > current.current_level || row.point_condition < 0 || row.point_condition > current.total_progress
+        || !row.rewards.length || row.rewards.some((item: any) => Number(item.id) <= 0 || BigInt(quantity(item.count)) <= 0n))) return empty;
+    return { kind: 'shine', ids, count: ids.length, rewards: sumItems(levels.flatMap((row: any) => row.rewards)) };
+}
+
+async function getShineBook(level: number) {
+    if (level < SHINE_REQUIRED_LEVEL) return null;
+    const current = await readShineBook();
+    let claimable = false;
+    if (current.has_claimable_reward) {
+        const plan = await prepareShineClaim(current);
+        claimable = plan.count > 0;
+    }
+    const animals = new Map<number, any>([...animalMap.values()].map((animal: any) => [animal.product_item.id, animal]));
+    const entries = current.list.filter((row: any) => row.fruit_id > 0 && row.shine).map((row: any) => {
+        const item = itemDto({ id: row.fruit_id, count: 1 });
+        const colors = SHINE_COLORS.map((name, index) => {
+            const matches = row.shine.colors.filter((cell: any) => cell.color === index + 1);
+            const cell = matches.length === 1 && matches[0].count >= 0 ? matches[0] : null;
+            return { name, count: cell?.count ?? null, tier: cell?.tier ?? 0, score: cell?.score ?? 0 };
+        });
+        const knownCount = colors.filter(color => (color.count ?? 0) > 0).length;
+        return {
+            id: item.id, name: animals.get(item.id)?.name || item.name, image: item.image, colors,
+            incomplete: row.shine.collected_colors > 0 && row.shine.collected_colors !== knownCount,
+        };
+    });
+    return { entries, claimable, level: current.current_level, progress: current.total_progress, nextProgress: current.next_level_progress };
+}
+
 async function clearGiantBookNew(): Promise<{ cleared: number[]; notice: string }> {
     return inScene(async () => {
         const { list } = await readNormalBook();
@@ -91,7 +137,8 @@ async function prepareNormalClaim(book?: any): Promise<any> {
 
 async function prepareBookClaim(kind: string): Promise<any> {
     if (kind === 'normal') return prepareNormalClaim();
-    if (kind !== 'giant') throw error('INVALID_ARGUMENT', '请选择普通或巨大图鉴');
+    if (kind === 'shine') return prepareShineClaim();
+    if (kind !== 'giant') throw error('INVALID_ARGUMENT', '请选择普通、巨大或五色图鉴');
     const weight = await rpc('weightBook');
     const levels = (weight.levels as any[]).map(weightLevelDto).filter(level => level.canClaim);
     return { kind, ids: levels.map(level => level.id), count: levels.length,
@@ -99,6 +146,17 @@ async function prepareBookClaim(kind: string): Promise<any> {
 }
 
 async function claimBook(plan: any): Promise<{ rewards: any[]; completed: number }> {
+    if (plan.kind === 'shine') {
+        const reply = await rpc('claimBook', { type: 102 }, true);
+        const ids = new Set(reply.claimed_level_ids);
+        if (reply.claimed_level_ids.length !== plan.count || ids.size !== plan.count
+            || !plan.ids.every((id: number) => ids.has(id)) || signature(reply.total_rewards) !== signature(plan.rewards))
+            throw error('RANCH_RESULT_UNKNOWN', '五色图鉴的等级或奖励回执不匹配，请刷新核对');
+        const after = await readShineBook().catch(() => null);
+        if (!after || after.has_claimable_reward || after.current_level < Math.max(...plan.ids))
+            throw error('RANCH_RESULT_UNKNOWN', '五色图鉴更新未确认，请刷新核对');
+        return { rewards: reply.total_rewards, completed: plan.count };
+    }
     if (plan.kind === 'normal') {
         const reply = await rpc('claimBook', { type: 101 }, true);
         const ids: number[] = reply.claimed_level_ids;
@@ -134,4 +192,4 @@ async function claimBook(plan: any): Promise<{ rewards: any[]; completed: number
     return { rewards, completed: plan.count };
 }
 
-module.exports = { getBook, prepareBookClaim, claimBook, clearGiantBookNew };
+module.exports = { getBook, getShineBook, prepareBookClaim, claimBook, clearGiantBookNew };

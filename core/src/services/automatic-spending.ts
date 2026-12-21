@@ -92,7 +92,7 @@ export function pendingAutomaticSpending(accountId: string) {
     const file = spendingFile(accountId);
     const rows: Spend[] = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : [];
     return rows.filter(row => row.state === 'pending' && (row.uncertain || !row.createdAt || Date.now() - row.createdAt > 120000)).map(row => ({ id: row.id, scope: row.scope, day: row.day, costs: row.costs, createdAt: row.createdAt || Date.parse(`${row.day}T00:00:00+08:00`),
-        label: ({ travel: '旅行食物补购', 'ranch-market': '牧场集市兑换', 'ranch-cans': '牧场罐头喂养', firework: '烟花互动' } as any)[row.scope] || '自动消费' }));
+        label: ({ travel: '旅行食物补购', 'ranch-market': '牧场集市兑换', 'ranch-cans': '牧场罐头喂养', 'rare-shop': '稀有商店购买', firework: '烟花互动' } as any)[row.scope] || '自动消费' }));
 }
 export function reviewAutomaticSpending(accountId: string, id: string) {
     const file = spendingFile(accountId);

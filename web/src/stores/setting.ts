@@ -59,6 +59,10 @@ export interface AutomationConfig {
   ranch_task?: boolean
   ranch_illustrated?: boolean
   ranch_share?: boolean
+  ranch_shine_research?: boolean
+  ranch_shine_stock?: boolean
+  ranch_shine_place?: boolean
+  ranch_shine_claim?: boolean
   ranch_daily_benefit?: boolean
   ranch_check_minutes?: number
   ranch_check_min_seconds?: number
@@ -82,8 +86,6 @@ export interface AutomationConfig {
   farm?: boolean
   farm_harvest_tiangong?: boolean
   farm_push?: boolean
-  farm_keep_activity_seeds?: boolean
-  farm_activity_seed_deadline?: boolean
   farm_growth_task_planting?: boolean
   farm_auto_illustrated?: boolean
   solar_auto_claim?: boolean
@@ -106,7 +108,6 @@ export interface AutomationConfig {
   land_upgrade?: boolean
   friend_auto_accept?: boolean
   task?: boolean
-  maple_auto_share?: boolean
   sell?: boolean
   sell_gold_fruits?: boolean
   fertilizer?: string
@@ -129,6 +130,9 @@ export interface AutomationConfig {
   mystery_shop_allow_diamond?: boolean
   mystery_shop_arrival_notify?: boolean
   mystery_shop_purchase_notify?: boolean
+  rare_shop_auto_buy?: boolean
+  rare_shop_only_uncollected?: boolean
+  rare_shop_daily_gold?: number
   skip_own_weed_bug?: boolean
   show_manual_fertilizer?: boolean
   travel_auto_enabled?: boolean

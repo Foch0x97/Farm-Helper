@@ -26,7 +26,6 @@ const { globalConfig, intervalsToRuntimeMs, normalizeAccountConfig } = require('
 const { listTasks } = require('../dist/models/task-journal');
 const landAnalysis = require('../dist/services/farm/land-analysis');
 const visitStrategy = require('../dist/services/friend/visit-strategy');
-const { createMapleRoutineCoordinator } = require('../dist/services/maple-routine');
 const { currentOperationReceipt, markOperationSent } = require('../dist/utils/operation-receipt');
 const quietHours = require('../dist/utils/quiet-hours');
 
@@ -150,42 +149,6 @@ test('store config merge and runtime interval conversion share unified normaliza
     assert.equal(runtimeMs.protectDogHelpIntervalMin, 25_000);
 });
 
-test('maple-routine coordinator projects offline, disabled, paused, and completed daily status', async (t) => {
-    const store = require('../dist/models/store');
-    const network = require('../dist/utils/network');
-    const activityCenter = require('../dist/services/activity-center');
-
-    const automation = { maple_auto_share: false, maple_auto_claim_seeds: false, maple_auto_claim_commission: false };
-    t.mock.method(store, 'getAutomation', () => automation);
-    t.mock.method(network, 'getGatewayLoad', () => ({ connected: true, pending: 0, queued: 0 }));
-    t.mock.method(activityCenter, 'runMapleMarketAutoShare', async (_canRun, _opts, report) => {
-        report('已完成当日领种与分享', true);
-        return true;
-    });
-
-    let ready = false;
-    let paused = false;
-    const coordinator = createMapleRoutineCoordinator({
-        isReady: () => ready,
-        isPaused: () => paused,
-        generation: () => 1,
-    });
-
-    assert.equal(coordinator.projectStatus({ connected: false, paused: false, pausedUntil: 0, automation }).state, 'offline');
-    ready = true;
-    assert.equal(coordinator.projectStatus({ connected: true, paused: false, pausedUntil: 0, automation }).state, 'disabled');
-
-    automation.maple_auto_share = true;
-    paused = true;
-    assert.equal(coordinator.projectStatus({ connected: true, paused: true, pausedUntil: 99_000, automation }).state, 'paused');
-
-    paused = false;
-    await coordinator.queue();
-    const afterDone = coordinator.projectStatus({ connected: true, paused: false, pausedUntil: 0, automation });
-    assert.equal(afterDone.state, 'done');
-    assert.equal(afterDone.lastResult, 'confirmed');
-});
-
 test('split ranch, pet, and game-config route modules mount idempotently and preserve API contracts', async (t) => {
     const express = require('express');
     const { mountRanchRoutes } = require('../dist/controllers/admin/ranch-routes');
@@ -262,4 +225,3 @@ test('split ranch, pet, and game-config route modules mount idempotently and pre
     assert.equal(seedsRes.ok, true);
     assert.ok(Array.isArray(seedsRes.data) && seedsRes.data.length > 0);
 });
-

@@ -8,13 +8,11 @@ const { performDailyMonthCardGift, getMonthCardDailyState } = require('./monthca
 const { performDailyVipGift, getVipDailyState } = require('./qqvip');
 const { checkDailyShareStatus, getShareDailyState } = require('./share');
 const { getTaskClaimDailyState, getTaskDailyStateLikeApp, getGrowthTaskStateLikeApp } = require('./task');
-const { openCharitySettlementGiftPacksSilently } = require('./warehouse');
 const ranchDaily = require('./ranch/daily');
 const { getSystemDateKey, log } = require('../utils/utils');
 
 const dailySteps: Array<(force: boolean) => Promise<unknown>> = [
     () => checkAndClaimEmails(),
-    () => openCharitySettlementGiftPacksSilently(),
     checkDailyShareStatus,
     performDailyMonthCardGift,
     buyFreeGifts,

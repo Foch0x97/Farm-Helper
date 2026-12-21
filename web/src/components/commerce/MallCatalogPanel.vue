@@ -3,7 +3,6 @@ import type { MallGoodsDto } from '@/stores/commerce'
 import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import CommerceShopBar from '@/components/commerce/CommerceShopBar.vue'
 import PurchaseDialog from '@/components/commerce/PurchaseDialog.vue'
@@ -20,11 +19,10 @@ const { slotType, shop } = defineProps<{ slotType: 1 | 4 | 5, shop?: 'shops' | '
 const accountStore = useAccountStore()
 const commerceStore = useCommerceStore()
 const toast = useToastStore()
-const route = useRoute()
 const { currentAccountId } = storeToRefs(accountStore)
 const { mall, mallLoading, purchasingGoodsId, error, notice } = storeToRefs(commerceStore)
 const selected = ref<MallGoodsDto | null>(null)
-const filter = ref<FilterKey>(route.query.category === 'pet-diary' ? 'activity' : 'all')
+const filter = ref<FilterKey>('all')
 const query = ref('')
 const clock = ref(Date.now())
 let timer: number | undefined

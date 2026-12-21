@@ -36,9 +36,9 @@ test('ended bindings are stripped and pet features stay out of regular activity 
   ]
   const { value } = store(t, 'activity-center', { get: async () => ({ data: { ok: true, data: { activities } } }) })
   await value.refresh('a')
-  assert.deepEqual(value.activities.map(a => a.gameplayKey), [null, 'maple', 'stellar'])
-  assert.deepEqual(value.activities.map(a => a.detailTarget), [null, 'maple', 'travel'])
-  assert.deepEqual(value.activities.map(a => a.gameplayTargets), [[], ['maple'], ['travel', 'solar']])
+  assert.deepEqual(value.activities.map(a => a.gameplayKey), [null, null, 'stellar'])
+  assert.deepEqual(value.activities.map(a => a.detailTarget), [null, null, 'travel'])
+  assert.deepEqual(value.activities.map(a => a.gameplayTargets), [[], [], ['travel', 'solar']])
 })
 test('switching mall tabs or accounts clears stale catalog and ignores delayed replies', async (t) => {
   const requests = []

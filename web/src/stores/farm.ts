@@ -67,6 +67,7 @@ export const useFarmStore = defineStore('farm', () => {
   const fertilizePending = ref(false)
   const fertilizeError = ref('')
   let landRequestSequence = 0
+  let seedRequestSequence = 0
   let fertilizeRequestSequence = 0
   let interactionItemsRequestSequence = 0
   let landOverlay: { lands: any[], effects: FriendInteractionEffectDto[], updatedAt: number } | null = null
@@ -165,16 +166,12 @@ export const useFarmStore = defineStore('farm', () => {
         career.value = data.data.career || null
         return true
       }
-      career.value = null
-      socialEvents.value = []
       error.value = getApiErrorMessage(data, '无法读取土地数据')
       return false
     }
     catch (cause: any) {
       if (sequence !== landRequestSequence)
         return false
-      career.value = null
-      socialEvents.value = []
       error.value = getApiErrorMessage(cause, '无法读取土地数据，请稍后重试')
       return false
     }
@@ -188,8 +185,10 @@ export const useFarmStore = defineStore('farm', () => {
 
   function resetLandState() {
     landRequestSequence++
+    seedRequestSequence++
     fertilizeRequestSequence++
     lands.value = []
+    seeds.value = []
     summary.value = {}
     socialEvents.value = []
     career.value = null
@@ -311,11 +310,18 @@ export const useFarmStore = defineStore('farm', () => {
   async function fetchSeeds(accountId: string) {
     if (!accountId)
       return
-    const { data } = await api.get('/api/seeds', {
-      headers: { 'x-account-id': accountId },
-    })
-    if (data && data.ok)
-      seeds.value = data.data || []
+    const sequence = ++seedRequestSequence
+    try {
+      const { data } = await api.get('/api/seeds', {
+        headers: { 'x-account-id': accountId },
+        skipErrorToast: true,
+      } as any)
+      if (sequence === seedRequestSequence && data?.ok)
+        seeds.value = data.data || []
+    }
+    catch {
+      // A temporary connection error leaves the previously confirmed seeds available.
+    }
   }
 
   async function fertilizeLand(accountId: string, landId: number, fertilizerType: FertilizerType) {

@@ -53,6 +53,10 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_illustrated: true,
     ranch_share: true,
     ranch_daily_benefit: true,
+    ranch_shine_research: false,
+    ranch_shine_stock: false,
+    ranch_shine_place: false,
+    ranch_shine_claim: false,
     ranch_check_minutes: 5, // 兼容旧配置
     ranch_check_min_seconds: 300,
     ranch_check_max_seconds: 300,

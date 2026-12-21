@@ -13,7 +13,6 @@ import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 import ActivityDirectoryPage from './activity-center/ActivityDirectoryPage.vue'
 import CurrentActivityPage from './activity-center/CurrentActivityPage.vue'
-import MapleMarketPage from './activity-center/MapleMarketPage.vue'
 import StellarActivityPage from './activity-center/StellarActivityPage.vue'
 
 const props = withDefaults(defineProps<{ space?: 'farm' | 'ranch' }>(), { space: 'farm' })
@@ -30,7 +29,6 @@ const activityStore = useActivityCenterStore()
 const { currentAccountId } = storeToRefs(accountStore)
 const { season, shop, solarTerms, constellation, notice, actionError } = storeToRefs(activityStore)
 const selectedActivity = ref<ActivityGameplayKey | null>(null)
-const selectedActivityEntry = ref<ActivityDirectoryItemDto | null>(null)
 const appStore = useAppStore()
 watch(selectedActivity, (value) => {
   appStore.activityDetailOpen = !!value
@@ -49,7 +47,6 @@ async function openActivity(activity: ActivityDirectoryItemDto) {
   if (gameplay.module.key === 'stellar')
     stellarEntryTab.value = gameplay.entryTab as ActivityTab
 
-  selectedActivityEntry.value = activity
   selectedActivity.value = gameplay.module.key
   if (gameplay.module.key === 'stellar')
     await activityStore.loadDetails(accountId())
@@ -110,8 +107,7 @@ onUnmounted(() => {
     @back="goBack"
     @open="openActivity"
   />
-  <CurrentActivityPage v-else-if="selectedActivity === 'qingmei' || selectedActivity === 'invite-gifts'" :key="selectedActivity" :kind="selectedActivity" @back="goBack" />
-  <MapleMarketPage v-else-if="selectedActivity === 'maple' && selectedActivityEntry" :activity="selectedActivityEntry" @back="goBack" />
+  <CurrentActivityPage v-else-if="selectedActivity === 'qingmei'" @back="goBack" />
   <StellarActivityPage
     v-else-if="selectedActivity === 'stellar'"
     :entry-tab="stellarEntryTab"

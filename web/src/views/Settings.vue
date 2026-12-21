@@ -1198,7 +1198,7 @@ async function saveAutomationSettings() {
   automationSaving.value = true
   try {
     const source = localAutomationSettings.value
-    const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('maple_') && !key.startsWith('pet_') && !key.startsWith('journey_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
+    const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('pet_') && !key.startsWith('journey_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
     const payload = inRanch.value ? { automation } : { ...JSON.parse(JSON.stringify(source)), automation }
     if (!inRanch.value) {
       payload.automation.fertilizer_land_types = normalizeFertilizerLandTypes(payload.automation.fertilizer_land_types)
@@ -1264,7 +1264,7 @@ function buildStrategyPayload() {
 
 function buildAutomationPayload() {
   const source = localAutomationSettings.value
-  const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('maple_') && !key.startsWith('pet_') && !key.startsWith('journey_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
+  const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('pet_') && !key.startsWith('journey_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
   const payload = inRanch.value ? { automation } : { ...JSON.parse(JSON.stringify(source)), automation }
   if (!inRanch.value) {
     payload.automation.fertilizer_land_types = normalizeFertilizerLandTypes(payload.automation.fertilizer_land_types)

@@ -4,17 +4,13 @@ import { stellarGameplay } from './stellar'
 
 const gameplayModules: Record<ActivityGameplayKey, ActivityGameplayModule> = {
   'qingmei': { key: 'qingmei', defaultTab: 'qingmei', tabs: ['qingmei'] },
-  'invite-gifts': { key: 'invite-gifts', defaultTab: 'invite-gifts', tabs: ['invite-gifts'] },
   'pet-travel': { key: 'pet-travel', defaultTab: 'pet-travel', tabs: ['pet-travel'] },
-  'maple': { key: 'maple', defaultTab: 'maple', tabs: ['maple'] },
   'stellar': stellarGameplay,
 }
 
 function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayKey | null {
   if (activity.gameplayKey)
     return activity.gameplayKey
-  if (activity.detailTarget === 'maple')
-    return 'maple'
   if (activity.detailTarget)
     return 'stellar'
 

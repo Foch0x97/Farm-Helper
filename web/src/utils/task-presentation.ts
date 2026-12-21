@@ -20,6 +20,7 @@ const descriptions: Record<string, ScheduledTaskDescription> = {
   'worker/daily_routine_interval': { label: '每日福利检查', description: '检查邮箱、分享、商城及会员礼包等日常项目。', category: 'game' },
   'worker/pet_auto_feed': { label: '宠物自动喂食', description: '按宠物配置检查并补充守护时间。', category: 'game' },
   'worker/mystery_shop_interval': { label: '神秘商人检查', description: '按自动购买设置检查神秘商人的商品。', category: 'game' },
+  'worker/rare_shop_interval': { label: '稀有商店检查', description: '按每日金币预算检查稀有种子。', category: 'game' },
   'worker/fertilizer_immediate_after_save': { label: '保存后检查化肥', description: '应用新配置后检查化肥余量。', category: 'game' },
   'worker/automation_resume': { label: '恢复自动任务', description: '到达设置的恢复时间后继续自动任务。', category: 'game' },
   'worker/status_sync': { label: '面板数据更新', description: '更新当前账号在面板上的状态和统计。', category: 'maintenance' },
@@ -44,7 +45,7 @@ export function taskMatchesSpace(namespace: string, name: string, space: 'farm' 
     return space === 'ranch'
   if (['farm', 'friend', 'friend-pet-sync', 'friend-pet-cache', 'task', 'travel-auto'].includes(namespace))
     return space === 'farm'
-  if (namespace === 'worker' && ['farm_reward_notify', 'daily_routine_interval', 'pet_auto_feed', 'mystery_shop_interval', 'fertilizer_immediate_after_save', 'close_friend_initial', 'close_friend_interval'].includes(name))
+  if (namespace === 'worker' && ['farm_reward_notify', 'daily_routine_interval', 'pet_auto_feed', 'mystery_shop_interval', 'rare_shop_interval', 'fertilizer_immediate_after_save', 'close_friend_initial', 'close_friend_interval'].includes(name))
     return space === 'farm'
   return true
 }

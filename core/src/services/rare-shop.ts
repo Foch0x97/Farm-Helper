@@ -1,4 +1,4 @@
-export {};
+import { recordAccountReceipt } from './account-ledger';
 /** 稀有商店。读写串行化，广告刷新按服务端换架结果确认。 */
 
 const { sendMsgAsync } = require('../utils/network');
@@ -108,7 +108,7 @@ async function refreshWithAd(): Promise<any> {
  * 购买指定货架位。expected 用于购买前复核，抓包中的货架很便宜，
  * 一旦价格/物品/数量与页面展示不一致就拒绝下单。
  */
-async function buySlot(indexInput: unknown, countInput: unknown, expected?: any): Promise<any> {
+async function buySlot(indexInput: unknown, countInput: unknown, expected?: any, maySubmit?: () => boolean): Promise<any> {
     const index = Number(indexInput);
     const count = Number(countInput);
     if (!Number.isSafeInteger(index) || index <= 0) throw businessError('INVALID_RARE_SHOP_SLOT', '货架位无效');
@@ -116,16 +116,19 @@ async function buySlot(indexInput: unknown, countInput: unknown, expected?: any)
 
     return serialize(async () => {
         const before = await getShopInfo();
+        const rejected = (code: string, message: string) => Object.assign(businessError(code, message), { confirmedRejected: true });
         const slot = before.goods.find((item: any) => item.index === index);
-        if (!slot) throw businessError('RARE_SHOP_SLOT_STALE', '稀有种子已下架，请刷新后重试');
+        if (!slot) throw rejected('RARE_SHOP_SLOT_STALE', '稀有种子已下架，请刷新后重试');
         if (expected) {
-            if (Number.isFinite(expected.remaining) && expected.remaining !== slot.remaining) throw businessError('RARE_SHOP_SLOT_STALE', '库存已变化，请刷新并确认上次购买结果');
+            if (expected.nextRefreshTime !== undefined && before.nextRefreshTime !== expected.nextRefreshTime)
+                throw rejected('RARE_SHOP_SLOT_STALE', '货架已进入下一轮，请刷新');
+            if (Number.isFinite(expected.remaining) && expected.remaining !== slot.remaining) throw rejected('RARE_SHOP_SLOT_STALE', '库存已变化，请刷新并确认上次购买结果');
             const wantedItemId = Number(expected.itemId ?? expected.item_id);
             const wantedPriceId = Number(expected.priceId ?? expected.price_id);
             const wantedPrice = Number(expected.price);
-            if (wantedItemId > 0 && wantedItemId !== slot.itemId) throw businessError('RARE_SHOP_SLOT_STALE', '稀有种子已变化，请刷新后重试');
-            if (wantedPriceId > 0 && wantedPriceId !== slot.priceId) throw businessError('RARE_SHOP_PRICE_CHANGED', '币种已变化，请刷新后重试');
-            if (Number.isFinite(wantedPrice) && wantedPrice >= 0 && wantedPrice !== slot.price) throw businessError('RARE_SHOP_PRICE_CHANGED', '价格已变化，请刷新后重试');
+            if (wantedItemId > 0 && wantedItemId !== slot.itemId) throw rejected('RARE_SHOP_SLOT_STALE', '稀有种子已变化，请刷新后重试');
+            if (wantedPriceId > 0 && wantedPriceId !== slot.priceId) throw rejected('RARE_SHOP_PRICE_CHANGED', '币种已变化，请刷新后重试');
+            if (Number.isFinite(wantedPrice) && wantedPrice >= 0 && wantedPrice !== slot.price) throw rejected('RARE_SHOP_PRICE_CHANGED', '价格已变化，请刷新后重试');
         }
         if (slot.remaining <= 0 || slot.priceId <= 0 || slot.price < 0 || slot.itemId <= 0) {
             throw businessError(slot.remaining <= 0 && slot.itemId > 0 ? 'RARE_SHOP_SOLD_OUT' : 'RARE_SHOP_SLOT_INVALID',
@@ -145,12 +148,20 @@ async function buySlot(indexInput: unknown, countInput: unknown, expected?: any)
             index: toLong(index),
             count: toLong(count),
         })).finish();
-        const { body: replyBody } = await sendMsgAsync(SHOP_SERVICE, 'RefreshShopBuy', body);
+        if (maySubmit && !maySubmit()) throw rejected('RARE_SHOP_DISABLED', '自动购买已暂停');
+        const { body: replyBody } = await sendMsgAsync(SHOP_SERVICE, 'RefreshShopBuy', body).catch((cause: any) => {
+            if (cause?.name === 'GatewayError') cause.confirmedRejected = true;
+            throw cause;
+        });
         const reply = types.RefreshShopBuyReply.decode(replyBody);
         const got = reply?.get_item || {};
-        if (Number(got.id) !== slot.itemId) {
+        const costId = toNum(reply?.cost_item?.id);
+        const costCount = toNum(reply?.cost_item?.count);
+        if (Number(got.id) !== slot.itemId || toNum(got.count) !== count
+            || costCount !== slot.price * count || (costCount > 0 && costId !== slot.priceId)) {
             throw businessError('RARE_SHOP_BUY_MISMATCH', '购买结果与货架不符，请打开背包确认');
         }
+        recordAccountReceipt('稀有商店购买', [got], costCount > 0 ? [{ id: costId, count: costCount }] : []);
         return {
             goods: {
                 index: toNum(reply?.goods?.index),
@@ -162,8 +173,8 @@ async function buySlot(indexInput: unknown, countInput: unknown, expected?: any)
             },
             itemId: toNum(got.id),
             itemCount: toNum(got.count),
-            costId: toNum(reply?.cost_item?.id),
-            costCount: toNum(reply?.cost_item?.count),
+            costId,
+            costCount,
             nextRefreshTime: toNum(reply?.rotation?.next_refresh_time),
         };
     });

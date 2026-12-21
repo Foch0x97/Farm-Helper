@@ -4,9 +4,16 @@ import { join } from 'node:path';
 
 export interface TravelReceipt { id: string; trip: string; kind: 'letter' | 'settle'; at: number; rewards: any[] }
 export function createTravelReceipts(read: () => TravelReceipt[], write: (rows: TravelReceipt[]) => void) {
+    const receiptId = (kind: TravelReceipt['kind'], identity: string) =>
+        createHash('sha256').update(`${kind}:${identity}`).digest('hex');
+
+    function has(kind: TravelReceipt['kind'], identity: string): boolean {
+        return !!identity && read().some(row => row.id === receiptId(kind, identity));
+    }
+
     function record(kind: TravelReceipt['kind'], identity: string, trip: string, rewards: any[], at: number) {
         if (!identity || !rewards.length) return;
-        const id = createHash('sha256').update(`${kind}:${identity}`).digest('hex');
+        const id = receiptId(kind, identity);
         const previous = read();
         if (previous.some(row => row.id === id)) return;
         write([{ id, trip: trip || `${kind}:${identity}`, kind, at, rewards }, ...previous].slice(0, 300));
@@ -31,7 +38,7 @@ export function createTravelReceipts(read: () => TravelReceipt[], write: (rows: 
         }
         return [...trips.values()].sort((a, b) => b.at - a.at);
     }
-    return { record, summary };
+    return { has, record, summary };
 }
 export function currentTravelReceipts() {
     const account = process.env.FARM_ACCOUNT_ID;

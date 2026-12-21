@@ -20,8 +20,6 @@ export interface AutomationConfig extends RanchAutomationConfig {
   farm: boolean;
   farm_harvest_tiangong: boolean;
   farm_push: boolean;
-  farm_keep_activity_seeds: boolean;
-  farm_activity_seed_deadline: boolean;
   farm_growth_task_planting: boolean;
   farm_auto_illustrated: boolean;
   solar_auto_claim: boolean;
@@ -60,6 +58,9 @@ export interface AutomationConfig extends RanchAutomationConfig {
   mystery_shop_allow_diamond: boolean;
   mystery_shop_arrival_notify: boolean;
   mystery_shop_purchase_notify: boolean;
+  rare_shop_auto_buy: boolean;
+  rare_shop_only_uncollected: boolean;
+  rare_shop_daily_gold: number;
   sell: boolean;
   sell_gold_fruits: boolean;
   fertilizer: FertilizerMode;

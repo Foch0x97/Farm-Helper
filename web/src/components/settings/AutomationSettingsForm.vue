@@ -76,6 +76,10 @@ const ranchCoreSwitches = [
   ['ranch_illustrated', '自动领取图鉴奖励'],
   ['ranch_share', '每日分享礼包'],
   ['ranch_daily_benefit', '每日商城福利'],
+  ['ranch_shine_research', '自动培育（仅松果档）'],
+  ['ranch_shine_stock', '自动放养闪耀幼崽'],
+  ['ranch_shine_place', '自动放置闪耀动物'],
+  ['ranch_shine_claim', '自动领取闪耀礼包'],
 ] as const
 
 const ranchSupplySwitches = [
@@ -360,12 +364,6 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
             </div>
             <div class="auto-row">
               <BaseSwitch v-model="settings.automation.farm_push" label="推送触发巡田" />
-            </div>
-            <div class="auto-row">
-              <BaseSwitch v-model="settings.automation.farm_keep_activity_seeds" label="保留活动种子" />
-            </div>
-            <div class="auto-row">
-              <BaseSwitch v-model="settings.automation.farm_activity_seed_deadline" label="活动作物来不及成熟时跳过" />
             </div>
             <div class="auto-row">
               <BaseSwitch v-model="settings.automation.farm_growth_task_planting" label="成长任务优先种植" />
@@ -818,6 +816,29 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
               </div>
             </div>
           </template>
+        </div>
+      </details>
+      <details class="auto-card farm-card">
+        <summary class="auto-card__aside">
+          <div class="auto-card__identity">
+            <span class="auto-card__icon auto-card__icon--violet" aria-hidden="true"><span class="i-carbon-store text-xl" /></span>
+            <h4>稀有商店</h4>
+          </div>
+        </summary>
+        <div class="auto-card__body">
+          <div class="auto-list">
+            <div class="auto-row">
+              <BaseSwitch v-model="settings.automation.rare_shop_auto_buy" label="自动购买（金币）" />
+            </div>
+            <template v-if="settings.automation.rare_shop_auto_buy">
+              <div class="auto-row">
+                <BaseSwitch v-model="settings.automation.rare_shop_only_uncollected" label="仅购买超变图鉴待解锁种子" />
+              </div>
+              <div class="auto-row">
+                <BaseInput v-model="settings.automation.rare_shop_daily_gold" type="number" :min="0" :max="1000000000" label="每日金币预算（0 暂停购买）" />
+              </div>
+            </template>
+          </div>
         </div>
       </details>
     </div>

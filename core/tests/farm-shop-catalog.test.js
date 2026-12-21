@@ -4,7 +4,7 @@ const { createRequire } = require('node:module');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function load({ brokenShop = 0 } = {}) {
+function load({ brokenShop = 0, awaitingActivation = false } = {}) {
     const filepath = require.resolve('../dist/services/commerce');
     const localRequire = createRequire(filepath);
     const listings = new Map([
@@ -31,6 +31,7 @@ function load({ brokenShop = 0 } = {}) {
         '../utils/network': { getUserState: () => ({ level: 55, gold: 23000 }) },
         './mall': {},
         './mystery-shop': {},
+        './pets': { getPetInfo: async () => ({ dogs: [{ id: 90002, owned: false, activatable: awaitingActivation }] }) },
         './farm/api': {
             getShopInfo: async id => {
                 reads.push(id);
@@ -78,4 +79,12 @@ test('buying a pet revalidates against its own shop and confirms cost and reward
     assert.deepEqual(h.orders, [{ id: 13, count: 1, price: 500 }]);
     assert.equal(result.purchase.rewards[0].id, 90002);
     assert.deepEqual(Array.from(result.catalog.goods, goods => goods.type), [2, 3, 4]);
+});
+
+test('宠物商店要求先激活背包中的卡片，购买接口同样拦截', async () => {
+    const h = load({ awaitingActivation: true });
+    const catalog = await h.service.getFarmShops();
+    assert.match(catalog.goods.find(item => item.type === 3).unavailableReason, /激活/);
+    await assert.rejects(h.service.purchaseFarmShopProduct(3, 13, 1, {}), { code: 'GOODS_UNAVAILABLE' });
+    assert.equal(h.orders.length, 0);
 });

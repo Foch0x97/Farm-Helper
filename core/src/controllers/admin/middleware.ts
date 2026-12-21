@@ -59,19 +59,11 @@ const userAccountReads = new Set([
     '/activity-center/travel/pass',
     '/activity-center/travel/card/holders',
     '/activity-center/travel/card/inbox',
-    '/activity-center/charity-red-flower',
-    '/activity-center/pet-diary',
-    '/activity-center/pet-diary/records',
-    '/activity-center/pet-diary/friend',
     '/activity-center/qingmei',
-    '/activity-center/invite-gifts',
-    '/activity-center/qixi',
     '/activity-center/season',
     '/activity-center/stellar',
     '/activity-center/shop',
     '/activity-center/solar-terms',
-    '/activity-center/weather',
-    '/activity-center/weather/friends',
     '/close-friend',
     '/rare-shop',
     '/decor-state',
@@ -84,7 +76,6 @@ const userAccountReads = new Set([
     '/friends', '/friends/cache', '/interact-records', '/friend-interaction-items', '/friend-blacklist', '/friend-known-gids',
     '/ranch', '/ranch-friend-blacklist', '/solar-calendar', '/farm-shops', '/props-shop', '/game-mall', '/mystery-shop',
     '/activity-center/activities', '/activity-center/ranch-activities', '/activity-center/snapshot',
-    '/activity-center/maple-market', '/activity-center/maple-market/purchase-records',
 ]);
 const userAccountWrites = new Set([
     '/friends/rankings/careers',
@@ -108,31 +99,13 @@ const userAccountWrites = new Set([
     '/activity-center/travel/card/decline',
     '/activity-center/travel/card/mark-read',
     '/activity-center/travel/album/claim',
-    '/activity-center/charity-red-flower/seeds/claim',
-    '/activity-center/charity-red-flower/love/donate',
-    '/activity-center/charity-red-flower/daily-gift/claim',
-    '/activity-center/charity-red-flower/progress/claim',
-    '/activity-center/pet-diary/operate',
     '/activity-center/qingmei/daily-seed/claim',
     '/activity-center/qingmei/brew/start',
-    '/activity-center/invite-gifts/exchange',
     '/activity-center/qingmei/brew/continue',
     '/activity-center/qingmei/brew/settle',
-    '/activity-center/qixi/bridge/claim',
-    '/activity-center/qixi/gift',
     '/activity-center/pass/claim',
     '/activity-center/constellation/light',
     '/activity-center/shop/exchange',
-    '/activity-center/weather/research/light',
-    '/activity-center/weather/bottle/buy',
-    '/activity-center/weather/bottle/collect',
-    '/activity-center/weather/rain/summon',
-    '/activity-center/weather/shop/exchange',
-    '/activity-center/weather/friends/scan',
-    '/activity-center/weather/collect',
-    '/activity-center/weather/summon',
-    '/activity-center/weather/mischief/frog',
-    '/activity-center/weather/mischief/cloud',
     '/close-friend/apply',
     '/close-friend/accept',
     '/close-friend/reject',
@@ -154,9 +127,6 @@ const userAccountWrites = new Set([
     '/friend-known-gids/batch-add', '/friend-known-gids/batch-remove',
     '/ranch/illustrated/clear-new', '/ranch-friend-blacklist/toggle',
     '/farm-shops/purchase', '/props-shop/purchase', '/game-mall/purchase', '/mystery-shop/purchase', '/gift-code/redeem',
-    '/activity-center/maple-market/friend-quotes', '/activity-center/maple-market/sell',
-    '/activity-center/maple-market/claim-commission', '/activity-center/maple-market/claim-seeds',
-    '/activity-center/maple-market/share', '/activity-center/maple-market/exchange',
 ]);
 const userGeneralReads = new Set([
     '/settings/system-config', '/settings/device-presets',
@@ -214,12 +184,12 @@ function createPanelAuth(ctx: AdminContext) {
                 && (queryId === undefined || queryId === accountId);
             const read = req.method === 'GET' && (userAccountReads.has(req.path)
                 || /^\/friend\/\d+\/lands$/.test(req.path));
+            const ranchAction = req.method === 'POST' && /^\/ranch\/([A-Za-z-]+)(?:\/quote)?$/.exec(req.path);
             const write = req.method === 'POST' && (userAccountWrites.has(req.path)
                 || /^\/friend\/\d+\/(?:op|delete|interaction-items\/(?:use-batch|use-farm))$/.test(req.path)
-                || /^\/ranch\/[a-z-]+(?:\/quote)?$/.test(req.path)
+                || (ranchAction && (ranchAction[1] === 'acknowledge' || require('../../services/ranch/contract').ACTIONS.includes(ranchAction[1])))
                 || /^\/(?:solar-calendar|collections)\/[a-z-]+$/.test(req.path)
-                || /^\/activity-center\/solar-terms\/[^/]+\/claim$/.test(req.path)
-                || /^\/activity-center\/weather\/research\/[^/]+\/advance$/.test(req.path));
+                || /^\/activity-center\/solar-terms\/[^/]+\/claim$/.test(req.path));
             const remove = req.method === 'DELETE'
                 && (req.path === '/plant-blacklist' || /^\/plant-blacklist\/\d+$/.test(req.path));
             if ((action || scopedLog || read || write || remove) && userOwnsAccount(ctx, user.id, accountId)) {
@@ -249,8 +219,8 @@ function getAccountList(ctx: AdminContext): any[] {
 }
 
 const isSoftRuntimeError = (err: any): boolean => {
-    const message = String(typeof err === 'string' ? err : err?.message || '');
-    return message === '账号未运行' || message === 'API Timeout';
+    const message = String(typeof err === 'string' ? err : err?.message || '').trim();
+    return ['账号未运行', '账号已离线', '账号未连接', '当前账号未连接', '连接未打开', '账号尚未登录', 'API Timeout'].includes(message);
 };
 
 function isGatewayProtocolError(err: any): boolean {

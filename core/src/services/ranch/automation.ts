@@ -4,6 +4,8 @@ import type { FriendPatrolProgress } from './friends';
 import { getRanchFriendList, refreshRanchFriendStatus } from './friend-roster';
 import { postToMaster } from '../friend/gid-manager';
 import { openStockingRotation, selectRotatingAnimal } from './stocking-rotation';
+import { getShinePanel } from './shine';
+import { getLab } from './lab';
 export {};
 
 const { RANCH_SWITCH_KEYS, RANCH_MARKET_SWITCH_KEYS, RANCH_MARKET_SWITCH_BY_CURRENCY, RANCH_NEAR_HARVEST_MS, isRanchMarketEnabled, ranchPatrolBounds, ranchQuietMinutesRemaining } = require('../../config/ranch-automation');
@@ -354,7 +356,7 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                     const isEnabled = () => ownAllowed(getAutomation()) && enabled(key) && (key !== 'ranch_grass_buy' || enabled('ranch_grass'))
                         && (!feedStageKey || getAutomation()[feedStageKey] === feedStage);
                     if (!isEnabled()) return false;
-                    const stocking = key === 'ranch_buy' && (action === 'place' || action === 'buy');
+                    const stocking = (key === 'ranch_buy' || key === 'ranch_shine_stock') && (action === 'place' || action === 'buy');
                     if (stocking && Date.now() < lastStockingAt + auto.ranch_stocking_delay_seconds * 1000) {
                         stockingReadyAt = lastStockingAt + auto.ranch_stocking_delay_seconds * 1000;
                         return false;
@@ -544,6 +546,16 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                     }
                 }
 
+                await phase('shine-stock', async () => {
+                    if (!ownAllowed(getAutomation()) || !enabled('ranch_shine_stock')) return;
+                    const stock = inventory(raw).filter((item: any) => item.shineCub && !item.locked && available(item.id) > 0n);
+                    const facilities = raw.cells.facilities.filter((row: any) => row.state === 1 && row.ranch?.animal_count < row.ranch?.capacity);
+                    for (const facility of facilities) {
+                        const type = facility.ranch.husbandry_type === 1 ? '窝' : '棚';
+                        const cub = stock.find((item: any) => item.husbandryType === type && available(item.id) > 0n);
+                        if (cub) await act('ranch_shine_stock', 'place', { ranchId: quantity(facility.instance_id), itemId: cub.id, uid: cub.uid, count: 1 });
+                    }
+                });
                 if (enabled('ranch_buy')) {
                     const bagFirst = auto.ranch_strategy === 'bag_priority';
                     const rotating = (bagFirst ? auto.ranch_bag_fallback : auto.ranch_strategy) === 'rotation';
@@ -557,7 +569,7 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                         const isCoop = pen.ranch.husbandry_type === 1;
                         const ordered = isCoop ? auto.ranch_coop_cub_priority : auto.ranch_shed_cub_priority;
                         const ranks = new Map(ordered.map((id, index) => [id, index]));
-                        const stock = inventory(raw).filter((item: any) => !item.locked && item.animalId && BigInt(item.count) > 0n
+                        const stock = inventory(raw).filter((item: any) => !item.locked && item.animalId && !item.shineCub && BigInt(item.count) > 0n
                             && cubMap.get(item.id).husbandry_type === (isCoop ? '窝' : '棚')
                             && (giantOnly ? cubMap.get(item.id).giantCubItemId > 0 : bagFirst || item.animalId === animalId));
                         stock.sort((a: any, b: any) => (bagFirst ? (ranks.get(a.id) ?? ordered.length) - (ranks.get(b.id) ?? ordered.length) : 0)
@@ -664,6 +676,38 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                         return;
                     }
                     await act('ranch_feed_organic', 'feed', { all: true, bucketType: 1 });
+                });
+                await phase('shine-research', async () => {
+                    if (!ownAllowed(getAutomation()) || !enabled('ranch_shine_research')) return;
+                    checkpoint();
+                    try {
+                        const lab = await getLab(raw);
+                        const animal = lab?.animals.filter(entry => entry.available).at(-1);
+                        if (lab?.pineconeRemaining && animal)
+                            await act('ranch_shine_research', 'research', { animalId: animal.id, pineconeOnly: true }, undefined, String(lab.pineconeRemaining));
+                    } catch (cause: any) {
+                        if (cause.code === 'RANCH_PATROL_YIELD' || cause.code === 'RANCH_RESULT_UNKNOWN' || cause.outcomeUnknown) throw cause;
+                        log('牧场', `自动培育暂未执行：${cause.errorMessage || cause.message}`, { module: 'ranch', event: 'ranch_shine_research', result: 'error' });
+                    }
+                });
+                await phase('shine-decor', async () => {
+                    if (!ownAllowed(getAutomation()) || (!enabled('ranch_shine_claim') && !enabled('ranch_shine_place'))) return;
+                    checkpoint();
+                    try {
+                        const decor = await getShinePanel(raw.bag);
+                        if (!decor) return;
+                        const candidate = decor.available.filter((animal: any) => animal.canPlace)
+                            .sort((a: any, b: any) => b.tier - a.tier || b.score - a.score)[0];
+                        if (decor.placed.length < decor.limit && candidate)
+                            await act('ranch_shine_place', 'shine-place', { uid: candidate.uid });
+                        for (const animal of decor.placed) {
+                            if (animal.pendingGifts > 0)
+                                await act('ranch_shine_claim', 'shine-claim', { slot: animal.slot });
+                        }
+                    } catch (cause: any) {
+                        if (cause.code === 'RANCH_PATROL_YIELD' || cause.code === 'RANCH_RESULT_UNKNOWN' || cause.outcomeUnknown) throw cause;
+                        log('牧场', `闪耀装扮暂未处理：${cause.errorMessage || cause.message}`, { module: 'ranch', event: 'ranch_shine_decor', result: 'error' });
+                    }
                 });
             }
 

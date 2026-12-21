@@ -1,4 +1,5 @@
 import { animalMap, cubMap } from '../../config/ranch-animals';
+import { SHINE_GIFT_ITEM_ID, shineCubs } from '../../config/ranch-shine';
 const cans: typeof import('../../gameConfig/ranch/MCCanConfig.json') = JSON.parse(require('node:fs').readFileSync(require('../../config/runtime-paths').getResourcePath('gameConfig', 'ranch/MCCanConfig.json'), 'utf8'));
 const facilities: typeof import('../../gameConfig/ranch/MCFacilityConfig.json') = JSON.parse(require('node:fs').readFileSync(require('../../config/runtime-paths').getResourcePath('gameConfig', 'ranch/MCFacilityConfig.json'), 'utf8'));
 const items: typeof import('../../gameConfig/ranch/MCItemInfo.json') = JSON.parse(require('node:fs').readFileSync(require('../../config/runtime-paths').getResourcePath('gameConfig', 'ranch/MCItemInfo.json'), 'utf8'));
@@ -41,7 +42,9 @@ function itemDto(item: any): any {
     const id = Number(item.id);
     const metadata = itemMap.get(id) || getItemById(id);
     if (id === 7003 || id === 7004) return { id, count: quantity(item.count), name: id === 7003 ? '普通罐头桶' : '有机罐头桶', image: getItemImageById(id === 7003 ? 80021 : 80031) };
-    return { id, count: quantity(item.count), name: metadata?.name || `物品${id}`, image: getItemImageById(id) };
+    const shineCub = shineCubs.get(id);
+    const fallback = id === SHINE_GIFT_ITEM_ID ? '闪耀礼包' : shineCub ? `闪耀${shineCub.name}幼崽` : `物品${id}`;
+    return { id, count: quantity(item.count), name: metadata?.name || fallback, image: getItemImageById(id) };
 }
 
 function pendingOperationView(operation: any): any {

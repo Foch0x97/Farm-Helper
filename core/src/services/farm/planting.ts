@@ -1,5 +1,4 @@
 export {};
-import { createActivitySeedGuard, type ActivitySeedGuard } from './activity-seeds';
 /**
  * 种植引擎 - 种植策略、种子选择、自动种植、按配置施肥
  */
@@ -59,7 +58,6 @@ interface PlantingLayout {
 
 /** 同一轮种植跨种子、背包和商店共用，避免切换种子跳过间隔。 */
 interface PlantingPacing {
-    activitySeedGuard?: ActivitySeedGuard;
     lastPlantAt: number | null;
     delaySeconds?: number;
     defer?: boolean;
@@ -148,7 +146,6 @@ async function plantSeeds(seedId: number | string, landIds: number[], options: {
             }
             if (remainingMs > 0) await sleep(remainingMs);
         }
-        if (pacing.activitySeedGuard?.(toNum(seedId))) break;
         let rpcSucceeded = false;
         let resolvedMasterId = 0;
         let resolvedOccupiedIds: number[] = [];
@@ -336,11 +333,6 @@ async function plantFromBagSeeds(landsToPlant: any[], landTypeById?: Map<number,
     const usableSeeds = sortBagSeedsForPlanting(
         normalizedSeeds.filter((seed: any) => {
             if (options.taskNeeds && !options.taskNeeds.has(toNum(seed.seedId))) return false;
-            const blocked = pacing.activitySeedGuard?.(toNum(seed.seedId));
-            if (blocked) {
-                skippedSeeds.push({ seedId: seed.seedId, name: seed.name, reason: blocked });
-                return false;
-            }
             if (seed.count <= 0) {
                 skippedSeeds.push({ seedId: seed.seedId, name: seed.name, reason: 'count_zero', count: seed.count });
                 return false;
@@ -776,7 +768,6 @@ async function autoPlantEmptyLands(deadLandIds: number[], emptyLandIds: number[]
     automatic?: boolean;
 } = {}): Promise<any> {
     const pacing: PlantingPacing = options.pacing || { lastPlantAt: null };
-    delete pacing.activitySeedGuard;
     pacing.deferred = false;
     if ((deadLandIds.length > 0 || emptyLandIds.length > 0) && isSlicedPlanting(pacing) && getRemainingPlantDelayMs(pacing) > 0) {
         pacing.deferred = true;
@@ -813,18 +804,6 @@ async function autoPlantEmptyLands(deadLandIds: number[], emptyLandIds: number[]
     }
 
     if (landsToPlant.length === 0) return { plantedLands: [] };
-
-    if (options.automatic) {
-        const config = getAutomation();
-        if (config.farm_keep_activity_seeds || config.farm_activity_seed_deadline) {
-            const windows = config.farm_activity_seed_deadline && !config.farm_keep_activity_seeds
-                ? await require('../activity-windows').getActivityWindows().catch(() => []) : [];
-            pacing.activitySeedGuard = createActivitySeedGuard(config, windows, getServerTimeSec, seedId => {
-                const plant = getPlantBySeedId(seedId);
-                return plant ? getPlantGrowTime(plant.id) : 0;
-            });
-        }
-    }
 
     const accountStrategy = String(getPlantingStrategy() || '').trim();
     const taskPlanted: number[] = [];
@@ -974,7 +953,6 @@ async function plantFromShop(landsToPlant: number[], state: any, overrideStrateg
     let uncertain = false;
     const strategyKey = options.taskNeeds ? 'growth-task' : `${getPlantingStrategy()}:${overrideStrategy || ''}:${getPreferredSeed()}`;
     if (pacing.shopSeed?.strategy !== strategyKey) delete pacing.shopSeed;
-    if (pacing.shopSeed && pacing.activitySeedGuard?.(pacing.shopSeed.seedId)) delete pacing.shopSeed;
     // 分次种植可能留下已购的一包种子。即使商品已售罄，也先核对背包后使用余量。
     if (pacing.shopSeed) {
         const seedId = pacing.shopSeed.seedId;
@@ -1015,11 +993,6 @@ async function plantFromShop(landsToPlant: number[], state: any, overrideStrateg
         const taskLimit = options.taskNeeds ? options.taskNeeds.get(candidate.seedId) ?? 0 : Infinity;
         if (taskLimit <= 0) continue;
         const seedName = getPlantNameBySeedId(candidate.seedId);
-        const blocked = pacing.activitySeedGuard?.(candidate.seedId);
-        if (blocked) {
-            log('种植', `${seedName}：${blocked}`, { module: 'farm', event: '种植种子', result: 'activity_seed_skip', seedId: candidate.seedId });
-            continue;
-        }
         const plantCfg = getPlantBySeedId(candidate.seedId);
         const plantSize = getPlantSizeBySeedId(candidate.seedId);
         const growTime = plantCfg ? getPlantGrowTime(plantCfg.id) : 0;

@@ -1,4 +1,4 @@
-export {};
+import { recordAccountReceipt } from './account-ledger';
 
 const { COMMERCE_PURCHASE_TASK } = require('../config/tracked-tasks');
 const { getItemById, getItemImageById, getShopGoodsById } = require('../config/gameConfig');
@@ -243,6 +243,11 @@ async function buildItemShopCatalog(offers: Awaited<ReturnType<typeof getItemSho
         balances['1001'] = state.gold;
     }
     const now = getServerTimeSec();
+    const pets: Map<number, any> | null = offers.some(offer => offer.shopId === 3)
+        ? await require('./pets').getPetInfo()
+            .then((snapshot: any) => new Map(snapshot.dogs.map((pet: any) => [pet.id, pet])))
+            .catch(() => null)
+        : null;
     return {
         shopId,
         slotType: 0,
@@ -267,15 +272,18 @@ async function buildItemShopCatalog(offers: Awaited<ReturnType<typeof getItemSho
             const needsUnlockCard = sourceShop === 2 && conditions.some(cond => toNum(cond.type) === 2);
             const levelTooLow = sourceShop !== PROPS_SHOP_ID && conditions.some(cond =>
                 toNum(cond.type) === 1 && toNum(state?.level) < toNum(cond.param));
+            const pet = sourceShop === 3 ? pets?.get(reward.id) : null;
+            const petUnavailable = sourceShop === 3 && !pets;
             const locked = goods.unlocked !== true || needsUnlockCard || levelTooLow;
-            const status = goods.owned ? 'owned' : limit?.remaining === 0 ? 'sold_out'
-                : locked || expired || !valid ? 'unavailable' : 'available';
-            const reason = status === 'owned' ? '已拥有该商品' : status === 'sold_out' ? '已达到限购上限'
+            const status = goods.owned || pet?.owned ? 'owned' : limit?.remaining === 0 ? 'sold_out'
+                : locked || expired || !valid || petUnavailable || pet?.activatable ? 'unavailable' : 'available';
+            const reason = pet?.activatable ? '已有宠物卡，请到宠物页面激活' : petUnavailable ? '宠物状态未确认，请刷新'
+                : status === 'owned' ? '已拥有该商品' : status === 'sold_out' ? '已达到限购上限'
                 : expired ? '商品已下架' : needsUnlockCard ? '该种子需要解锁卡'
                     : levelTooLow ? '未达到商品解锁等级' : locked ? '商品尚未解锁'
                     : currencyId <= 0 ? '商品币种未确认，请更新游戏资源' : !valid ? '商品价格或内容未确认' : '';
             return {
-                id: toNum(goods.id), name: reward.name, type: sourceShop, batchMax,
+                id: toNum(goods.id), name: reward.name, type: sourceShop, batchMax: pet ? 1 : batchMax,
                 rewards: [reward],
                 price: { ...itemDto({ id: currencyId, count: price }), balance: balances[currencyId] ?? null },
                 originalPrice: promotionActive ? toNum(goods.price) : null,
@@ -349,6 +357,7 @@ async function purchaseItemShop(shopId: number, goodsIdInput: unknown, countInpu
             || costs.reduce((sum: number, item: any) => sum + item.count, 0) !== amount) {
             throw businessError('SHOP_RESULT_UNCONFIRMED', '购买回包与商品不一致，请刷新确认，勿重复购买');
         }
+        recordAccountReceipt(shopId === 3 ? '宠物商店购买' : '商店购买', rewards, costs);
         let catalog = null;
         try { catalog = await (grouped ? getFarmShops() : getItemShop(shopId)); } catch {}
         return { purchase: { goodsId, count, rewards }, catalog, refreshRequired: !catalog };

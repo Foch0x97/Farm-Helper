@@ -22,18 +22,24 @@ const RanchBookPanel = defineAsyncComponent(() => import('@/components/ranch/Ran
 const RanchMallPanel = defineAsyncComponent(() => import('@/components/ranch/RanchMallPanel.vue'))
 const RanchFriendsPanel = defineAsyncComponent(() => import('@/components/ranch/RanchFriendsPanel.vue'))
 const RanchActivityPanel = defineAsyncComponent(() => import('@/components/ranch/RanchActivityPanel.vue'))
+const RanchShinePanel = defineAsyncComponent(() => import('@/components/ranch/RanchShinePanel.vue'))
+const RanchLabPanel = defineAsyncComponent(() => import('@/components/ranch/RanchLabPanel.vue'))
+const RanchShineBookPanel = defineAsyncComponent(() => import('@/components/ranch/RanchShineBookPanel.vue'))
 
 // 与农场对应页面使用同样的分区：个人（牧场/设施/背包/任务）、图鉴、商城等。
 const SECTIONS: Record<Section, Tab[]> = {
   personal: [
     { key: 'animals', label: '我的牧场', icon: 'i-farm-barn', panel: RanchAnimalsPanel },
     { key: 'facilities', label: '牧场设施', icon: 'i-carbon-home', panel: RanchFacilitiesPanel },
+    { key: 'shine', label: '闪耀装扮', icon: 'i-carbon-gem', panel: RanchShinePanel },
+    { key: 'lab', label: '动物培育', icon: 'i-carbon-chemistry', panel: RanchLabPanel },
     { key: 'bag', label: '我的背包', icon: 'i-carbon-box', panel: RanchBagPanel },
     { key: 'tasks', label: '每日礼包', icon: 'i-carbon-gift', panel: RanchTaskPanel },
   ],
   illustrated: [
     { key: 'normal', label: '动物图鉴', icon: 'i-carbon-book', panel: RanchBookPanel, props: { kind: 'normal' }, instance: 'book' },
     { key: 'giant', label: '巨大图鉴', icon: 'i-carbon-gem', panel: RanchBookPanel, props: { kind: 'giant' }, instance: 'book' },
+    { key: 'shine', label: '五色图鉴', icon: 'i-carbon-color-palette', panel: RanchShineBookPanel },
   ],
   mall: [
     { key: 'shop', label: '牧场商店', icon: 'i-carbon-shopping-bag', panel: RanchMallPanel, props: { tab: 'shop' } },
