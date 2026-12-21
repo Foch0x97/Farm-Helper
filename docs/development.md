@@ -48,6 +48,10 @@ Farm-Helper/
 
 核心（`core/package.json`）与 Web UI（`web/package.json`）各自独立维护 `version`，统一采用 `YYYYMMDD<小写英文字母>` 格式，其中 `YYYYMMDD` 为**该模块实际修改日期**（而非机械填写发布日期），同一修改日按顺序递增（如 `20261216a`、`20261216b`）。**仅在实际修改了对应模块时才更新该模块版本号**——例如只改前端时只更新 `web/package.json`，只改后端时只更新 `core/package.json`。每次发布前同步核对界面、文档与匿名截图（头像使用 `/icon.png`，账号名称使用「测试」，其余数据随机生成）。GitHub Releases 与 Docker Hub 可继续使用对应发布标签。
 
+### Docker Hub Overview
+
+Docker Hub 的页面正文维护在 [Overview 模板](dockerhub-overview.md)。发布流程在多架构镜像和 `latest` 就绪后填入本次版本号，同步 Overview，并回读公开页面核对。只更新页面文案时，可在 Actions 运行「同步 Docker Hub Overview」，填写当前 `latest` 对应的正式版本。
+
 ## 开发与检查
 
 ```bash

@@ -1,0 +1,67 @@
+name: 同步 Docker Hub Overview
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+    secrets:
+      DOCKERHUB_TOKEN:
+        required: true
+      DOCKERHUB_OVERVIEW_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Docker Hub 当前 latest 对应的正式版本
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-hub-overview
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ inputs.version }}
+      REPOSITORY: ${{ vars.DOCKERHUB_USERNAME }}/farm-helper
+      OVERVIEW: dockerhub-overview.rendered.md
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: 核对镜像版本并生成 Overview
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$REPOSITORY" =~ ^[a-z0-9]+/farm-helper$ ]]
+          git ls-remote --exit-code origin "refs/tags/$VERSION"
+          docker buildx imagetools inspect --raw "$REPOSITORY:$VERSION" > "$RUNNER_TEMP/version-manifest.json"
+          docker buildx imagetools inspect --raw "$REPOSITORY:latest" > "$RUNNER_TEMP/latest-manifest.json"
+          cmp "$RUNNER_TEMP/version-manifest.json" "$RUNNER_TEMP/latest-manifest.json"
+          sed "s/{{VERSION}}/$VERSION/g" docs/dockerhub-overview.md > "$OVERVIEW"
+          grep -Fq "releases/tag/$VERSION" "$OVERVIEW"
+          test "$(wc -c < "$OVERVIEW")" -le 25000
+      - name: 更新 Docker Hub Overview
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_OVERVIEW_TOKEN || secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.REPOSITORY }}
+          readme-filepath: ${{ env.OVERVIEW }}
+      - name: 回读公开页面内容
+        run: |
+          set -euo pipefail
+          for attempt in {1..6}; do
+            if curl -fsS "https://hub.docker.com/v2/namespaces/${REPOSITORY%/*}/repositories/${REPOSITORY#*/}/" \
+              | jq -e --rawfile expected "$OVERVIEW" '.full_description == $expected' > /dev/null; then
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1

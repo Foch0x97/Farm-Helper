@@ -16,6 +16,8 @@ on:
     secrets:
       DOCKERHUB_TOKEN:
         required: true
+      DOCKERHUB_OVERVIEW_TOKEN:
+        required: false
   workflow_dispatch:
     inputs:
       version:
@@ -120,3 +122,14 @@ jobs:
           fi
           docker buildx imagetools create "${tags[@]}" "$image:$VERSION-amd64" "$image:$VERSION-arm64"
           docker buildx imagetools inspect "$image:$VERSION"
+
+  overview:
+    name: 同步 Docker Hub Overview
+    needs: publish
+    if: ${{ inputs.publish_latest }}
+    uses: ./.github/workflows/docker-overview.yml
+    with:
+      version: ${{ inputs.version }}
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      DOCKERHUB_OVERVIEW_TOKEN: ${{ secrets.DOCKERHUB_OVERVIEW_TOKEN }}

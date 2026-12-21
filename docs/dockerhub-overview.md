@@ -1,0 +1,38 @@
+# 经典农场助手
+
+在自己的服务器上运行农牧场管理面板。一个面板管理多个游戏账号，分别设置农场和牧场策略，查看宠物旅行、任务进度、运行日志和通知。
+
+**当前正式版 [{{VERSION}}](https://github.com/Foch0x97/Farm-Helper/releases/tag/{{VERSION}})** · Linux AMD64（x86-64）和 ARM64 · Docker Compose v2 · 默认端口 `3007`
+
+## 快速部署
+
+在部署目录下载本版的 [docker-compose.yml](https://raw.githubusercontent.com/Foch0x97/Farm-Helper/{{VERSION}}/docker-compose.yml)，然后运行：
+
+```bash
+docker compose pull
+docker compose up -d --no-build
+docker compose ps
+```
+
+等面板和会话宿主都就绪后，访问 `http://服务器IP:3007`。群晖可在 Container Manager 的「项目」中导入同一份 Compose 文件。首次使用的管理员设置和账号登录方式见[部署指南](https://github.com/Foch0x97/Farm-Helper/blob/{{VERSION}}/docs/deployment.md#首次使用)。
+
+## 镜像标签
+
+| 标签 | 用途 |
+| --- | --- |
+| `foch0x97/farm-helper:latest` | Compose 默认使用，重新拉取时获取最新正式版 |
+| `foch0x97/farm-helper:{{VERSION}}` | 固定到这个版本，便于重复部署 |
+
+如需固定版本，在 Compose 同目录的 `.env` 中加入 `FARM_IMAGE=foch0x97/farm-helper:{{VERSION}}`。两个服务共用该镜像。其他平台的独立文件在 [GitHub Releases](https://github.com/Foch0x97/Farm-Helper/releases) 下载。
+
+## 配置与更新
+
+- `PORT` 修改宿主机访问端口，默认 `3007`。容器内部端口保持 `3007`。
+- `TZ` 设置两个容器的时区，默认 `Asia/Shanghai`。其他参数见[环境变量示例](https://github.com/Foch0x97/Farm-Helper/blob/{{VERSION}}/.env.example)。
+- 升级前备份数据，在原 Compose 项目目录拉取镜像并重建服务。沿用现有挂载，保留面板数据、运行目录及日志。具体步骤见[部署与升级](https://github.com/Foch0x97/Farm-Helper/blob/{{VERSION}}/docs/deployment.md#docker-更新与镜像迁移)。
+
+## 项目链接
+
+[GitHub 项目](https://github.com/Foch0x97/Farm-Helper) · [功能与截图](https://github.com/Foch0x97/Farm-Helper/blob/{{VERSION}}/docs/features.md) · [更新日志](https://github.com/Foch0x97/Farm-Helper/blob/{{VERSION}}/CHANGELOG.md) · [反馈问题](https://github.com/Foch0x97/Farm-Helper/issues)
+
+> 非官方工具，免费供个人学习与研究。请遵守游戏服务条款，禁止商业分发、付费代挂及其他营利使用。

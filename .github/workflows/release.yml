@@ -97,6 +97,7 @@ jobs:
       publish_latest: true
     secrets:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      DOCKERHUB_OVERVIEW_TOKEN: ${{ secrets.DOCKERHUB_OVERVIEW_TOKEN }}
 
   publish:
     name: 发布到 GitHub Releases
