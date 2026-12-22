@@ -194,9 +194,10 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
 
             const { gameGid: _verifiedIdentity, pendingWxIdentity: _pendingIdentity, ...editable } = payload;
             const data = addOrUpdateAccount(editable, panelActorId(req));
+            const savedAccountId = isUpdate ? String(payload.id) : String((data.accounts.at(-1) || {}).id || '');
             if (isUpdate && scanStore.get(String(payload.id)) && !scanStore.matches(String(payload.id), data.accounts.find((a: any) => a.id === String(payload.id)))) scanStore.remove(String(payload.id));
             if (ctx.provider.addAccountLog) {
-                const accountId = isUpdate ? String(payload.id) : String((data.accounts.at(-1) || {}).id || '');
+                const accountId = savedAccountId;
                 const accountName = payload.name || '';
                 ctx.provider.addAccountLog(
                     isUpdate ? 'update' : 'add',
@@ -217,7 +218,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                 // 如果是更新，且之前在运行，且不是仅修改备注，则重启
                 await ctx.provider.restartAccount(payload.id);
             }
-            res.json({ ok: true, data: { accounts: publicOwnedAccounts(data.accounts, req) } });
+            res.json({ ok: true, data: { accountId: savedAccountId, accounts: publicOwnedAccounts(data.accounts, req) } });
         } catch (e: any) {
             handleApiError(res, e);
         }

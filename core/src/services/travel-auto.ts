@@ -15,6 +15,7 @@ const { normalizeTravelDogPriority, travelFoodCost, travelWallet } = require('..
 const TRAVEL_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 const TRAVEL_CHECK_PHASE_MS = 3 * 60 * 1000;
 const TRAVEL_INITIAL_DELAY_MS = 170_000;
+const TRAVEL_AFTER_SAVE_DELAY_MS = 3_000;
 const STEP_SPACER_MS = 800;
 const MAX_LETTER_CLAIMS_PER_TICK = 5;
 const MAX_CARD_CLAIMS_PER_TICK = 5;
@@ -110,7 +111,41 @@ export function canGuard(dog: any, tripDogId: string): boolean {
     return true;
 }
 
-export function pickTripDog(dogs: any[], allowGuardSwap = false, priority: unknown = []): { dog: any; needWithdraw: boolean } | null {
+function tripSpeedScore(dog: any): number {
+    const bonus = number(dog?.speedBonus);
+    return bonus > 0 ? bonus : number(dog?.speed) / 100;
+}
+
+export function pickTripDog(
+    dogs: any[],
+    allowGuardSwap = false,
+    priority: unknown = [],
+    strategy: unknown = 'priority',
+    randomFn: () => number = Math.random,
+): { dog: any; needWithdraw: boolean } | null {
+    const mode = String(strategy || 'priority').trim();
+    if (mode === 'smart' || mode === 'random' || mode === 'fastest') {
+        const list = (Array.isArray(dogs) ? dogs : []).filter((dog: any) => dog && dog.unlocked === true);
+        const idle = list.filter((dog: any) => canTravel(dog));
+        const pool = idle.length > 0
+            ? idle.map((dog: any) => ({ dog, needWithdraw: false }))
+            : (allowGuardSwap
+                ? list.filter((dog: any) => dog.guarding === true && canTravel({ ...dog, guarding: false }))
+                    .map((dog: any) => ({ dog, needWithdraw: true }))
+                : []);
+        if (!pool.length) return null;
+        if (mode === 'random') {
+            const idx = Math.min(pool.length - 1, Math.max(0, Math.floor(randomFn() * pool.length)));
+            return pool[idx];
+        }
+        const bestSpeed = Math.max(...pool.map(item => tripSpeedScore(item.dog)));
+        const top = pool
+            .filter(item => tripSpeedScore(item.dog) === bestSpeed)
+            .sort((a, b) => number(b.dog.speed) - number(a.dog.speed) || number(b.dog.id) - number(a.dog.id));
+        if (mode === 'fastest') return top[0];
+        const idx = Math.min(top.length - 1, Math.max(0, Math.floor(randomFn() * top.length)));
+        return top[idx];
+    }
     for (const dog of rankTravelDogs(dogs, priority)) {
         if (canTravel(dog)) return { dog, needWithdraw: false };
         if (allowGuardSwap && dog.guarding === true && canTravel({ ...dog, guarding: false }))
@@ -206,7 +241,7 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
         return `${name} 状态 ${number(row?.state)}`;
     };
 
-    let pick = pickTripDog(effectiveDogs(state), allowGuardSwap, automation.travel_auto_dog_priority);
+    let pick = pickTripDog(effectiveDogs(state), allowGuardSwap, automation.travel_auto_dog_priority, automation.travel_auto_dog_strategy);
     if (pick?.needWithdraw) {
         const target = pick.dog;
         const result = await run('收回守护中的宠物犬', 'withdraw-guard', () => deps.withdrawTravelDog());
@@ -223,7 +258,7 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
         const withdrawnId = String(result.dogId || target.id);
         withdrawnDogId = withdrawnId;
         if (guardDogIdOf(state) === withdrawnId) clearedGuardId = withdrawnId;
-        pick = pickTripDog(effectiveDogs(state), false, automation.travel_auto_dog_priority);
+        pick = pickTripDog(effectiveDogs(state), false, automation.travel_auto_dog_priority, automation.travel_auto_dog_strategy);
     }
 
     if (!pick) {
@@ -770,16 +805,28 @@ export function stopTravelTimer(scheduler: any): void {
     scheduler.clear('travel_interval');
 }
 
-export function startTravelTimer(scheduler: any, isReady: () => boolean): void {
+export function travelAutoConfigChanged(prevAuto: any = {}, nextAuto: any = {}): boolean {
+    const keys = new Set<string>([
+        ...Object.keys(prevAuto || {}).filter(k => k.startsWith('travel_auto_') || k.startsWith('journey_auto_')),
+        ...Object.keys(nextAuto || {}).filter(k => k.startsWith('travel_auto_') || k.startsWith('journey_auto_')),
+    ]);
+    for (const key of keys) {
+        if (JSON.stringify(prevAuto?.[key]) !== JSON.stringify(nextAuto?.[key])) return true;
+    }
+    return false;
+}
+
+export function startTravelTimer(scheduler: any, isReady: () => boolean, forceReset = false): void {
     if (!scheduler) return;
     const { getAutomation } = require('../models/store');
     if (!isReady() || !isTravelAutomationEnabled(getAutomation())) {
         stopTravelTimer(scheduler);
         return;
     }
-    if (typeof scheduler.has === 'function' && scheduler.has('travel_interval')) return;
+    if (!forceReset && typeof scheduler.has === 'function' && scheduler.has('travel_interval')) return;
     stopTravelTimer(scheduler);
-    scheduler.setTimeoutTask('travel_initial', TRAVEL_INITIAL_DELAY_MS, () => {
+    const delayMs = forceReset ? TRAVEL_AFTER_SAVE_DELAY_MS : TRAVEL_INITIAL_DELAY_MS;
+    scheduler.setTimeoutTask('travel_initial', delayMs, () => {
         runTravelTick(scheduler, isReady).catch(() => null);
     });
     scheduler.setIntervalTask('travel_interval', TRAVEL_CHECK_INTERVAL_MS, () => {
@@ -791,6 +838,7 @@ module.exports = {
     setOnlineTravelPeers,
     isOnlineTravelPeer,
     runTravelAutomation,
+    travelAutoConfigChanged,
     startTravelTimer,
     stopTravelTimer,
     isTravelAutomationEnabled,

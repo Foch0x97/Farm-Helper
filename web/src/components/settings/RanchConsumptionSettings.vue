@@ -39,7 +39,14 @@ function setNumber(key: string, value: string | number | undefined) {
       <div class="configuration-switch">
         <BaseSwitch v-model="auto.ranch_market_ticket" label="允许使用金券兑换" />
       </div>
-      <BaseInput v-if="auto.ranch_market_all_goods" v-model="auto.ranch_market_per_goods" type="number" :min="1" label="每件商品每轮兑换份数" />
+      <BaseInput
+        v-if="auto.ranch_market_all_goods"
+        :model-value="Number(auto.ranch_market_per_goods || 1)"
+        type="number"
+        :min="1"
+        label="每件商品每轮兑换份数"
+        @update:model-value="auto.ranch_market_per_goods = Math.max(1, Math.min(1_000_000_000, Math.trunc(Number($event) || 1)))"
+      />
     </div>
     <SpendingLimitsForm v-model:enabled="auto.ranch_market_budget_enabled" v-model:limits="limits" v-model:reserves="reserves" :currencies="currencies" />
   </StrategySettingsCard>

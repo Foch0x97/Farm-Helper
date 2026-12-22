@@ -1,6 +1,9 @@
 import type { LoginChannel } from '../services/wx-login/credentials';
 
+const ENABLED_WECHAT_SCAN_CHANNELS = new Set<LoginChannel>(['yyb', 'pcmgr', 'gameassist']);
+
 export function requireWechatScanChannel(channel: LoginChannel): void {
-    if (channel === 'yyb') throw new Error('应用宝扫码登录已停用');
-    if (channel === 'gameassist') throw new Error('手游助手扫码登录已停用');
+    if (!ENABLED_WECHAT_SCAN_CHANNELS.has(channel)) {
+        throw new Error('不支持的微信扫码渠道');
+    }
 }

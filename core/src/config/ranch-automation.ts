@@ -34,6 +34,8 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_market_organic: true,
     ranch_market_organic_poop: true,
     ranch_market_organic_pinecone: true,
+    // 只买「正在打折」的松果换化肥（折后价严格低于原价且在有效期内）；默认关闭。
+    ranch_market_discount_pinecone: false,
     ranch_grass: true,
     ranch_grass_buy: true,
     ranch_grass_threshold_percent: 20,
@@ -185,6 +187,8 @@ export const RANCH_MARKET_SWITCH_BY_CURRENCY = {
     1007: 'ranch_market_ticket',
 } as const;
 export const RANCH_MARKET_SWITCH_KEYS = Object.values(RANCH_MARKET_SWITCH_BY_CURRENCY);
+export const RANCH_MARKET_DISCOUNT_PINECONE_KEY = 'ranch_market_discount_pinecone' as const;
+export const RANCH_MARKET_ALL_KEYS = [...RANCH_MARKET_SWITCH_KEYS, RANCH_MARKET_DISCOUNT_PINECONE_KEY] as const;
 
 export function migrateRanchAutomation(input: Record<string, any>): Record<string, any> {
     const result = { ...input };
@@ -202,5 +206,12 @@ export function migrateRanchAutomation(input: Record<string, any>): Record<strin
 }
 
 export function isRanchMarketEnabled(input: Partial<RanchAutomationConfig>): boolean {
+    if (input[RANCH_MARKET_DISCOUNT_PINECONE_KEY] === true) return true;
     return RANCH_MARKET_SWITCH_KEYS.some(key => (input[key] ?? input.ranch_market_organic) === true);
+}
+
+export function isRanchMarketCurrencyEnabled(input: Partial<RanchAutomationConfig>, currencyId: 7002 | 1008 | 1007): boolean {
+    const key = RANCH_MARKET_SWITCH_BY_CURRENCY[currencyId];
+    if ((input[key] ?? (currencyId === 1007 ? false : input.ranch_market_organic)) === true) return true;
+    return currencyId === 1008 && input[RANCH_MARKET_DISCOUNT_PINECONE_KEY] === true;
 }

@@ -60,9 +60,9 @@ async function withFriendVisit(hostGid: unknown, run: (entry: any, host: string)
                 try {
                     await runWithSendContext({ check: () => null, onSent: () => {} }, () => rpc('leaveFriend', { host_gid: host }));
                 } catch (error: any) {
+                    // 离场确认失败不强制断线重登，避免与场景恢复超时叠加成掉线死循环。
                     logWarn('牧场', `离开好友牧场失败：${error.message}`, { module: 'ranch', event: 'ranch_friend_leave' });
-                    network.invalidateGameScene('好友牧场离场未确认，需要重新登录');
-                    if (result) Object.assign(result, { sceneRestored: false, refreshRequired: true, notice: '好友牧场离场未确认，账号需重新登录；请核对操作结果' });
+                    if (result) Object.assign(result, { sceneRestored: false, refreshRequired: true, notice: '好友牧场离场未确认，请刷新页面核对操作结果' });
                 }
             }
         }

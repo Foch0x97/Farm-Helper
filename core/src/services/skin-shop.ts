@@ -19,13 +19,17 @@ const SKIN_SERVICE = 'gamepb.skinpb.SkinService';
 const PET_SHOP_ID = 3;
 const PROPS_SHOP_ID = 4;
 
+// 与官方 SkinTypeCfg.json 一致：1 小屋、2 木牌、3 栅栏、4 盆栽、5 狗屋、6 仓库、7 街道、8 围栏、9 远山。
 const SLOT_LABELS: Record<number, string> = {
-    1: '背景与地面',
-    2: '农舍小屋',
-    3: '农场木牌',
-    4: '狗窝与犬舍',
-    5: '仓库与栅栏',
-    6: '道路与庭院',
+    1: '小屋',
+    2: '木牌',
+    3: '栅栏',
+    4: '盆栽',
+    5: '狗屋',
+    6: '仓库',
+    7: '街道',
+    8: '围栏',
+    9: '远山',
 };
 
 const CURRENCY_META: Record<number, { name: string }> = {

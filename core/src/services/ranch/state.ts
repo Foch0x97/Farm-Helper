@@ -221,11 +221,25 @@ async function market(raw: any): Promise<any> {
     return { opened: reply.opened, present: reply.present, periodDay: quantity(reply.period_day), roundIndex: reply.round_index,
         shelves: reply.shelves.map((shelf: any) => ({ id: shelf.shelf_id, name: shelf.shelf_name, sort: shelf.sort })),
         goods: reply.goods.map((card: any) => {
-            const discounted = Number(card.discount_start_time) > 0 && Number(card.discount_start_time) <= now && now < Number(card.discount_end_time);
+            const toSec = (value: any) => {
+                const n = Number(value) || 0;
+                return n > 1e11 ? Math.floor(n / 1000) : n;
+            };
+            const discountPrice = Number(card.discount_price) || 0;
+            const costCount = Number(card.cost_count) || 0;
+            const discountStart = toSec(card.discount_start_time);
+            const discountEnd = toSec(card.discount_end_time);
+            const discountOffered = discountPrice > 0 && costCount > 0 && discountPrice < costCount;
+            const withinWindow = (discountStart <= 0 || discountStart <= now) && (discountEnd <= 0 || now < discountEnd);
+            const discounted = discountOffered && withinWindow;
             const requirementsMet = card.buy_conds.every((condition: any) => condition.type === '最低等级' && /^\d+$/.test(condition.params) && level >= Number(condition.params));
             return { id: quantity(card.goods_id), shelfId: card.shelf_id, slot: card.slot,
                 reward: itemDto({ id: card.item_id, count: card.item_count }),
-                price: { ...itemDto({ id: card.cost_item_id, count: discounted ? card.discount_price : card.cost_count }), balance: balance(raw.bag, Number(card.cost_item_id)).total },
+                price: { ...itemDto({ id: card.cost_item_id, count: discounted ? discountPrice : card.cost_count }), balance: balance(raw.bag, Number(card.cost_item_id)).total },
+                originalPrice: itemDto({ id: card.cost_item_id, count: card.cost_count }),
+                discounted,
+                discountStartTime: discountStart,
+                discountEndTime: discountEnd,
                 remaining: Number(card.limit_count) > 0 ? Math.max(0, Number(card.limit_count) - Number(card.limit_used)) : null,
                 requiredLevel: card.buy_conds.find((condition: any) => condition.type === '最低等级')?.params || null,
                 available: reply.opened && reply.present && requirementsMet && (Number(card.limit_count) === 0 || Number(card.limit_used) < Number(card.limit_count)),

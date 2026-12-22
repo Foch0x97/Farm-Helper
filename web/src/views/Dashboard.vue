@@ -15,15 +15,16 @@ import { useBagStore } from '@/stores/bag'
 import { useStatusStore } from '@/stores/status'
 import { formatFarmBucket } from '@/utils/farm-inventory'
 
-const showAccountModal = ref(false)
-async function handleAccountSaved() {
-  showAccountModal.value = false
-  await accountStore.fetchAccounts()
-}
-
 const statusStore = useStatusStore()
 const accountStore = useAccountStore()
 const bagStore = useBagStore()
+const showAccountModal = ref(false)
+async function handleAccountSaved(savedId?: string) {
+  showAccountModal.value = false
+  await accountStore.fetchAccounts()
+  if (savedId)
+    accountStore.selectAccount(savedId)
+}
 const {
   status,
   diamondBalance,

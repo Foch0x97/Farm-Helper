@@ -16,7 +16,7 @@ const { startFriendCheckLoop, stopFriendCheckLoop } = require('../services/frien
 const { processInviteCodes } = require('../services/invite');
 const { runExclusiveAutomationTask } = require('../services/automation-lock');
 const ranchAutomation = require('../services/ranch/automation');
-const { isRanchMarketEnabled, RANCH_MARKET_SWITCH_BY_CURRENCY } = require('../config/ranch-automation');
+const { isRanchMarketEnabled, isRanchMarketCurrencyEnabled } = require('../config/ranch-automation');
 const { createScheduler } = require('../services/scheduler');
 const { refreshActivityWindows } = require('../services/activity-windows');
 const { resetSessionGains, recordOperation, initStatsWithPersistence, saveStats } = require('../services/stats');
@@ -138,7 +138,7 @@ const patrols = createPatrolCoordinator(workerScheduler, {
 function wakeRanchMarketExchange({ id }: { id: 7002 | 1008 }): void {
     if (!loginReady) return;
     const auto = getAutomation();
-    if ((auto[RANCH_MARKET_SWITCH_BY_CURRENCY[id]] ?? auto.ranch_market_organic) !== true) return;
+    if (!isRanchMarketCurrencyEnabled(auto, id)) return;
     ranchAutomation.requestMarketCheck();
     patrols.wake();
 }
@@ -382,13 +382,21 @@ function scheduleRareShop() {
         work => runExclusiveAutomationTask('rare_shop', work));
 }
 
-function startMysteryShopTimer(): void {
+function startMysteryShopTimer(options: { forceReset?: boolean; afterSave?: boolean } = {}): void {
     const {
         isMysteryShopWatchEnabled,
         AUTO_BUY_CHECK_INTERVAL_MS,
     } = require('../services/mystery-shop-auto');
+    if (!loginReady || !isMysteryShopWatchEnabled(getAutomation())) {
+        stopMysteryShopTimer();
+        return;
+    }
+    if (!options.forceReset && workerScheduler.has('mystery_shop_interval')) return;
     stopMysteryShopTimer();
-    if (!loginReady || !isMysteryShopWatchEnabled(getAutomation())) return;
+    const initialDelayMs = options.afterSave ? 2000 : 15_000;
+    workerScheduler.setTimeoutTask(options.afterSave ? 'mystery_shop_after_save' : 'mystery_shop_initial', initialDelayMs, () => {
+        runExclusiveAutomationTask('mystery_shop', runMysteryShopTick).catch(() => null);
+    });
     workerScheduler.setIntervalTask('mystery_shop_interval', AUTO_BUY_CHECK_INTERVAL_MS, () => {
         runExclusiveAutomationTask('mystery_shop', runMysteryShopTick).catch(() => null);
     });
@@ -458,6 +466,15 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                 nextFarmRewardCheckAt = 0;
                 queueFarmRewardClaims();
             }
+            if (['solar_auto_claim', 'solar_auto_answer'].some(key => prevAuto[key] !== true && nextAuto[key] === true)) {
+                nextSolarCheckAt = 0;
+                queueSolarAutomation();
+            }
+            if (prevAuto.daily_report !== nextAuto.daily_report
+                || prevAuto.daily_report_hour !== nextAuto.daily_report_hour
+                || prevAuto.activity_deadline_notify !== nextAuto.activity_deadline_notify) {
+                nextNoticeAt = 0;
+            }
 
             const prevFertilizerMode = String(prevAuto && prevAuto.fertilizer ? prevAuto.fertilizer : '').toLowerCase();
             const nextFertilizerMode = String(nextAuto && nextAuto.fertilizer ? nextAuto.fertilizer : '').toLowerCase();
@@ -479,9 +496,17 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                 });
             }
 
-            startMysteryShopTimer();
+            const mysteryShopAuto = require('../services/mystery-shop-auto');
+            const mysteryChanged = typeof mysteryShopAuto.mysteryShopConfigChanged === 'function'
+                ? mysteryShopAuto.mysteryShopConfigChanged(prevAuto, nextAuto)
+                : true;
+            startMysteryShopTimer({ forceReset: mysteryChanged, afterSave: mysteryChanged });
             scheduleRareShop();
-            require('../services/travel-auto').startTravelTimer(workerScheduler, () => loginReady && !automationIsPaused());
+            const travelAuto = require('../services/travel-auto');
+            const travelChanged = typeof travelAuto.travelAutoConfigChanged === 'function'
+                ? travelAuto.travelAutoConfigChanged(prevAuto, nextAuto)
+                : false;
+            travelAuto.startTravelTimer(workerScheduler, () => loginReady && !automationIsPaused(), travelChanged);
             const closeFriendAuto = require('../services/close-friend-auto');
             closeFriendAuto.startCloseFriendTimer(
                 workerScheduler,

@@ -42,6 +42,7 @@ export interface AutomationConfig {
   ranch_market_organic?: boolean
   ranch_market_organic_poop?: boolean
   ranch_market_organic_pinecone?: boolean
+  ranch_market_discount_pinecone?: boolean
   ranch_grass?: boolean
   ranch_grass_buy?: boolean
   ranch_grass_threshold_percent?: number
@@ -145,6 +146,7 @@ export interface AutomationConfig {
   travel_auto_activate_collection?: boolean
   travel_auto_claim_card?: boolean
   travel_auto_guard_swap?: boolean
+  travel_auto_dog_strategy?: 'priority' | 'smart' | 'random' | 'fastest'
   travel_auto_dog_priority?: string[]
   travel_auto_buy_food?: boolean
   travel_auto_buy_allow_gold?: boolean

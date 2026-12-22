@@ -80,6 +80,7 @@ export interface AutomationConfig extends RanchAutomationConfig {
   travel_auto_claim_card?: boolean;
   travel_auto_guard_swap?: boolean;
   travel_auto_dog_priority?: string[];
+  travel_auto_dog_strategy?: 'priority' | 'smart' | 'random' | 'fastest';
   travel_auto_budget_enabled?: boolean;
   travel_auto_limits?: Record<string, number>;
   travel_auto_reserves?: Record<string, number>;

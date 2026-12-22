@@ -10,13 +10,13 @@ import { useAccountStore } from '@/stores/account'
 import { useToastStore } from '@/stores/toast'
 
 const props = withDefaults(defineProps<{ accountId?: string, renewalOnly?: boolean, renewalNoticeId?: string, saveNewDefaults?: boolean }>(), { saveNewDefaults: true })
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: [], saved: [accountId: string] }>()
 const remark = defineModel<string>('remark', { required: true })
 const accountStore = useAccountStore()
 const toast = useToastStore()
 const authorizationSaved = ref(false)
 const accountId = ref(props.accountId || '')
-const channels = [{ id: 'gameassist', name: '手游助手', description: '腾讯手游助手微信授权', disabled: true }, { id: 'yyb', name: '应用宝', description: '应用宝微信授权', disabled: true }, { id: 'pcmgr', name: '腾讯电脑管家', description: '腾讯电脑管家微信授权', disabled: false }] as const
+const channels = [{ id: 'gameassist', name: '手游助手', description: '腾讯手游助手微信授权', disabled: false }, { id: 'yyb', name: '应用宝', description: '应用宝微信授权', disabled: false }, { id: 'pcmgr', name: '腾讯电脑管家', description: '腾讯电脑管家微信授权', disabled: false }] as const
 const channel = ref<'yyb' | 'pcmgr' | 'gameassist'>('pcmgr')
 const channelDescription = computed(() => channels.find(item => item.id === channel.value)?.description)
 const config = reactive({ enabled: true, reconnectDelayMin: 3, reconnectMaxAttempts: 3 })
@@ -140,7 +140,11 @@ async function poll(version: number) {
       if (result.data.data.startup === 'failed') {
         error.value = '账号未能启动，可从账号列表重新启动。已开启自动重连时，也可在此点击「立即重连」。'
       }
-      void accountStore.fetchAccounts().catch(() => undefined)
+      await accountStore.fetchAccounts().catch(() => undefined)
+      if (!props.renewalOnly && accountId.value) {
+        accountStore.selectAccount(accountId.value)
+        emit('saved', accountId.value)
+      }
       if (!props.renewalOnly)
         void loadConfig().catch(() => undefined)
       if (result.data.data.startup !== 'failed') {
@@ -181,7 +185,7 @@ async function start() {
     const payload = props.renewalOnly
       ? { renewalAccountId: props.accountId, renewalNoticeId: props.renewalNoticeId }
       : { channel: channel.value }
-    const response = await api.post('/api/yyb-scan/tasks', payload, { signal: controller.signal, timeout: 40000, skipErrorToast: true } as any)
+    const response = await api.post('/api/yyb-scan/tasks', payload, { signal: controller.signal, timeout: 60000, skipErrorToast: true } as any)
     const task = response.data.data
     if (version !== generation || disposed) {
       if (task?.taskId)

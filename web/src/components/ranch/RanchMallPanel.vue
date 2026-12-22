@@ -14,6 +14,7 @@ import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
 import { useToastStore } from '@/stores/toast'
 import { purchaseMaxCount } from '@/utils/purchase-count'
+import { formatDiscountLabel } from '@/utils/ranch-discount'
 
 const props = defineProps<{ tab: 'shop' | 'market' | 'cans' }>()
 const { state, loading } = storeToRefs(useRanchStore())
@@ -53,6 +54,10 @@ interface RanchGood {
   reward: RanchItem
   rewards?: RanchItem[]
   price: RanchItem & { balance?: string | null }
+  originalPrice?: RanchItem | null
+  discounted?: boolean
+  discountStartTime?: number
+  discountEndTime?: number
   available: boolean
   free?: boolean
   adRequired?: boolean
@@ -175,13 +180,23 @@ function submit(count: number) {
   })
 }
 
+function discountTag(good: RanchGood | null): string {
+  if (!good || good.free || good.adRequired || !good.discounted || !good.originalPrice)
+    return ''
+  return formatDiscountLabel(good.originalPrice.count, good.price?.count)
+}
+
 function priceCaption(good: RanchGood | null) {
   if (!good)
     return ''
   if (good.free)
     return '免费领取'
+  const tag = discountTag(good)
+  const discountInfo = tag && good.originalPrice
+    ? `（原价 ${formatCount(good.originalPrice.count)}，${tag}）`
+    : ''
   const balance = balanceOf(good) == null ? '' : ` · 余额 ${formatCount(balanceOf(good))}`
-  return `单价 ${formatCount(good.price.count)} ${good.price.name}${balance}`
+  return `单价 ${formatCount(good.price.count)} ${good.price.name}${discountInfo}${balance}`
 }
 </script>
 
@@ -247,7 +262,11 @@ function priceCaption(good: RanchGood | null) {
             </div>
           </div>
           <div class="goods-card__buy">
-            <div class="goods-price">
+            <div v-if="discountTag(good) && good.originalPrice" class="goods-price-discount">
+              <span class="goods-price__badge">{{ discountTag(good) }}</span>
+              <del class="goods-price__orig" :aria-label="`原价 ${formatCount(good.originalPrice.count)}`">{{ formatCount(good.originalPrice.count) }}</del>
+            </div>
+            <div class="goods-price" :class="{ 'is-discounted': Boolean(discountTag(good)) }">
               <strong v-if="good.adRequired" class="goods-price__free">广告福利</strong>
               <strong v-else-if="good.free" class="goods-price__free">免费</strong>
               <template v-else>
@@ -496,6 +515,36 @@ function priceCaption(good: RanchGood | null) {
   font-size: 14px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.goods-price.is-discounted {
+  color: var(--ui-danger);
+}
+
+.goods-price-discount {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.goods-price__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--ui-danger);
+  background: var(--ui-danger-soft);
+  font-size: 11px;
+  font-weight: var(--fw-650);
+  line-height: 1.45;
+}
+
+.goods-price__orig {
+  color: var(--ui-muted);
+  font-size: 12px;
+  line-height: 1.2;
 }
 
 .goods-price :deep(.item-image) {

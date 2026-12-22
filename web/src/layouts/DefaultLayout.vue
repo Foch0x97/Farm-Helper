@@ -6,15 +6,24 @@ import { useRoute } from 'vue-router'
 import MobileBottomNav from '@/components/MobileBottomNav.vue'
 import NotificationCenter from '@/components/NotificationCenter.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import PanelVoucherRedeem from '@/components/settings/PanelVoucherRedeem.vue'
 import Sidebar from '@/components/Sidebar.vue'
 import { SPACE_TRANSITION_STYLE, spaceTransition } from '@/components/space-transition'
 import SpaceTransition from '@/components/SpaceTransition.vue'
 import { useAppStore } from '@/stores/app'
+import { useUserStore } from '@/stores/user'
 
 const appStore = useAppStore()
+const userStore = useUserStore()
 const isDesktop = useMediaQuery('(min-width: 1024px)')
 const route = useRoute()
 const { sidebarOpen, activityDetailOpen } = storeToRefs(appStore)
+const isOrdinaryUser = computed(() => userStore.userInfo?.role === 'user')
+
+watch(isOrdinaryUser, (ordinary) => {
+  if (!ordinary)
+    appStore.voucherRedeemOpen = false
+})
 // 页头固定在滚动区之外；活动详情自带标题栏，打开时隐藏通用页头。
 const activityDetail = computed(() => ['activity-center', 'ranch-activity-center'].includes(String(route.name)) && activityDetailOpen.value)
 const showPageHeader = computed(() => !route.meta.fullBleed && !activityDetail.value)
@@ -94,6 +103,7 @@ useResizeObserver(scrollEl, measureScrollbar)
     <MobileBottomNav v-if="!route.meta.fullBleed" :inert="sidebarOpen && !isDesktop" />
     <SpaceTransition />
     <NotificationCenter />
+    <PanelVoucherRedeem v-if="isOrdinaryUser" v-model="appStore.voucherRedeemOpen" />
   </div>
 </template>
 

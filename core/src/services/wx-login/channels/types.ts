@@ -44,8 +44,10 @@ export interface OAuthSpec {
     state: string;
     /** 渠道专属请求头：官方客户端的二维码页与轮询会带自身 UA / Referer。 */
     headers?: Record<string, string>;
-    /** 官方客户端 qq.com 设备身份 Cookie：qrconnect、轮询与 OAuth 回调都必须携带。 */
+    /** 官方客户端设备身份 Cookie。 */
     cookies?: Record<string, string>;
+    /** 设备 Cookie 绑定的目标域名；未指定时默认写入 .qq.com。 */
+    cookieDomain?: string;
     /** 扫码建链后持续保活的 subscribe WebSocket 句柄。 */
     keepAlive?: WsKeepAlive;
 }

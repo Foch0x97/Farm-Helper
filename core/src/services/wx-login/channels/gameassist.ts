@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
 import { httpRequest, numericCode, parseJson } from './http';
 import { exchangeCallback } from './oauth-callback';
-import { subscribeOpener } from './appstore';
+import { newAppStoreGuid, resolveAppstoreQimei, subscribeOpener } from './appstore';
 import type { LoginBufferIdentity } from './appstore';
+import { isPcQimei36 } from './appstore-device';
 import type { WsKeepAlive } from './ws';
 import {
     requestTokenRefresh,
@@ -15,7 +16,6 @@ import {
     SYZS_LOGIN_BUFFER_URL,
     SYZS_REFRESH_URL,
 } from './credentials';
-import { getDeviceGuid, getGameassistDeviceCookies, seedDeviceCookies } from './device-identity';
 import type { ChannelCredential, ExchangeContext, OAuthSpec, RefreshContext, ScanChannel } from './types';
 import { ChannelExchangeError, loginBufferHostAppId } from './types';
 
@@ -23,10 +23,11 @@ const OAUTH_APP_ID = 'wxef99873dbfab493c';
 /** 手游助手是 Androws 重编译产物，宿主身份与应用宝相同。 */
 const HOST_APP_ID = 'wxd44977328b36e647';
 const CALLBACK_URL = 'https://yybadaccess.3g.qq.com/syzslogin/syzs_oauth';
-/** 手游助手专用 WebSocket 激活端点：扫码与回调期间必须保持 PING 连接在线，否则 syzs_oauth 返回 403 / -107。 */
+const CALLBACK_HOST = new URL(CALLBACK_URL).hostname;
+/** 手游助手专用 WebSocket 激活端点：扫码与回调期间必须保持订阅登记与心跳在线，否则 syzs_oauth 返回 403 / -107。 */
 export const SYZS_SUBSCRIBE_URL = 'wss://yybadaccessuse.3g.qq.com/syzs/subscribe';
 const SCOPE = 'snsapi_login,snsapi_runtime_pcsdk';
-const GUID_REGISTER_TIMEOUT_MS = 12_000;
+const GUID_REGISTER_TIMEOUT_MS = 15_000;
 
 /** 官方手游助手客户端请求头（2026-12-15 抓包对齐）。 */
 export const SYZS_CLIENT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0 CefView/1.0 (Windows; en-us) SYZSAppClient/6.10.7110.578 Safari/537.36';
@@ -114,8 +115,18 @@ export const gameassistChannel: ScanChannel = {
     async buildOAuth(): Promise<OAuthSpec> {
         // 网关要求 state 为官方形状的数字浮点串（100 * Math.random()），大整数已不被接受。
         const state = (Math.random() * 100).toFixed(14);
-        const guid = getDeviceGuid();
-        const keepAlive = await subscribeOpener.current(SYZS_SUBSCRIBE_URL, guid, SYZS_CLIENT_UA, GUID_REGISTER_TIMEOUT_MS, 'gameassist');
+        // 与应用宝共用 yybadaccess 网关：必须为独立 guid 经 snowflake cpt=1 实签 PC 3000 型 qimei36，
+        // 否则 syzs_oauth 回调会被网关以 HTTP 403 / -105 拒绝。
+        const guid = newAppStoreGuid();
+        const qimei36 = await resolveAppstoreQimei(guid, GUID_REGISTER_TIMEOUT_MS, 'gameassist');
+        const keepAlive = await subscribeOpener.current(
+            SYZS_SUBSCRIBE_URL,
+            guid,
+            SYZS_CLIENT_UA,
+            GUID_REGISTER_TIMEOUT_MS,
+            'gameassist',
+            qimei36,
+        );
         const redirect = `${CALLBACK_URL}?login_type=wx&domain=1&syzs_prefix=`;
         const params = new URLSearchParams({
             appid: OAUTH_APP_ID,
@@ -135,19 +146,28 @@ export const gameassistChannel: ScanChannel = {
                 'Referer': SYZS_QR_REFERER,
                 'Accept': BROWSER_ACCEPT,
             },
-            cookies: getGameassistDeviceCookies(),
+            cookies: {
+                guid,
+                syzs_guid: guid,
+                pcyyb_guid: guid,
+                qimei36,
+            },
+            cookieDomain: CALLBACK_HOST,
             keepAlive,
         };
     },
 
     async exchange(code: string, ctx: ExchangeContext): Promise<ChannelCredential> {
         const timeout = ctx.timeoutMs ?? 35_000;
-        const host = new URL(CALLBACK_URL).hostname;
-        if (!ctx.jar.get(host, 'qimei36')) {
-            seedDeviceCookies(ctx.jar, getGameassistDeviceCookies());
+        const guid = ctx.jar.get(CALLBACK_HOST, 'guid') || newAppStoreGuid();
+        let qimei36 = String(ctx.jar.get(CALLBACK_HOST, 'qimei36') || '').trim().toLowerCase();
+        if (!isPcQimei36(qimei36)) {
+            qimei36 = await resolveAppstoreQimei(guid, Math.min(timeout, GUID_REGISTER_TIMEOUT_MS), 'gameassist');
         }
-        const guid = ctx.jar.get(host, 'guid') || getDeviceGuid();
-        ctx.jar.set('qq.com', 'guid', guid, 'qq.com');
+        ctx.jar.set(CALLBACK_HOST, 'guid', guid);
+        ctx.jar.set(CALLBACK_HOST, 'syzs_guid', guid);
+        ctx.jar.set(CALLBACK_HOST, 'pcyyb_guid', guid);
+        ctx.jar.set(CALLBACK_HOST, 'qimei36', qimei36);
 
         const params = new URLSearchParams({
             login_type: 'wx',
@@ -157,21 +177,18 @@ export const gameassistChannel: ScanChannel = {
             state: ctx.state,
         });
         const officialHeaders: Record<string, string> = {
-            'sec-ch-ua': '"Not(A:Brand";v="8", "Chromium";v="144"',
-            'sec-ch-ua-mobile': '?0',
-            'sec-ch-ua-platform': '"Windows"',
-            'upgrade-insecure-requests': '1',
             'User-Agent': SYZS_CLIENT_UA,
-            'Accept': BROWSER_ACCEPT,
             'Referer': SYZS_AUTH_REFERER,
-            'Accept-Language': 'en-US,en;q=0.9',
-            'Sec-Fetch-Site': 'same-site',
+            'Accept': BROWSER_ACCEPT,
+            'Accept-Language': 'zh-CN,zh;q=0.9',
+            'Upgrade-Insecure-Requests': '1',
+            'Sec-Fetch-Dest': 'document',
             'Sec-Fetch-Mode': 'navigate',
-            'Sec-Fetch-Dest': 'iframe',
-            'Priority': 'u=0, i',
+            'Sec-Fetch-Site': 'cross-site',
+            'Sec-Fetch-User': '?1',
         };
 
-        // 回调前确保手游助手 /syzs/subscribe 的 PING 连接在线；若扫码期间断链则即时重连并在回调后关闭。
+        // 回调前确保手游助手 /syzs/subscribe 订阅连接在线；若扫码期间断链则即时重连并在回调后关闭。
         let localKeepAlive: WsKeepAlive | undefined;
         if (!ctx.keepAlive?.isOpen()) {
             localKeepAlive = await subscribeOpener.current(
@@ -180,6 +197,7 @@ export const gameassistChannel: ScanChannel = {
                 SYZS_CLIENT_UA,
                 Math.min(timeout, GUID_REGISTER_TIMEOUT_MS),
                 'gameassist',
+                qimei36,
             );
         }
 
@@ -206,7 +224,7 @@ export const gameassistChannel: ScanChannel = {
             expiresIn: credential.expiresIn,
             observedAt: Date.now(),
             hostAppId,
-            providerData: { scope: credential.scope },
+            providerData: { guid, qimei36, scope: credential.scope },
         };
     },
 

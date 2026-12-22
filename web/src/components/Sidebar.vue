@@ -9,8 +9,8 @@ import api from '@/api'
 import AccountBatchModal from '@/components/AccountBatchModal.vue'
 import AccountModal from '@/components/AccountModal.vue'
 import RemarkModal from '@/components/RemarkModal.vue'
-import PanelVoucherRedeem from '@/components/settings/PanelVoucherRedeem.vue'
 import BrandMark from '@/components/ui/BrandMark.vue'
+import UserEntitlementStrip from '@/components/UserEntitlementStrip.vue'
 import { useCopyFeedback } from '@/composables/useCopyFeedback'
 import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
 import { getSpaceMenu } from '@/router/menu'
@@ -19,14 +19,15 @@ import { useAppStore } from '@/stores/app'
 import { useAppUpdateStore } from '@/stores/app-update'
 import { useStatusStore } from '@/stores/status'
 import { useUserStore } from '@/stores/user'
+import { formatUserEntitlement } from '@/utils/user-entitlement'
 
 const accountStore = useAccountStore()
 const statusStore = useStatusStore()
 const appStore = useAppStore()
 const appUpdateStore = useAppUpdateStore()
 const userStore = useUserStore()
-const showVoucherRedeem = ref(false)
-const userRoleLabel = computed(() => userStore.userInfo?.role === 'user' ? '普通用户' : '超级管理员')
+const isOrdinaryUser = computed(() => userStore.userInfo?.role === 'user')
+const userRoleLabel = computed(() => isOrdinaryUser.value ? '普通用户' : '超级管理员')
 const route = useRoute()
 const router = useRouter()
 const isDesktop = useMediaQuery('(min-width: 1024px)')
@@ -69,6 +70,11 @@ const serverUptimeBase = ref(0)
 const serverVersion = ref('')
 const lastPingTime = ref(Date.now())
 const now = useNow({ interval: 1000 })
+const userEntitlement = computed(() => formatUserEntitlement({
+  expiresAt: userStore.userInfo?.expiresAt,
+  accountLimit: userStore.userInfo?.accountLimit,
+  accountCount: accounts.value.length,
+}, now.value.getTime()))
 
 async function checkConnection() {
   try {
@@ -103,8 +109,10 @@ async function refreshStatusFallback() {
   }
 }
 
-async function handleAccountSaved() {
+async function handleAccountSaved(savedId?: string) {
   await accountStore.fetchAccounts()
+  if (savedId)
+    accountStore.selectAccount(savedId)
   await refreshStatusFallback()
   showAccountModal.value = false
   showRemarkModal.value = false
@@ -524,6 +532,13 @@ async function copyToken() {
             >
               <div class="i-carbon-add" />
               <span>添加账号</span>
+              <span
+                v-if="isOrdinaryUser && userEntitlement.quotaKnown"
+                class="account-quota-tag"
+                :class="`is-${userEntitlement.quotaTone}`"
+              >
+                {{ userEntitlement.quotaText }}
+              </span>
             </NButton>
             <NButton
               v-if="accounts.length > 1"
@@ -657,6 +672,10 @@ async function copyToken() {
           </template>
           <div class="sidebar-tooltip-content">
             <strong>{{ userStore.username || '未登录' }} · {{ userRoleLabel }}</strong>
+            <template v-if="isOrdinaryUser">
+              <span>有效期：{{ userEntitlement.expiryLabel }}（{{ userEntitlement.expirySubtext }}）</span>
+              <span>账号额度：{{ userEntitlement.quotaText }}（{{ userEntitlement.quotaSubtext }}）</span>
+            </template>
             <span>{{ connectionStatus.text }} · 运行 {{ uptime }}</span>
             <span>Web v{{ version }}<template v-if="serverVersion"> · Core v{{ serverVersion }}</template></span>
           </div>
@@ -664,25 +683,34 @@ async function copyToken() {
 
         <div class="sidebar-user__actions">
           <NTooltip
-            v-if="userStore.userInfo?.role === 'user'"
-            :disabled="!isSidebarCollapsed"
+            v-if="isOrdinaryUser && isSidebarCollapsed"
             placement="right"
             :show-arrow="false"
             :theme-overrides="sidebarTooltipTheme"
           >
             <template #trigger>
               <NButton
-                class="sidebar-user__action"
+                class="sidebar-user__action relative"
                 quaternary
                 circle
-                aria-label="兑换卡密"
+                :aria-label="userEntitlement.ariaLabel"
                 title="兑换卡密"
-                @click="showVoucherRedeem = true"
+                @click="appStore.voucherRedeemOpen = true"
               >
                 <span class="i-carbon-ticket" aria-hidden="true" />
+                <span
+                  v-if="userEntitlement.overallTone !== 'normal'"
+                  class="sidebar-user__action-dot"
+                  :class="`is-${userEntitlement.overallTone}`"
+                  aria-hidden="true"
+                />
               </NButton>
             </template>
-            兑换卡密
+            <div class="sidebar-tooltip-content">
+              <strong>兑换卡密</strong>
+              <span>有效期：{{ userEntitlement.expiryLabel }}</span>
+              <span>账号额度：{{ userEntitlement.quotaText }}</span>
+            </div>
           </NTooltip>
 
           <NTooltip
@@ -707,7 +735,11 @@ async function copyToken() {
           </NTooltip>
         </div>
       </div>
-      <PanelVoucherRedeem v-if="userStore.userInfo?.role === 'user'" v-model="showVoucherRedeem" />
+      <UserEntitlementStrip
+        v-if="isOrdinaryUser && !isSidebarCollapsed"
+        variant="sidebar"
+        @redeem="appStore.voucherRedeemOpen = true"
+      />
     </div>
 
     <!-- Token Display (All Users) -->
@@ -1060,6 +1092,42 @@ nav a:hover {
   align-items: center;
   gap: 2px;
   flex: none;
+}
+
+.sidebar-user__action-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #d97706;
+  box-shadow: 0 0 0 2px var(--ui-bg-soft);
+}
+
+.sidebar-user__action-dot.is-danger {
+  background: #dc2626;
+}
+
+.account-quota-tag {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.account-quota-tag.is-warning {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+:global(.dark) .account-quota-tag.is-warning {
+  color: #fbbf24;
 }
 
 .sidebar-user__status-dot {

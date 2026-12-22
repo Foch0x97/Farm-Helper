@@ -376,18 +376,14 @@ for (const channel of ['yyb', 'gameassist']) {
 }
 
 
-test('关闭的微信扫码渠道在新建和按原渠道重新授权时都不向上游取码', async t => {
+test('微信扫码策略允许应用宝、电脑管家与手游助手正常取码，拒绝未知渠道', async t => {
     const h = await harness(t, { enforceChannelPolicy: true });
-    for (const channel of ['yyb', 'gameassist']) {
-        const response = await (await h.call('/api/yyb-scan/tasks', 'POST', { channel })).json();
-        assert.equal(response.ok, false);
-        assert.match(response.error, /已停用/);
-    }
-    h.vault.set('original', {}, 'native-code', credentials);
-    const renewal = await (await h.call('/api/yyb-scan/tasks', 'POST', { renewalAccountId: 'original', channel: 'pcmgr' })).json();
-    assert.equal(renewal.ok, false);
-    assert.match(renewal.error, /应用宝扫码登录已停用/);
+    const blocked = await (await h.call('/api/yyb-scan/tasks', 'POST', { channel: 'unknown_provider' })).json();
+    assert.equal(blocked.ok, false);
+    assert.match(blocked.error, /不支持的微信授权渠道/);
     assert.deepEqual(h.channels, []);
+    await h.task('yyb');
     await h.task('pcmgr');
-    assert.deepEqual(h.channels, ['pcmgr']);
+    await h.task('gameassist');
+    assert.deepEqual(h.channels, ['yyb', 'pcmgr', 'gameassist']);
 });

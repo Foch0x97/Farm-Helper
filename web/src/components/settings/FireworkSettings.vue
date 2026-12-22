@@ -28,8 +28,8 @@ const options = [{ value: 0, label: '优先使用临期烟花' }, { value: 6001,
     <div class="grid gap-3 md:grid-cols-2">
       <BaseInput :model-value="targets" label="指定好友 GID" name="firework-friends" placeholder="输入好友 GID，逗号或空格分隔…" @update:model-value="updateTargets" />
       <BaseSelect v-model="auto.firework_auto_item_id" label="使用烟花" :options="options" />
-      <BaseInput v-model="auto.firework_auto_daily_limit" type="number" :min="0" :max="20" label="每日自动放置上限（个）" />
-      <BaseInput v-model="auto.firework_auto_reserve" type="number" :min="0" label="每种烟花库存保留（个）" />
+      <BaseInput v-model.number="auto.firework_auto_daily_limit" type="number" :min="0" :max="20" label="每日自动放置上限（个）" />
+      <BaseInput v-model.number="auto.firework_auto_reserve" type="number" :min="0" label="每种烟花库存保留（个）" />
     </div>
     <p class="feature-muted text-xs">
       只处理指定好友，遵守好友静默时段和黑名单。手动使用入口保留在好友农场的互动道具中。

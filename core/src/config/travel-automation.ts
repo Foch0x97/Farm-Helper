@@ -1,3 +1,11 @@
+export const TRAVEL_DOG_STRATEGIES = ['priority', 'smart', 'random', 'fastest'] as const;
+export type TravelDogStrategy = typeof TRAVEL_DOG_STRATEGIES[number];
+
+export function normalizeTravelDogStrategy(input: unknown): TravelDogStrategy {
+    const value = String(input ?? '').trim();
+    return (TRAVEL_DOG_STRATEGIES as readonly string[]).includes(value) ? value as TravelDogStrategy : 'priority';
+}
+
 /** 宠物优先级按账号保存，未指定的宠物继续使用速度排序。 */
 export function normalizeTravelDogPriority(input: unknown): string[] {
     if (!Array.isArray(input)) return [];

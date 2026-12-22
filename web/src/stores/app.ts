@@ -8,6 +8,7 @@ export type ThemeMode = 'system' | 'light' | 'dark'
 export const useAppStore = defineStore('app', () => {
   const sidebarOpen = ref(false)
   const notificationsOpen = ref(false)
+  const voucherRedeemOpen = ref(false)
   // 活动详情有自己的标题栏，打开时布局隐藏通用页头并让活动外壳撑满内容区。
   const activityDetailOpen = ref(false)
   const spaceSwitching = ref(false)
@@ -63,6 +64,7 @@ export const useAppStore = defineStore('app', () => {
     setThemeMode,
     sidebarOpen,
     notificationsOpen,
+    voucherRedeemOpen,
     sidebarCollapsed,
     activityDetailOpen,
     spaceSwitching,

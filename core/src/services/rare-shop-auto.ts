@@ -6,8 +6,11 @@ const { getIllustratedSnapshot } = require('./illustrated');
 const { getBag, getBagItems, isItemLocked } = require('./warehouse');
 const { getServerTimeSec, log } = require('../utils/utils');
 
+let zeroBudgetLogged = false;
+
 export function startRareShopTimer(scheduler: any, canRun: () => boolean, exclusive: (work: () => Promise<void>) => Promise<unknown>) {
     scheduler.clear('rare_shop_interval');
+    zeroBudgetLogged = false;
     if (!getAutomation().rare_shop_auto_buy) return;
     scheduler.setIntervalTask('rare_shop_interval', 10 * 60 * 1000, () => {
         void exclusive(() => checkRareShop(canRun)).catch((cause: Error) => {
@@ -23,7 +26,15 @@ async function checkRareShop(canRun: () => boolean) {
         return canRun() && current.rare_shop_auto_buy === true && current.rare_shop_daily_gold === settings.rare_shop_daily_gold
             && current.rare_shop_only_uncollected === settings.rare_shop_only_uncollected;
     };
-    if (!active() || !settings.rare_shop_daily_gold) return;
+    if (!active()) return;
+    if (!settings.rare_shop_daily_gold) {
+        if (!zeroBudgetLogged) {
+            zeroBudgetLogged = true;
+            log('商城', '稀有商店自动购买已开启，但每日金币预算为 0，暂不自动购买', { module: 'shop', event: '稀有商店', result: 'skipped' });
+        }
+        return;
+    }
+    zeroBudgetLogged = false;
     const spending = currentAutomaticSpending();
     if (spending.usage('rare-shop', '1001') >= BigInt(settings.rare_shop_daily_gold)) return;
     const shop = await getShopInfo();

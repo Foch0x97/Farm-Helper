@@ -53,7 +53,8 @@ async function signedRequest(endpoint: string, value: unknown, cookies?: WxCrede
     try {
         response = await fetch(BASE + endpoint, { method: 'POST', body, headers, redirect: 'error', signal: AbortSignal.timeout(35000) });
     } catch { throw new Error('微信授权服务暂时无法连接'); }
-    if (response.status === 401 || response.status === 403) throw new WxAuthorizationExpired();
+    // HTTP 403 可能是上游临时风控/网关拒绝，不直接注销已保存凭据；仅 401 或明确业务拒绝视为授权失效。
+    if (response.status === 401) throw new WxAuthorizationExpired();
     if (!response.ok) throw new Error(`微信授权服务暂时不可用 (HTTP ${response.status})`);
     let data: any;
     try { data = await response.json(); } catch { throw new Error('微信授权服务响应格式异常'); }

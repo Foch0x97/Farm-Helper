@@ -214,8 +214,10 @@ async function toggleAccount(account: any) {
   }
 }
 
-function handleSaved() {
-  accountStore.fetchAccounts()
+async function handleSaved(savedId?: string) {
+  await accountStore.fetchAccounts()
+  if (savedId)
+    accountStore.selectAccount(savedId)
 }
 
 function selectAccount(account: any) {
@@ -981,6 +983,11 @@ function normalizeCloseFriendAutoGids(value: unknown): string[] {
   return normalized
 }
 
+function normalizeTravelDogStrategy(value: unknown): 'priority' | 'smart' | 'random' | 'fastest' {
+  const raw = String(value ?? '').trim().toLowerCase()
+  return (raw === 'smart' || raw === 'random' || raw === 'fastest') ? raw : 'priority'
+}
+
 const defaultTravelAutomation = {
   travel_auto_enabled: false,
   travel_auto_claim_initial: true,
@@ -992,6 +999,7 @@ const defaultTravelAutomation = {
   travel_auto_activate_collection: true,
   travel_auto_claim_card: false,
   travel_auto_guard_swap: false,
+  travel_auto_dog_strategy: 'priority' as 'priority' | 'smart' | 'random' | 'fastest',
   travel_auto_dog_priority: [] as string[],
   travel_auto_buy_food: false,
   travel_auto_budget_enabled: false,
@@ -1010,47 +1018,87 @@ const defaultTravelAutomation = {
   close_friend_auto_gids: [] as string[],
 }
 
+const defaultFarmAutomation = {
+  farm: false,
+  farm_harvest_tiangong: true,
+  farm_growth_task_planting: false,
+  farm_auto_illustrated: false,
+  solar_auto_claim: false,
+  solar_auto_answer: false,
+  activity_deadline_notify: false,
+  daily_report: false,
+  daily_report_hour: 21,
+  farm_auto_collection_rewards: false,
+  task: false,
+  sell: false,
+  sell_gold_fruits: true,
+  friend_auto_accept: true,
+  farm_push: false,
+  land_upgrade: false,
+  friend_steal: false,
+  friend_help: false,
+  friend_bad: false,
+  friend_help_exp_limit: false,
+  friend_help_protect_dog_ignore_exp_limit: true,
+  friend_help_protect_dog_only: false,
+  fertilizer_gift: false,
+  fertilizer_buy_organic: false,
+  fertilizer_buy_normal: false,
+  mystery_shop_auto_buy: false,
+  mystery_shop_allow_gold: true,
+  mystery_shop_allow_coupon: false,
+  mystery_shop_allow_gold_bean: false,
+  mystery_shop_allow_diamond: false,
+  mystery_shop_arrival_notify: false,
+  mystery_shop_purchase_notify: false,
+  rare_shop_auto_buy: false,
+  rare_shop_only_uncollected: false,
+  rare_shop_daily_gold: 0,
+  firework_auto_enabled: false,
+  firework_auto_gids: [] as string[],
+  firework_auto_item_id: 0,
+  firework_auto_daily_limit: 1,
+  firework_auto_reserve: 0,
+  fertilizer: 'none',
+  skip_own_weed_bug: false,
+  fertilizer_multi_season: false,
+  fertilizer_land_types: [...defaultFertilizerLandTypes],
+  fertilizer_smart_seconds: 300,
+  show_manual_fertilizer: true,
+  ...defaultTravelAutomation,
+  travel_auto_invite_uids: [] as string[],
+}
+
+function normalizeInt(value: unknown, fallback: number, min: number, max: number): number {
+  const n = value === '' || value === null || value === undefined ? Number.NaN : Number(value)
+  if (!Number.isFinite(n))
+    return fallback
+  return Math.max(min, Math.min(max, Math.trunc(n)))
+}
+
+function normalizeFarmAutomationFields(auto: Record<string, any>) {
+  auto.fertilizer_land_types = normalizeFertilizerLandTypes(auto.fertilizer_land_types)
+  auto.travel_auto_dog_strategy = normalizeTravelDogStrategy(auto.travel_auto_dog_strategy)
+  auto.travel_auto_invite_uids = normalizeTravelInviteUids(auto.travel_auto_invite_uids)
+  auto.close_friend_auto_gids = normalizeCloseFriendAutoGids(auto.close_friend_auto_gids)
+  auto.firework_auto_gids = normalizeCloseFriendAutoGids(auto.firework_auto_gids)
+  auto.daily_report_hour = normalizeInt(auto.daily_report_hour, 21, 0, 23)
+  auto.rare_shop_daily_gold = normalizeInt(auto.rare_shop_daily_gold, 0, 0, 1_000_000_000)
+  const fwItem = normalizeInt(auto.firework_auto_item_id, 0, 0, 1_000_000)
+  auto.firework_auto_item_id = [0, 6001, 6002].includes(fwItem) ? fwItem : 0
+  auto.firework_auto_daily_limit = normalizeInt(auto.firework_auto_daily_limit, 1, 0, 20)
+  auto.firework_auto_reserve = normalizeInt(auto.firework_auto_reserve, 0, 0, 1_000_000)
+}
+
 const localAutomationSettings = ref({
   automation: {
-    farm: false,
-    farm_harvest_tiangong: true,
-    farm_auto_illustrated: false,
-    solar_auto_claim: false,
-    solar_auto_answer: false,
-    activity_deadline_notify: false,
-    daily_report: false,
-    daily_report_hour: 21,
-    farm_auto_collection_rewards: false,
-    task: false,
+    ...defaultFarmAutomation,
     sell: true,
-    sell_gold_fruits: true,
-    friend_auto_accept: true,
-    farm_push: false,
     land_upgrade: true,
-    friend_steal: false,
-    friend_help: false,
     friend_bad: true,
-    friend_help_exp_limit: false,
-    friend_help_protect_dog_ignore_exp_limit: true,
-    friend_help_protect_dog_only: false,
-    fertilizer_gift: false,
-    fertilizer_buy_organic: false,
-    fertilizer_buy_normal: false,
-    mystery_shop_auto_buy: false,
-    mystery_shop_allow_gold: true,
-    mystery_shop_allow_coupon: false,
-    mystery_shop_allow_gold_bean: false,
-    mystery_shop_allow_diamond: false,
-    mystery_shop_arrival_notify: false,
-    mystery_shop_purchase_notify: false,
-    fertilizer: 'none',
-    skip_own_weed_bug: false,
-    fertilizer_multi_season: false,
     fertilizer_land_types: [...defaultFertilizerLandTypes],
-    fertilizer_smart_seconds: 300,
-    show_manual_fertilizer: true,
-    ...defaultTravelAutomation,
     travel_auto_invite_uids: [] as string[],
+    firework_auto_gids: [] as string[],
   },
   fertilizerBuyOrganicCount: 10,
   fertilizerBuyOrganicThresholdHours: 10,
@@ -1079,97 +1127,25 @@ function syncLocalAutomationSettings() {
   if (settings.value) {
     if (!settings.value.automation) {
       localAutomationSettings.value.automation = {
-        farm: false,
-        farm_harvest_tiangong: true,
-        farm_auto_illustrated: false,
-        solar_auto_claim: false,
-        solar_auto_answer: false,
-        activity_deadline_notify: false,
-        daily_report: false,
-        daily_report_hour: 21,
-        farm_auto_collection_rewards: false,
-        task: false,
-        sell: false,
-        sell_gold_fruits: true,
-        friend_auto_accept: true,
-        farm_push: false,
-        land_upgrade: false,
-        friend_steal: false,
-        friend_help: false,
-        friend_bad: false,
-        friend_help_exp_limit: false,
-        friend_help_protect_dog_ignore_exp_limit: true,
-        friend_help_protect_dog_only: false,
-        fertilizer_gift: false,
-        fertilizer_buy_organic: false,
-        fertilizer_buy_normal: false,
-        mystery_shop_auto_buy: false,
-        mystery_shop_allow_gold: true,
-        mystery_shop_allow_coupon: false,
-        mystery_shop_allow_gold_bean: false,
-        mystery_shop_allow_diamond: false,
-        mystery_shop_arrival_notify: false,
-        mystery_shop_purchase_notify: false,
-        fertilizer: 'none',
-        skip_own_weed_bug: false,
-        fertilizer_multi_season: false,
+        ...defaultFarmAutomation,
         fertilizer_land_types: [...allFertilizerLandTypes],
-        fertilizer_smart_seconds: 300,
-        show_manual_fertilizer: true,
-        ...defaultTravelAutomation,
         travel_auto_invite_uids: [],
+        firework_auto_gids: [],
       }
     }
     else {
       const defaults = {
-        farm: false,
-        farm_harvest_tiangong: true,
-        farm_auto_illustrated: false,
-        solar_auto_claim: false,
-        solar_auto_answer: false,
-        activity_deadline_notify: false,
-        daily_report: false,
-        daily_report_hour: 21,
-        farm_auto_collection_rewards: false,
-        task: false,
-        sell: false,
-        sell_gold_fruits: true,
-        friend_auto_accept: true,
-        farm_push: false,
-        land_upgrade: false,
-        friend_steal: false,
-        friend_help: false,
-        friend_bad: false,
-        friend_help_exp_limit: false,
-        friend_help_protect_dog_ignore_exp_limit: true,
-        friend_help_protect_dog_only: false,
-        fertilizer_gift: false,
-        fertilizer_buy_organic: false,
-        fertilizer_buy_normal: false,
-        mystery_shop_auto_buy: false,
-        mystery_shop_allow_gold: true,
-        mystery_shop_allow_coupon: false,
-        mystery_shop_allow_gold_bean: false,
-        mystery_shop_allow_diamond: false,
-        mystery_shop_arrival_notify: false,
-        mystery_shop_purchase_notify: false,
-        fertilizer: 'none',
-        skip_own_weed_bug: false,
-        fertilizer_multi_season: false,
+        ...defaultFarmAutomation,
         fertilizer_land_types: [...allFertilizerLandTypes],
-        fertilizer_smart_seconds: 300,
-        show_manual_fertilizer: true,
-        ...defaultTravelAutomation,
         travel_auto_invite_uids: [] as string[],
+        firework_auto_gids: [] as string[],
       }
       localAutomationSettings.value.automation = {
         ...defaults,
         ...settings.value.automation,
       }
     }
-    localAutomationSettings.value.automation.fertilizer_land_types = normalizeFertilizerLandTypes(localAutomationSettings.value.automation.fertilizer_land_types)
-    localAutomationSettings.value.automation.travel_auto_invite_uids = normalizeTravelInviteUids(localAutomationSettings.value.automation.travel_auto_invite_uids)
-    localAutomationSettings.value.automation.close_friend_auto_gids = normalizeCloseFriendAutoGids(localAutomationSettings.value.automation.close_friend_auto_gids)
+    normalizeFarmAutomationFields(localAutomationSettings.value.automation)
     if (localAutomationSettings.value.automation.fertilizer_smart_seconds === undefined) {
       localAutomationSettings.value.automation.fertilizer_smart_seconds = 300
     }
@@ -1201,9 +1177,7 @@ async function saveAutomationSettings() {
     const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('pet_') && !key.startsWith('journey_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
     const payload = inRanch.value ? { automation } : { ...JSON.parse(JSON.stringify(source)), automation }
     if (!inRanch.value) {
-      payload.automation.fertilizer_land_types = normalizeFertilizerLandTypes(payload.automation.fertilizer_land_types)
-      payload.automation.travel_auto_invite_uids = normalizeTravelInviteUids(payload.automation.travel_auto_invite_uids)
-      payload.automation.close_friend_auto_gids = normalizeCloseFriendAutoGids(payload.automation.close_friend_auto_gids)
+      normalizeFarmAutomationFields(payload.automation)
     }
     const res = await settingStore.saveSettings(accountId, payload)
     if (accountId !== currentAccountId.value)
@@ -1267,9 +1241,7 @@ function buildAutomationPayload() {
   const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('pet_') && !key.startsWith('journey_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
   const payload = inRanch.value ? { automation } : { ...JSON.parse(JSON.stringify(source)), automation }
   if (!inRanch.value) {
-    payload.automation.fertilizer_land_types = normalizeFertilizerLandTypes(payload.automation.fertilizer_land_types)
-    payload.automation.travel_auto_invite_uids = normalizeTravelInviteUids(payload.automation.travel_auto_invite_uids)
-    payload.automation.close_friend_auto_gids = normalizeCloseFriendAutoGids(payload.automation.close_friend_auto_gids)
+    normalizeFarmAutomationFields(payload.automation)
   }
   return payload
 }

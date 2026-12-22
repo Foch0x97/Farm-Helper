@@ -112,6 +112,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         travel_auto_claim_card: false,
         travel_auto_guard_swap: false,
         travel_auto_dog_priority: [],
+        travel_auto_dog_strategy: 'priority',
         travel_auto_budget_enabled: false,
         travel_auto_limits: { 1001: 0, 1002: 0, 1004: 0 },
         travel_auto_reserves: { 1001: 0, 1002: 0, 1004: 0 },
@@ -391,6 +392,10 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation[key] = require('../../config/travel-automation').normalizeTravelDogPriority(srcAutomation[key]);
             continue;
         }
+        if (key === 'travel_auto_dog_strategy') {
+            automation[key] = require('../../config/travel-automation').normalizeTravelDogStrategy(srcAutomation[key]);
+            continue;
+        }
         if (key === 'travel_auto_limits' || key === 'travel_auto_reserves') {
             automation[key] = require('../../config/travel-automation').normalizeTravelAmounts(srcAutomation[key]);
             continue;
@@ -554,6 +559,8 @@ function applyAutomationPatch(target: AutomationConfig, rawAutomation: Record<st
             target.travel_auto_invite_uids = normalizeTravelInviteUids(v);
         } else if (k === 'travel_auto_dog_priority') {
             target.travel_auto_dog_priority = require('../../config/travel-automation').normalizeTravelDogPriority(v);
+        } else if (k === 'travel_auto_dog_strategy') {
+            target.travel_auto_dog_strategy = require('../../config/travel-automation').normalizeTravelDogStrategy(v);
         } else if (k === 'travel_auto_limits' || k === 'travel_auto_reserves') {
             target[k] = require('../../config/travel-automation').normalizeTravelAmounts(v);
         } else if (k === 'close_friend_auto_gids') {

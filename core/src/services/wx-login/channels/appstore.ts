@@ -8,7 +8,15 @@ import {
     YYB_CHECK_LOGIN_URL,
     YYB_REFRESH_TOKEN_URL,
 } from './credentials';
-import { getAppstoreDeviceCookies, getDeviceGuid, getDeviceIdentity, seedDeviceCookies } from './device-identity';
+import {
+    APPSTORE_REFERER,
+    APPSTORE_USER_AGENT,
+    appstoreQimeiMinter,
+    isPcQimei36,
+    openAppstoreSubscribe,
+    openSyzsSubscribe,
+    resolveEnvAppstoreQimei36,
+} from './appstore-device';
 import type { ChannelCredential, ExchangeContext, OAuthSpec, RefreshContext, ScanChannel } from './types';
 import { ChannelExchangeError, loginBufferHostAppId } from './types';
 import type { WsKeepAlive } from './ws';
@@ -17,29 +25,21 @@ import { openWsPingKeepAlive } from './ws';
 /** 应用宝宿主与小游戏运行时身份。 */
 export const APPSTORE_APP_ID = 'wxd44977328b36e647';
 const YYB_HOST = 'https://yybadaccess.3g.qq.com';
+const YYB_HOSTNAME = new URL(YYB_HOST).hostname;
 const CALLBACK_URL = `${YYB_HOST}/pc_yyb/pcyyb_oauth`;
 const LOGIN_BUFFER_URL = `${YYB_HOST}/pc_yyb_auth/pcyyb_get_wx_login_buffer_auth`;
 const USER_INFO_URL = `${YYB_HOST}/pc_yyb/pcyyb_get_user_info`;
-/** 桌面客户端的 WebSocket 激活端点：扫码与回调期间必须保持 PING 连接在线，断链即返回 403 / -107。
+/** 桌面客户端的 WebSocket 激活端点：扫码与回调期间必须保持订阅登记与心跳在线，否则返回 403 / -105 或 -107。
  *  wss 主机是 yybadaccessuse（多一个 use），与 HTTP 的 yybadaccess 不是同一个主机。 */
 export const APPSTORE_SUBSCRIBE_URL = 'wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe';
-/** 官方应用宝客户端请求头（2026-12-15 抓包 + YYB-Go-Enhanced v0.3.22 对齐）。 */
-export const YYB_CLIENT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0 CefView/1.0 (Windows; en-us) YYBAppClient/5.10.8100.6910 Safari/537.36';
+/** 官方应用宝客户端请求头（对齐 YYB-Go-Enhanced v0.3.26+）。 */
+export const YYB_CLIENT_UA = APPSTORE_USER_AGENT;
 export const YYB_QR_REFERER = 'https://pc.yyb.qq.com/';
-export const WEIXIN_REFERER = 'https://open.weixin.qq.com/';
+export const WEIXIN_REFERER = APPSTORE_REFERER;
 const BROWSER_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7';
-/** 官方二维码页内嵌样式（与官方客户端 qrconnect 请求参数一致）。 */
-const QR_EMBED_HREF = `data:text/css;base64,${  Buffer.from(
-    '\n.impowerBox .qrcode {width: 160px;margin-top:25px}\n'
-    + '.impowerBox .title {display: none;}\n'
-    + '.impowerBox .info {width: 206px;}\n'
-    + '.status_icon {display: none}\n'
-    + '.impowerBox .status {text-align: center;}\n'
-    + '.js_quick_login {margin-top: 20px}\n',
-).toString('base64')}`;
 /** 官方网页脚本里的 Ual-Access 签名口令，非用户凭据。 */
 const LOGIN_BUFFER_ACCESS_KEY = 'wgrdg373hy26ww2';
-const GUID_REGISTER_TIMEOUT_MS = 12_000;
+const GUID_REGISTER_TIMEOUT_MS = 15_000;
 
 /** 32 位小写十六进制 UUIDv4 guid，与桌面客户端形态一致。 */
 export function newAppStoreGuid(): string {
@@ -49,9 +49,29 @@ export function newAppStoreGuid(): string {
     return bytes.toString('hex');
 }
 
+export async function resolveAppstoreQimei(
+    guid: string,
+    timeoutMs = GUID_REGISTER_TIMEOUT_MS,
+    provider: 'appstore' | 'gameassist' = 'appstore',
+): Promise<string> {
+    const envQimei = resolveEnvAppstoreQimei36();
+    if (envQimei) return envQimei;
+    try {
+        const minted = await appstoreQimeiMinter.current(guid, timeoutMs);
+        if (!isPcQimei36(minted?.qimei36)) {
+            throw new Error('snowflake 未返回有效的 PC 型 qimei36');
+        }
+        return minted.qimei36;
+    } catch (error) {
+        const reason = String((error as any)?.message || error).slice(0, 140);
+        throw new ChannelExchangeError(provider, 'qimei_mint', reason);
+    }
+}
+
 /**
- * 建立并持续保活 subscribe WebSocket：握手带官方 CEF UA，发送 PING 帧（opcode 0x09，
- * 负载 {"guid":"<guid>","type":2}）并等待服务端 PONG 后保持在线。失败自动重试一次（间隔 300ms）。
+ * 建立并持续保活 subscribe WebSocket：
+ * - 应用宝携带 guid + PC 型 qimei36，按 type=1 登记 -> PING(type=2) + type=5 属性上报 -> PONG 建链；
+ * - 手游助手继续沿用原有 PING 保活握手。
  */
 export async function openChannelSubscribe(
     url: string,
@@ -59,11 +79,18 @@ export async function openChannelSubscribe(
     ua: string,
     timeoutMs = GUID_REGISTER_TIMEOUT_MS,
     provider: 'appstore' | 'gameassist' = 'appstore',
+    qimei36?: string,
 ): Promise<WsKeepAlive> {
     const payload = JSON.stringify({ guid, type: 2 });
     let lastError: unknown;
     for (let attempt = 0; attempt < 2; attempt++) {
         try {
+            if (provider === 'appstore' && qimei36) {
+                return await openAppstoreSubscribe(url, guid, qimei36, ua, timeoutMs);
+            }
+            if (provider === 'gameassist' && qimei36) {
+                return await openSyzsSubscribe(url, guid, qimei36, ua, timeoutMs);
+            }
             return await openWsPingKeepAlive(url, payload, timeoutMs, { 'User-Agent': ua });
         } catch (error) {
             lastError = error;
@@ -73,13 +100,13 @@ export async function openChannelSubscribe(
         }
     }
     const label = provider === 'gameassist' ? '手游助手' : '应用宝';
-    const reason = /timed out|timeout/i.test(String((lastError as any)?.message || lastError))
+    const reason = /timed out|timeout|超时/i.test(String((lastError as any)?.message || lastError))
         ? `${label}设备 guid 保活注册超时，请检查网络后重试`
         : `${label}设备 guid 保活注册失败: ${String((lastError as any)?.message || lastError).slice(0, 120)}`;
     throw new ChannelExchangeError(provider, 'guid_register', reason);
 }
 
-/** 可注入的 subscribe 建链入口：运行时走真实 PING 保活 WebSocket，测试里替换成桩。 */
+/** 可注入的 subscribe 建链入口：运行时走真实订阅登记保活，测试里替换成桩。 */
 export const subscribeOpener: {
     current: (
         url: string,
@@ -87,9 +114,10 @@ export const subscribeOpener: {
         ua: string,
         timeoutMs?: number,
         provider?: 'appstore' | 'gameassist',
+        qimei36?: string,
     ) => Promise<WsKeepAlive>;
 } = {
-    current: (url, guid, ua, timeoutMs, provider) => openChannelSubscribe(url, guid, ua, timeoutMs, provider),
+    current: (url, guid, ua, timeoutMs, provider, qimei36) => openChannelSubscribe(url, guid, ua, timeoutMs, provider, qimei36),
 };
 
 export function buildOAuthUrl(appId: string, redirectUri: string, state: string, extra: Record<string, string> = {}): OAuthSpec {
@@ -207,10 +235,10 @@ export async function fetchNickname(openid: string, accessToken: string, guid: s
 }
 
 /**
- * 应用宝渠道：
- * 1. 从本机持久化设备身份取 32 位 UUIDv4 guid，经 subscribe 通道发送 TEXT 帧登记；
- * 2. 二维码页、轮询与 OAuth 回调全程携带官方完整 CEF UA、对应 Referer 与 qq.com 设备 Cookie；
- * 3. 回调单次逐跳检查 302 Set-Cookie，拿到 openid/accesstoken 即完成，不重放一次性 code。
+ * 应用宝渠道（对齐 YYB-Go-Enhanced v0.3.26+）：
+ * 1. 每次扫码生成独立 32 位 UUIDv4 guid，经 snowflake cpt=1 签发绑定该 guid 的 PC 型 qimei36；
+ * 2. 经 wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe 完成 type=1 登记、PING(type=2) 与 type=5 设备属性上报并持续保活；
+ * 3. 回调首跳只向 yybadaccess.3g.qq.com 发送官方 YYBAppClient UA、Referer 与 guid/qimei36 Cookie，不向微信页或 302 跳转泄漏设备 Cookie。
  */
 export const appstoreChannel: ScanChannel = {
     id: 'appstore',
@@ -220,17 +248,24 @@ export const appstoreChannel: ScanChannel = {
     canRefresh: true,
 
     async buildOAuth(): Promise<OAuthSpec> {
-        const guid = getDeviceGuid();
-        const keepAlive = await subscribeOpener.current(APPSTORE_SUBSCRIBE_URL, guid, YYB_CLIENT_UA, GUID_REGISTER_TIMEOUT_MS, 'appstore');
+        const guid = newAppStoreGuid();
+        const qimei36 = await resolveAppstoreQimei(guid, GUID_REGISTER_TIMEOUT_MS);
+        const keepAlive = await subscribeOpener.current(
+            APPSTORE_SUBSCRIBE_URL,
+            guid,
+            YYB_CLIENT_UA,
+            GUID_REGISTER_TIMEOUT_MS,
+            'appstore',
+            qimei36,
+        );
         const params = new URLSearchParams({
             appid: APPSTORE_APP_ID,
-            fast_login: '1',
-            href: QR_EMBED_HREF,
             redirect_uri: `${CALLBACK_URL}?login_type=WX`,
-            response_type: 'code',
             scope: 'snsapi_login,snsapi_runtime_pcsdk',
-            self_redirect: 'true',
+            response_type: 'code',
             state: guid,
+            fast_login: '1',
+            self_redirect: 'true',
         });
         return {
             url: `https://open.weixin.qq.com/connect/qrconnect?${params.toString()}`,
@@ -240,39 +275,37 @@ export const appstoreChannel: ScanChannel = {
                 'Referer': YYB_QR_REFERER,
                 'Accept': BROWSER_ACCEPT,
             },
-            cookies: getAppstoreDeviceCookies(),
+            cookies: { guid, qimei36 },
+            cookieDomain: YYB_HOSTNAME,
             keepAlive,
         };
     },
 
     async exchange(code: string, ctx: ExchangeContext): Promise<ChannelCredential> {
         const timeout = ctx.timeoutMs ?? 35_000;
-        const identity = getDeviceIdentity();
-        const guid = ctx.state || identity.guid;
-        const host = new URL(YYB_HOST).hostname;
-        // 确保 .qq.com 设备 Cookie 完整且 guid 与 state 一致（不携带 open.weixin.qq.com 作用域 Cookie）。
-        if (!ctx.jar.get(host, 'qimei36')) {
-            seedDeviceCookies(ctx.jar, getAppstoreDeviceCookies());
+        const guid = ctx.state || newAppStoreGuid();
+        let qimei36 = ctx.jar.get(YYB_HOSTNAME, 'qimei36') || '';
+        if (!isPcQimei36(qimei36)) {
+            qimei36 = await resolveAppstoreQimei(guid, Math.min(timeout, GUID_REGISTER_TIMEOUT_MS));
         }
-        ctx.jar.set('qq.com', 'guid', guid, 'qq.com');
+        // 只在 yybadaccess.3g.qq.com 精确域名写入 guid 与 qimei36，避免跨到 302 跳转目标域。
+        ctx.jar.set(YYB_HOSTNAME, 'guid', guid);
+        ctx.jar.set(YYB_HOSTNAME, 'qimei36', qimei36);
 
         const params = new URLSearchParams({ login_type: 'WX', code, state: guid });
         const officialHeaders: Record<string, string> = {
-            'sec-ch-ua': '"Not(A:Brand";v="8", "Chromium";v="144"',
-            'sec-ch-ua-mobile': '?0',
-            'sec-ch-ua-platform': '"Windows"',
-            'upgrade-insecure-requests': '1',
             'User-Agent': YYB_CLIENT_UA,
-            'Accept': BROWSER_ACCEPT,
             'Referer': WEIXIN_REFERER,
+            'Accept': BROWSER_ACCEPT,
             'Accept-Language': 'en-US,en;q=0.9',
-            'Sec-Fetch-Site': 'same-site',
+            'Upgrade-Insecure-Requests': '1',
+            'Sec-Fetch-Dest': 'document',
             'Sec-Fetch-Mode': 'navigate',
-            'Sec-Fetch-Dest': 'iframe',
-            'Priority': 'u=0, i',
+            'Sec-Fetch-Site': 'cross-site',
+            'Sec-Fetch-User': '?1',
         };
 
-        // 回调前确保该 guid 的 subscribe PING 连接处于在线状态；若等待扫码期间断开则即时重连并在回调后释放。
+        // 回调前确保该 guid+qimei36 的 subscribe 订阅连接在线；若等待扫码期间断开则即时重连并在回调后释放。
         let localKeepAlive: WsKeepAlive | undefined;
         if (!ctx.keepAlive?.isOpen()) {
             localKeepAlive = await subscribeOpener.current(
@@ -281,6 +314,7 @@ export const appstoreChannel: ScanChannel = {
                 YYB_CLIENT_UA,
                 Math.min(timeout, GUID_REGISTER_TIMEOUT_MS),
                 'appstore',
+                qimei36,
             );
         }
 
@@ -306,7 +340,7 @@ export const appstoreChannel: ScanChannel = {
             expiresIn,
             observedAt: Date.now(),
             hostAppId,
-            providerData: { guid, qimei36: ctx.jar.get(host, 'qimei36') || identity.qimei36, scope: credential.scope },
+            providerData: { guid, qimei36, scope: credential.scope },
         };
     },
 

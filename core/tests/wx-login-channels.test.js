@@ -15,6 +15,13 @@ const {
     APPSTORE_APP_ID,
 } = require('../dist/services/wx-login/channels/appstore');
 const {
+    appstoreQimeiMinter,
+    isPcQimei36,
+    openAppstoreSubscribe,
+    openSyzsSubscribe,
+} = require('../dist/services/wx-login/channels/appstore-device');
+const { WebSocketServer } = require('ws');
+const {
     gameassistChannel,
     SYZS_SUBSCRIBE_URL,
     SYZS_CLIENT_UA,
@@ -75,16 +82,28 @@ function mockFetch(t, handler) {
     t.after(() => { globalThis.fetch = original; });
 }
 
+function stubQimeiMinter(t, qimei36 = '11223344556677889900aabb3000ccddeeff') {
+    const original = appstoreQimeiMinter.current;
+    const minted = [];
+    appstoreQimeiMinter.current = async (guid) => {
+        minted.push({ guid, qimei36 });
+        return { guid, qimei36 };
+    };
+    t.after(() => { appstoreQimeiMinter.current = original; });
+    return minted;
+}
+
 function stubSubscribeOpener(t, onOpen) {
     const original = subscribeOpener.current;
     const handles = [];
-    subscribeOpener.current = async (url, guid, ua, timeoutMs, provider) => {
+    subscribeOpener.current = async (url, guid, ua, timeoutMs, provider, qimei36) => {
         let open = true;
         const handle = {
             url,
             guid,
             ua,
             provider,
+            qimei36,
             closedCount: 0,
             isOpen: () => open,
             close: () => {
@@ -116,8 +135,9 @@ test('CookieJar prefers specific host cookies over parent domain placeholders an
     assert.ok(!header.includes('wx_session=wx-only'));
 });
 
-test('Appstore QR keeps /pcyyb/subscribe PING alive across pcyyb_oauth callback and closes afterward', async t => {
+test('Appstore QR mints PC qimei36, keeps /pcyyb/subscribe alive across pcyyb_oauth callback, and isolates cookies', async t => {
     withIsolatedIdentity(t);
+    const minted = stubQimeiMinter(t);
     const subs = stubSubscribeOpener(t);
 
     const calls = [];
@@ -176,17 +196,19 @@ test('Appstore QR keeps /pcyyb/subscribe PING alive across pcyyb_oauth callback 
 
     const service = new MultiChannelLoginService();
     const { session } = await service.createQrSession('yyb');
+    assert.equal(minted.length, 1);
     assert.equal(subs.length, 1);
     assert.equal(subs[0].url, APPSTORE_SUBSCRIBE_URL);
     assert.equal(subs[0].isOpen(), true);
     assert.match(subs[0].guid, /^[0-9a-f]{32}$/);
+    assert.equal(subs[0].qimei36, minted[0].qimei36);
     assert.equal(session.oauthState, subs[0].guid);
 
     const qrPageCall = calls[0];
     assert.equal(qrPageCall.headers.get('user-agent'), YYB_CLIENT_UA);
     assert.equal(qrPageCall.headers.get('referer'), YYB_QR_REFERER);
     assert.equal(qrPageCall.url.searchParams.get('state'), subs[0].guid);
-    assert.ok((qrPageCall.headers.get('cookie') || '').includes(`guid=${subs[0].guid}`));
+    assert.equal(qrPageCall.headers.get('cookie'), null);
 
     assert.equal(await service.poll(session), 'scanned');
     assert.equal(calls.at(-1).url.searchParams.get('last'), null);
@@ -222,6 +244,7 @@ test('Appstore QR keeps /pcyyb/subscribe PING alive across pcyyb_oauth callback 
 
 test('Appstore 403 -107 reconnects dropped keepAlive, clears one-time oauthCode, and closes socket', async t => {
     withIsolatedIdentity(t);
+    stubQimeiMinter(t);
     const subs = stubSubscribeOpener(t);
     let callbackCalls = 0;
     let wsOpenAtCallback = false;
@@ -258,6 +281,7 @@ test('Appstore 403 -107 reconnects dropped keepAlive, clears one-time oauthCode,
 
 test('GameAssist keeps /syzs/subscribe PING alive across syzs_oauth callback, reconnects if dropped, and supports v3 login_buffer/refresh', async t => {
     withIsolatedIdentity(t);
+    const minted = stubQimeiMinter(t);
     const subs = stubSubscribeOpener(t);
 
     const calls = [];
@@ -316,13 +340,16 @@ test('GameAssist keeps /syzs/subscribe PING alive across syzs_oauth callback, re
 
     const service = new MultiChannelLoginService();
     const { session } = await service.createQrSession('gameassist');
+    assert.equal(minted.length, 1);
     assert.equal(subs.length, 1);
     assert.equal(subs[0].url, SYZS_SUBSCRIBE_URL);
     assert.equal(subs[0].isOpen(), true);
+    assert.match(subs[0].guid, /^[0-9a-f]{32}$/);
+    assert.equal(subs[0].qimei36, minted[0].qimei36);
     assert.match(session.oauthState, /^\d{1,2}\.\d{14}$/);
     assert.equal(calls[0].headers.get('user-agent'), SYZS_CLIENT_UA);
     assert.equal(calls[0].headers.get('referer'), SYZS_QR_REFERER);
-    assert.ok((calls[0].headers.get('cookie') || '').includes('nutty_uuid='));
+    assert.equal(calls[0].headers.get('cookie'), null);
 
     // Simulate transient drop before confirm -> exchange must reconnect /syzs/subscribe automatically.
     subs[0].drop();
@@ -330,6 +357,8 @@ test('GameAssist keeps /syzs/subscribe PING alive across syzs_oauth callback, re
     const confirmed = await service.confirm(session);
     assert.equal(subs.length, 2);
     assert.equal(subs[1].url, SYZS_SUBSCRIBE_URL);
+    assert.equal(subs[1].guid, subs[0].guid);
+    assert.equal(subs[1].qimei36, subs[0].qimei36);
     assert.equal(wsOpenDuringCallback, true);
     assert.equal(subs[1].isOpen(), false);
     assert.equal(confirmed.openid, 'oSyzsReal');
@@ -341,6 +370,11 @@ test('GameAssist keeps /syzs/subscribe PING alive across syzs_oauth callback, re
     assert.equal(cbCall.headers.get('user-agent'), SYZS_CLIENT_UA);
     assert.equal(cbCall.headers.get('referer'), SYZS_AUTH_REFERER);
     assert.equal(cbCall.url.searchParams.get('state'), session.oauthState);
+    const cbCookie = cbCall.headers.get('cookie') || '';
+    assert.ok(cbCookie.includes(`guid=${subs[0].guid}`));
+    assert.ok(cbCookie.includes(`syzs_guid=${subs[0].guid}`));
+    assert.ok(cbCookie.includes(`pcyyb_guid=${subs[0].guid}`));
+    assert.ok(cbCookie.includes(`qimei36=${subs[0].qimei36}`));
 
     const refreshed = await gameassistChannel.refresh(session.credentials.gameassist, { jar: new CookieJar(), state: '', timeoutMs: 5000 });
     assert.equal(refreshed.loginBuffer, loginBuffer);
@@ -350,6 +384,7 @@ test('GameAssist keeps /syzs/subscribe PING alive across syzs_oauth callback, re
 test('应用宝和手游助手合法 JSON/HTML 回调可完成换buffer，不重放OAuth或丢掉昵称', async t => {
     for (const channel of ['yyb', 'gameassist']) await t.test(channel, async t => {
         withIsolatedIdentity(t);
+        stubQimeiMinter(t);
         const subs = stubSubscribeOpener(t), calls = [];
         const loginBuffer = makeLoginBuffer();
         mockFetch(t, async url => {
@@ -373,4 +408,99 @@ test('应用宝和手游助手合法 JSON/HTML 回调可完成换buffer，不重
         await service.confirm(session);
         assert.equal(calls.length, 2);
     });
+});
+
+test('isPcQimei36 仅接受 PC 3000 型并拒绝旧拉黑共享值', () => {
+    assert.equal(isPcQimei36('11223344556677889900aabb3000ccddeeff'), true);
+    assert.equal(isPcQimei36('40c13e04ccc4ffd286e095a9300015718618'), false);
+    assert.equal(isPcQimei36('11223344556677889900aabb1000ccddeeff'), false);
+    assert.equal(isPcQimei36('short'), false);
+});
+
+test('openAppstoreSubscribe 按 type=1 -> ack -> PING(type=2) + type=5 -> PONG 完成设备登记', async t => {
+    const guid = '0123456789abcdef0123456789abcdef';
+    const qimei36 = '11223344556677889900aabb3000ccddeeff';
+    const seen = { cookie: '', ua: '', texts: [], pings: [] };
+    const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await new Promise(resolve => wss.once('listening', resolve));
+    t.after(() => new Promise(resolve => wss.close(resolve)));
+
+    wss.on('connection', (ws, req) => {
+        seen.cookie = String(req.headers.cookie || '');
+        seen.ua = String(req.headers['user-agent'] || '');
+        ws.on('message', (data) => {
+            const parsed = JSON.parse(data.toString('utf8'));
+            seen.texts.push(parsed);
+            if (parsed.type === 1) {
+                ws.send(JSON.stringify({ Ret: 0, Msg: 'ok' }));
+            }
+        });
+        ws.on('ping', (data) => {
+            seen.pings.push(JSON.parse(data.toString('utf8')));
+            ws.pong(data);
+        });
+    });
+
+    const port = wss.address().port;
+    const handle = await openAppstoreSubscribe(`ws://127.0.0.1:${port}/pcyyb/subscribe`, guid, qimei36, YYB_CLIENT_UA, 5000, { keepAliveIntervalMs: 0 });
+    t.after(() => handle.close());
+    assert.equal(handle.isOpen(), true);
+    assert.equal(seen.cookie, `guid=${guid}; qimei36=${qimei36}`);
+    assert.equal(seen.ua, YYB_CLIENT_UA);
+    assert.deepEqual(seen.texts[0], { guid, type: 1, qimei36 });
+    assert.deepEqual(seen.pings[0], { guid, type: 2 });
+    // Wait briefly so the type=5 attribute frame sent right after ping arrives on the server.
+    const deadline = Date.now() + 1000;
+    while (seen.texts.length < 2 && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(seen.texts[1].type, 5);
+    assert.equal(seen.texts[1].guid, guid);
+    assert.equal(seen.texts[1].attr.env_info.qimei, qimei36);
+    handle.close();
+    assert.equal(handle.isOpen(), false);
+});
+
+test('openSyzsSubscribe 按 type=1 -> ack -> PING(type=2) + type=5(手游助手画像) -> PONG 完成设备登记', async t => {
+    const guid = 'fedcba9876543210fedcba9876543210';
+    const qimei36 = '00112233445566778899aabbccddeeff0011';
+    const seen = { cookie: '', ua: '', texts: [], pings: [] };
+    const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await new Promise(resolve => wss.once('listening', resolve));
+    t.after(() => new Promise(resolve => wss.close(resolve)));
+
+    wss.on('connection', (ws, req) => {
+        seen.cookie = String(req.headers.cookie || '');
+        seen.ua = String(req.headers['user-agent'] || '');
+        ws.on('message', (data) => {
+            const parsed = JSON.parse(data.toString('utf8'));
+            seen.texts.push(parsed);
+            if (parsed.type === 1) {
+                ws.send(JSON.stringify({ Ret: 0, Msg: 'ok' }));
+            }
+        });
+        ws.on('ping', (data) => {
+            seen.pings.push(JSON.parse(data.toString('utf8')));
+            ws.pong(data);
+        });
+    });
+
+    const port = wss.address().port;
+    const handle = await openSyzsSubscribe(`ws://127.0.0.1:${port}/syzs/subscribe`, guid, qimei36, SYZS_CLIENT_UA, 5000, { keepAliveIntervalMs: 0 });
+    t.after(() => handle.close());
+    assert.equal(handle.isOpen(), true);
+    assert.equal(seen.cookie, `guid=${guid}; qimei36=${qimei36}`);
+    assert.equal(seen.ua, SYZS_CLIENT_UA);
+    assert.deepEqual(seen.texts[0], { guid, type: 1, qimei36 });
+    assert.deepEqual(seen.pings[0], { guid, type: 2 });
+    const deadline = Date.now() + 1000;
+    while (seen.texts.length < 2 && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(seen.texts[1].type, 5);
+    assert.equal(seen.texts[1].guid, guid);
+    assert.equal(seen.texts[1].attr.env_info.androws_version, '6.10.7110.578');
+    assert.equal(seen.texts[1].attr.env_info.qimei, qimei36);
+    handle.close();
+    assert.equal(handle.isOpen(), false);
 });

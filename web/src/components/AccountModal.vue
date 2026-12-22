@@ -9,6 +9,7 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseTextarea from '@/components/ui/BaseTextarea.vue'
 import YybScanLogin from '@/components/YybScanLogin.vue'
+import { useAccountStore } from '@/stores/account'
 import { useUserStore } from '@/stores/user'
 
 const props = defineProps<{
@@ -16,7 +17,11 @@ const props = defineProps<{
   editData?: any
 }>()
 
-const emit = defineEmits(['close', 'saved'])
+const emit = defineEmits<{
+  close: []
+  saved: [accountId?: string]
+}>()
+const accountStore = useAccountStore()
 const userStore = useUserStore()
 const ordinaryUser = computed(() => userStore.userInfo?.role === 'user')
 
@@ -72,7 +77,11 @@ async function addAccount(data: any, isRelogin = false) {
     const id = isRelogin ? props.editData?.id : undefined
     const res = await api.post('/api/accounts', { ...data, ...(id ? { id } : {}), name })
     if (res.data.ok) {
-      emit('saved')
+      const savedId = String(res.data?.data?.accountId || id || res.data?.data?.accounts?.at(-1)?.id || '')
+      await accountStore.fetchAccounts()
+      if (savedId)
+        accountStore.selectAccount(savedId)
+      emit('saved', savedId || undefined)
       close()
       return true
     }
@@ -514,6 +523,7 @@ onBeforeUnmount(() => {
           :account-id="editData?.id ? String(editData.id) : undefined"
           :renewal-only="ordinaryUser && !!editData"
           :save-new-defaults="!ordinaryUser"
+          @saved="savedId => emit('saved', savedId)"
           @close="close"
         />
 

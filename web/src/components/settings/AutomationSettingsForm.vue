@@ -88,6 +88,7 @@ const ranchSupplySwitches = [
   ['ranch_fill_cans', '自动填充库存罐头'],
   ['ranch_market_organic_poop', '集市粑粑兑换有机化肥'],
   ['ranch_market_organic_pinecone', '集市松果兑换有机化肥'],
+  ['ranch_market_discount_pinecone', '集市只买折扣松果化肥'],
 ] as const
 
 const ranchFeedSwitches = [
@@ -116,6 +117,46 @@ const ranchFeedStages = [
   { label: '成长期 · 加速到生产期', value: 'to_production' },
   { label: '成熟期 · 距收获 10 分钟内', value: 'near_harvest' },
 ]
+
+const travelDogStrategyOptions = [
+  { label: '按优先顺序列表（默认）', value: 'priority' },
+  { label: '智能：最快一档随机', value: 'smart' },
+  { label: '全随机：任意空闲宠物', value: 'random' },
+  { label: '固定最快：速度最高优先', value: 'fastest' },
+]
+
+const travelDogStrategy = computed<'priority' | 'smart' | 'random' | 'fastest'>({
+  get: () => {
+    const raw = String(settings.value.automation.travel_auto_dog_strategy || 'priority')
+    return (['priority', 'smart', 'random', 'fastest'].includes(raw) ? raw : 'priority') as 'priority' | 'smart' | 'random' | 'fastest'
+  },
+  set: (value) => {
+    settings.value.automation.travel_auto_dog_strategy = value
+  },
+})
+
+const travelDogStrategyHint = computed(() => {
+  switch (travelDogStrategy.value) {
+    case 'smart':
+      return '在当前可出游且速度最快的一档宠物中随机挑选，均衡累计各宠物游历记录。'
+    case 'random':
+      return '在所有当前可出游宠物中完全随机挑选。'
+    case 'fastest':
+      return '始终选择当前可出游且速度最高的宠物出发，忽略下方优先顺序列表。'
+    default:
+      return ''
+  }
+})
+
+function onRanchSupplyToggle(key: string, value: boolean | undefined) {
+  if (!value)
+    return
+  // 松果全价兑换与只买折扣松果化肥互斥，避免同时开启造成预期偏差
+  if (key === 'ranch_market_discount_pinecone' && settings.value.automation.ranch_market_organic_pinecone)
+    settings.value.automation.ranch_market_organic_pinecone = false
+  else if (key === 'ranch_market_organic_pinecone' && settings.value.automation.ranch_market_discount_pinecone)
+    settings.value.automation.ranch_market_discount_pinecone = false
+}
 
 const ranchFriendsEnabled = computed({
   get: () => settings.value.automation.ranch_friend_enabled !== false,
@@ -275,6 +316,7 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
                 v-model="settings.automation[key]"
                 :label="label"
                 :disabled="key === 'ranch_grass_buy' && !settings.automation.ranch_grass"
+                @update:model-value="onRanchSupplyToggle(key, $event)"
               />
             </div>
           </div>
@@ -420,7 +462,7 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
               <BaseSwitch v-model="settings.automation.daily_report" label="发送运行日报" />
               <div v-if="settings.automation.daily_report" class="auto-inline-field">
                 <BaseInput
-                  v-model="settings.automation.daily_report_hour"
+                  v-model.number="settings.automation.daily_report_hour"
                   type="number"
                   :min="0"
                   :max="23"
@@ -587,7 +629,18 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
             <div class="auto-section-label">
               出发与行囊补购
             </div>
+            <div class="mb-3 space-y-2">
+              <BaseSelect
+                v-model="travelDogStrategy"
+                label="出游宠物选择策略"
+                :options="travelDogStrategyOptions"
+              />
+              <p v-if="travelDogStrategyHint" class="auto-meta">
+                {{ travelDogStrategyHint }}
+              </p>
+            </div>
             <TravelPetPriority
+              v-if="travelDogStrategy === 'priority'"
               v-model="settings.automation.travel_auto_dog_priority"
               :account-id="accountId"
               :connected="connected"
@@ -834,8 +887,13 @@ const closeFriendTargetCount = computed(() => (settings.value.automation.close_f
               <div class="auto-row">
                 <BaseSwitch v-model="settings.automation.rare_shop_only_uncollected" label="仅购买超变图鉴待解锁种子" />
               </div>
-              <div class="auto-row">
-                <BaseInput v-model="settings.automation.rare_shop_daily_gold" type="number" :min="0" :max="1000000000" label="每日金币预算（0 暂停购买）" />
+              <div class="auto-row auto-row--expandable">
+                <div class="auto-inline-field space-y-1.5">
+                  <BaseInput v-model.number="settings.automation.rare_shop_daily_gold" type="number" :min="0" :max="1000000000" label="每日金币预算（0 暂停购买）" />
+                  <p v-if="!Number(settings.automation.rare_shop_daily_gold)" class="auto-meta text-amber-600 dark:text-amber-400" role="status">
+                    当前每日金币预算为 0，不会自动购买；请填写大于 0 的预算后保存。
+                  </p>
+                </div>
               </div>
             </template>
           </div>

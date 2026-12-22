@@ -46,6 +46,7 @@ let pushCheckAt = Infinity;
 let scheduledAt = Infinity;
 let wakeQueued = false;
 let nextOrdinaryPushAt = 0;
+let lastFertilizerBuySignature = '';
 
 const ripeGuardLands = new Set<number>();
 let guardHasLandSnapshot = false;
@@ -851,20 +852,31 @@ function refreshFarmCheckLoop(delayMs: number = 200): void {
         farmScheduler.clear('farm_plant_continue');
         schedulePlantContinuation(farmLoopGeneration, automaticPlantPacing, delayMs);
     }
+    startFertilizerBuyCheckTimer();
     scheduleNextFarmCheck(delayMs);
 }
 
 // ============ 化肥自动购买定时检测 ============
 function startFertilizerBuyCheckTimer(): void {
-    farmScheduler.clear('fertilizer_buy_check');
+    const buyOrganic = isAutomationOn('fertilizer_buy_organic');
+    const buyNormal = isAutomationOn('fertilizer_buy_normal');
 
     // 检查是否有开启的化肥购买功能
-    if (!isAutomationOn('fertilizer_buy_organic') && !isAutomationOn('fertilizer_buy_normal')) {
+    if (!buyOrganic && !buyNormal) {
+        if (lastFertilizerBuySignature || farmScheduler.has('fertilizer_buy_check')) {
+            stopFertilizerBuyCheckTimer();
+        }
         return;
     }
 
     // 设置定时检测
     const intervalMinutes: number = getFertilizerBuyCheckIntervalMinutes();
+    const signature = `${buyOrganic ? 1 : 0}:${buyNormal ? 1 : 0}:${intervalMinutes}`;
+    if (signature === lastFertilizerBuySignature && farmScheduler.has('fertilizer_buy_check')) {
+        return;
+    }
+    farmScheduler.clear('fertilizer_buy_check');
+    lastFertilizerBuySignature = signature;
     const intervalMs: number = intervalMinutes * 60 * 1000;
 
     farmScheduler.setIntervalTask('fertilizer_buy_check', intervalMs, () => {
@@ -883,6 +895,7 @@ function startFertilizerBuyCheckTimer(): void {
 }
 
 function stopFertilizerBuyCheckTimer(): void {
+    lastFertilizerBuySignature = '';
     farmScheduler.clear('fertilizer_buy_check');
     log('农场', '化肥自动购买检测定时器已停止', {
         module: 'farm',

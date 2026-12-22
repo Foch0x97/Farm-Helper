@@ -22,7 +22,15 @@ export class MultiChannelLoginService extends WxLoginService {
             const oauth = await impl.buildOAuth();
             try {
                 const jar = new CookieJar();
-                if (oauth.cookies) seedDeviceCookies(jar, oauth.cookies);
+                if (oauth.cookies) {
+                    if (oauth.cookieDomain) {
+                        for (const [name, value] of Object.entries(oauth.cookies)) {
+                            jar.set(oauth.cookieDomain, name, value);
+                        }
+                    } else {
+                        seedDeviceCookies(jar, oauth.cookies);
+                    }
+                }
                 const page = await httpRequest(oauth.url, jar, { headers: oauth.headers });
                 const uuid = /\/connect\/qrcode\/([^"'>\s]+)/.exec(page.body.toString('utf8'))?.[1];
                 if (page.status !== 200 || !uuid) {

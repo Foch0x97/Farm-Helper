@@ -6,14 +6,18 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import GameSpaceSwitch from '@/components/GameSpaceSwitch.vue'
 import ThemeSwitcher from '@/components/ThemeSwitcher.vue'
+import UserEntitlementStrip from '@/components/UserEntitlementStrip.vue'
 import { allMenuRoutes } from '@/router/menu'
 import { useAppStore } from '@/stores/app'
 import { useNotificationStore } from '@/stores/notifications'
+import { useUserStore } from '@/stores/user'
 
 const route = useRoute()
 const appStore = useAppStore()
 const notificationStore = useNotificationStore()
+const userStore = useUserStore()
 const isDesktop = useMediaQuery('(min-width: 1024px)')
+const isOrdinaryUser = computed(() => userStore.userInfo?.role === 'user')
 const { sidebarOpen, sidebarCollapsed } = storeToRefs(appStore)
 const currentPage = computed(() => allMenuRoutes.find(item => item.name === route.name))
 const navigationExpanded = computed(() => isDesktop.value ? !sidebarCollapsed.value : sidebarOpen.value)
@@ -44,6 +48,11 @@ function toggleNavigation() {
     </div>
     <div class="page-context">
       <GameSpaceSwitch />
+      <UserEntitlementStrip
+        v-if="!isDesktop && isOrdinaryUser"
+        variant="header"
+        @redeem="appStore.voucherRedeemOpen = true"
+      />
     </div>
     <div class="flex shrink-0 items-center gap-1">
       <NButton v-if="!isDesktop" id="app-navigation-toggle" quaternary circle aria-controls="app-sidebar" :aria-expanded="navigationExpanded" :aria-label="navigationToggleLabel" :title="navigationToggleLabel" @click="toggleNavigation">

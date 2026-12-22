@@ -8,7 +8,7 @@ import { getShinePanel } from './shine';
 import { getLab } from './lab';
 export {};
 
-const { RANCH_SWITCH_KEYS, RANCH_MARKET_SWITCH_KEYS, RANCH_MARKET_SWITCH_BY_CURRENCY, RANCH_NEAR_HARVEST_MS, isRanchMarketEnabled, ranchPatrolBounds, ranchQuietMinutesRemaining } = require('../../config/ranch-automation');
+const { RANCH_SWITCH_KEYS, RANCH_MARKET_ALL_KEYS, RANCH_MARKET_SWITCH_BY_CURRENCY, RANCH_MARKET_DISCOUNT_PINECONE_KEY, RANCH_NEAR_HARVEST_MS, isRanchMarketEnabled, ranchPatrolBounds, ranchQuietMinutesRemaining } = require('../../config/ranch-automation');
 const { getAutomation, getRanchFriendBlacklist } = require('../../models/store');
 const { inScene, isUnlocked } = require('./transport');
 const { loadRaw, isPendingShed, shedAwaitingActivation, snapshot, inventory, catalog, market, readMarketRotation, balance } = require('./state');
@@ -48,11 +48,26 @@ const PATROL_SLICE_MS = 5000;
 const SCENE_REENTRY_MS = 20_000;
 const FRIEND_STATUS_FRESH_MS = 10_000;
 const FRIEND_ENTRY_RETRY_MS = 30 * 60_000;
-const MARKET_EXCHANGES = [
-    { currencyId: 7002, rewardPriority: [80012, 80011], minBalance: 3n },
-    { currencyId: 1008, rewardPriority: [80013, 80012, 80011], minBalance: 1n },
-    { currencyId: 1007, rewardPriority: [] as number[], minBalance: 1n },
-].map(exchange => ({ ...exchange, key: RANCH_MARKET_SWITCH_BY_CURRENCY[exchange.currencyId] }));
+const MARKET_EXCHANGES: Array<{
+    key: string;
+    currencyId: 7002 | 1008 | 1007;
+    rewardPriority: number[];
+    minBalance: bigint;
+    discountedOnly: boolean;
+}> = [
+    ...[
+        { currencyId: 7002 as const, rewardPriority: [80012, 80011], minBalance: 3n },
+        { currencyId: 1008 as const, rewardPriority: [80013, 80012, 80011], minBalance: 1n },
+        { currencyId: 1007 as const, rewardPriority: [80013, 80012, 80011], minBalance: 1n },
+    ].map(exchange => ({ ...exchange, key: RANCH_MARKET_SWITCH_BY_CURRENCY[exchange.currencyId], discountedOnly: false })),
+    {
+        key: RANCH_MARKET_DISCOUNT_PINECONE_KEY,
+        currencyId: 1008 as const,
+        rewardPriority: [80013, 80012, 80011],
+        minBalance: 1n,
+        discountedOnly: true,
+    },
+];
 type MarketRotation = { periodDay: string; roundIndex: number; startsAt: number; endsAt: number; present: boolean };
 let marketCheckPending = true;
 let marketRunId = 0;
@@ -156,7 +171,7 @@ const due = (state: any) => !state.doneToday && Date.now() >= (state.nextCheckAt
 const FRIEND_SWITCH_KEYS = new Set(['ranch_friend_enabled', ...Object.values(FRIEND_CONTROLS)]);
 const OCCASIONAL_OWN_SWITCHES = new Set([
     'ranch_task', 'ranch_illustrated', 'ranch_share', 'ranch_daily_benefit', 'ranch_activate_shed',
-    'ranch_grass_buy', 'ranch_market_organic', ...RANCH_MARKET_SWITCH_KEYS,
+    'ranch_grass_buy', 'ranch_market_organic', ...RANCH_MARKET_ALL_KEYS,
 ]);
 
 function quietUntil(auto: RanchAutomationConfig, now: number): number {
@@ -476,10 +491,14 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                         current = await market(raw);
                     }
                     if (current && marketIsOpen(rotation) && current.opened && current.present && sameMarketRound(current, rotation)) {
-                        for (const { key, currencyId, rewardPriority } of MARKET_EXCHANGES) {
+                        for (const { key, currencyId, rewardPriority, discountedOnly } of MARKET_EXCHANGES) {
                             if (!enabled(key)) continue;
+                            if (discountedOnly && enabled(RANCH_MARKET_SWITCH_BY_CURRENCY[currencyId])) continue;
                             const goods = current.goods.filter((entry: any) => entry.available && Number(entry.price.id) === currencyId
-                                && BigInt(entry.price.count) > 0n && (getAutomation().ranch_market_all_goods || rewardPriority.includes(Number(entry.reward.id))));
+                                && BigInt(entry.price.count) > 0n
+                                && (discountedOnly
+                                    ? entry.discounted === true && rewardPriority.includes(Number(entry.reward.id))
+                                    : (getAutomation().ranch_market_all_goods || rewardPriority.includes(Number(entry.reward.id)))));
                             goods.sort((a: any, b: any) => rewardPriority.indexOf(Number(a.reward.id)) - rewardPriority.indexOf(Number(b.reward.id)));
                             for (const good of goods) {
                                 while (enabled(key) && good.remaining !== 0 && marketIsOpen(rotation)) {
