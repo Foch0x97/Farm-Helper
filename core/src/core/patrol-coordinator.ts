@@ -68,7 +68,7 @@ export function createPatrolCoordinator(timer: Pick<Scheduler, 'clear' | 'setTim
             }
             const state = ranchAutomation.getRoutineState();
             if (state.doneToday || Date.now() < state.nextCheckAt) return;
-            await runWithRequestClass('friend', () => ranchAutomation.run({
+            await runWithRequestClass('farm', () => ranchAutomation.run({
                 accountKey: lifecycle.accountKey(),
                 farmDeadline: () => Math.min(nextFarmRunAt, friendTaskRunning ? Date.now() : nextFriendDeadline()),
                 canContinue: () => lifecycle.isReady() && !lifecycle.isPaused() && isCurrent(run, generation) && isGatewayHealthyForBusiness(getGatewayLoad()),

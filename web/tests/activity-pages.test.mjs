@@ -42,7 +42,7 @@ test('general settings and configuration have independent tabs and legacy links 
 })
 
 test('ranch strategy and automation tabs save only their own account settings', async () => {
-  const account = { currentAccountId: ref('ranch-account') }
+  const account = { accounts: ref([{ id: 'ranch-account' }]), currentAccountId: ref('ranch-account') }
   const initial = {
     ranch_strategy: 'bag_priority', ranch_bag_fallback: 'level',
     ranch_check_min_seconds: 40, ranch_check_max_seconds: 60,
@@ -65,7 +65,8 @@ test('ranch strategy and automation tabs save only their own account settings', 
     '@/stores/account': { useAccountStore: () => account },
     '@/stores/setting': { useSettingStore: () => settingStore },
     '@/stores/status': { useStatusStore: () => ({ currentAccountConnected: ref(false) }) },
-    '@/stores/toast': { useToastStore: () => ({ success() {} }) },
+    '@/stores/toast': { useToastStore: () => ({ success() {}, warning() {} }) },
+    '@/utils/bulk-account-settings': loadSource('../src/utils/bulk-account-settings.ts', {}),
   }).default
   async function savePanel(panel, field, value) {
     const scope = effectScope()

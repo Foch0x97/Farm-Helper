@@ -156,7 +156,7 @@ function facilityMeter(f: any) {
             <div class="account-identity">
               <div class="account-identity__avatar">
                 <img v-if="avatar && avatar !== failedAvatar" :key="avatar" :src="avatar" alt="" width="76" height="76" @error="failedAvatar = avatar">
-                <span v-else class="i-carbon-user-avatar" aria-hidden="true" />
+                <img v-else src="/icon.png" alt="" width="76" height="76">
               </div>
               <div class="account-identity__text">
                 <p class="account-identity__status">

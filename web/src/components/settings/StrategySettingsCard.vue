@@ -5,7 +5,9 @@ withDefaults(defineProps<{
   icon: string
   tone?: 'green' | 'blue' | 'violet' | 'amber'
   description?: string
-}>(), { tone: 'green' })
+  summary?: string
+  summaryActive?: boolean
+}>(), { tone: 'green', summary: '', summaryActive: false })
 </script>
 
 <template>
@@ -14,7 +16,7 @@ withDefaults(defineProps<{
       <span class="strategy-card__icon h-9 w-9 flex shrink-0 items-center justify-center rounded-lg" aria-hidden="true">
         <span class="text-xl" :class="icon" />
       </span>
-      <div>
+      <div class="min-w-0 flex-1">
         <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
           {{ title }}
         </h4>
@@ -22,7 +24,9 @@ withDefaults(defineProps<{
           {{ description }}
         </p>
       </div>
-      <span v-if="collapsible" class="strategy-card__disclosure" aria-hidden="true" />
+      <span v-if="collapsible && summary" class="strategy-card__pill" :class="{ 'is-active': summaryActive }">
+        {{ summary }}
+      </span>
     </component>
     <div class="space-y-4">
       <slot />
@@ -86,7 +90,24 @@ withDefaults(defineProps<{
   outline-offset: 6px;
   border-radius: 4px;
 }
-.strategy-card__disclosure::after {
+.strategy-card__pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--ui-bg-soft);
+  color: var(--ui-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.strategy-card__pill.is-active {
+  color: var(--ui-primary);
+  background: var(--ui-primary-soft);
+}
+.strategy-card--collapsible .strategy-card__heading::after {
   content: '＋';
   position: absolute;
   right: 0;
@@ -96,7 +117,7 @@ withDefaults(defineProps<{
   font-size: 20px;
   line-height: 1;
 }
-.strategy-card--collapsible[open] .strategy-card__disclosure::after {
+.strategy-card--collapsible[open] .strategy-card__heading::after {
   content: '−';
 }
 @media (max-width: 1023px) {

@@ -4,6 +4,9 @@ import api, { getApiErrorMessage } from '@/api'
 import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
+import { useToastStore } from '@/stores/toast'
+
+const toast = useToastStore()
 
 const data = ref<any>(null)
 const loading = ref(false)
@@ -31,6 +34,7 @@ async function setMode(value: boolean) {
     if (!r.data.ok)
       throw new Error(r.data.error)
     await load()
+    toast.success(value ? '已启用低内存模式（立即生效）' : '已关闭低内存模式（立即生效）')
   }
   catch (e) {
     error.value = getApiErrorMessage(e)
@@ -52,7 +56,7 @@ onMounted(load)
     </SettingsSectionHeader><p v-if="error" class="feature-error" role="alert">
       {{ error }}
     </p><template v-if="data">
-      <BaseSwitch framed :model-value="data.preferences.lowMemory" :disabled="loading" label="低内存模式" @update:model-value="setMode($event === true)" /><p class="feature-muted">
+      <BaseSwitch framed :model-value="data.preferences.lowMemory" :disabled="loading" label="低内存模式（切换即生效）" @update:model-value="setMode($event === true)" /><p class="feature-muted">
         启用后，每个账号与全局保留最近 200 条内存日志，后台状态推送间隔延长至 30 秒。自动任务和心跳间隔保持配置值。
       </p><div class="feature-grid">
         <article class="feature-item">

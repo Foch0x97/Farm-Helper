@@ -49,7 +49,7 @@ onMounted(load)
 <template>
   <section class="farm-card rounded-lg p-4 space-y-4">
     <SettingsSectionHeader title="本地 NapCat 扫码" icon="i-carbon-qr-code" />
-    <BaseSwitch v-model="form.qqQrLogin" label="允许使用本地 NapCat 扫码" />
+    <BaseSwitch v-model="form.qqQrLogin" framed label="允许使用本地 NapCat 扫码" />
     <BaseInput v-model="form.napCatEndpoint" label="NapCat 授权网关地址" placeholder="http://127.0.0.1:8787" />
     <BaseInput v-model="form.napCatSignature" type="password" label="接口签名" :placeholder="hasSignature ? '已配置，留空保留' : '填写网关的 API_SIGNING_SECRET'" autocomplete="new-password" />
     <p class="text-sm opacity-70">

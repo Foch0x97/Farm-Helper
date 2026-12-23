@@ -121,8 +121,10 @@ function getPlantCollectionMutations(plant: any, currentPhase: any): any[] {
 // 乌云必须以 interaction_uses / interaction_targets 的实时记录为准；field_40={8,1} 只是清理后仍保留的历史。
 const OWNER_CLEANABLE_INTERACTION_ITEM_IDS = new Set(['301101', '301102', '5006']);
 
-// 5005 青蛙是农场级事件，不绑定某一块土地；清理时通过 FarmingRequest.field 5 发送。
-const OWNER_CLEANABLE_FARM_SOCIAL_EVENT_ITEM_IDS = new Set(['5005']);
+// 5005 青蛙、6011 小兔子、6012 发疯大葱是农场级互动事件；清理时通过 FarmingRequest.field 5 发送。
+const OWNER_CLEANABLE_FARM_SOCIAL_EVENT_ITEM_IDS = new Set(['5005', '6011', '6012']);
+// 6001 玉兔望月、6002 花好月圆为烟花，清理即点燃，需独立开关控制。
+const OWNER_IGNITABLE_FIREWORK_EVENT_ITEM_IDS = new Set(['6001', '6002']);
 
 const QIXI_DEW_ITEM_ID = '301103';
 const QIXI_MUTANT_CONFIG_ID = '13';
@@ -154,13 +156,20 @@ function getInteractionItemMetadata(itemId: string): { name: string; activityId:
     };
 }
 
-function getCleanableFarmSocialEventItemIds(eventsOrReply: any): number[] {
+function getCleanableFarmSocialEventItemIds(
+    eventsOrReply: any,
+    options: { includeFireworks?: boolean; onlyFireworks?: boolean } = {},
+): number[] {
     const events: any[] = Array.isArray(eventsOrReply)
         ? eventsOrReply
         : (Array.isArray(eventsOrReply?.social_events) ? eventsOrReply.social_events : []);
     return [...new Set(events
         .map((event: any) => normalizePositiveId(event?.item_id))
-        .filter((itemId: string) => OWNER_CLEANABLE_FARM_SOCIAL_EVENT_ITEM_IDS.has(itemId))
+        .filter((itemId: string) => {
+            if (options.onlyFireworks) return OWNER_IGNITABLE_FIREWORK_EVENT_ITEM_IDS.has(itemId);
+            if (OWNER_CLEANABLE_FARM_SOCIAL_EVENT_ITEM_IDS.has(itemId)) return true;
+            return options.includeFireworks === true && OWNER_IGNITABLE_FIREWORK_EVENT_ITEM_IDS.has(itemId);
+        })
         .map((itemId: string) => Number(itemId)))];
 }
 
@@ -172,13 +181,15 @@ function buildFarmSocialEventDetails(eventsOrReply: any): any[] {
         const itemId = normalizePositiveId(event?.item_id);
         if (!itemId) return null;
         const metadata = getInteractionItemMetadata(itemId);
+        const isFirework = OWNER_IGNITABLE_FIREWORK_EVENT_ITEM_IDS.has(itemId);
         return {
             itemId,
             itemName: metadata.name,
             activityId: metadata.activityId,
             visitorGid: normalizePositiveId(event?.visitor_gid),
             occurredAt: int64String(event?.timestamp),
-            cleanable: OWNER_CLEANABLE_FARM_SOCIAL_EVENT_ITEM_IDS.has(itemId),
+            isFirework,
+            cleanable: OWNER_CLEANABLE_FARM_SOCIAL_EVENT_ITEM_IDS.has(itemId) || isFirework,
         };
     }).filter(Boolean);
 }

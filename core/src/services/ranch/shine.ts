@@ -1,4 +1,4 @@
-import { SHINE_GIFT_ITEM_ID, shineCubs } from '../../config/ranch-shine';
+import { SHINE_GIFT_ITEM_ID, shineAnimalById, shineCubs } from '../../config/ranch-shine';
 
 const { rpc } = require('./transport');
 const { animalMap, itemDto, error, positiveCount, positiveId, quantity, signature } = require('./model');
@@ -65,8 +65,15 @@ export async function getShinePanel(bag: any) {
 
 export function isShineAdult(item: any) {
     const product = item?.item_detail?.ranch_product;
-    const cub = shineCubs.get(Number(product?.shine_cub_item_id));
-    return product?.shine?.active === 2 && !!cub && Number(product.src_animal_id) === cub.id && Number(item.id) === cub.product_item.id;
+    if (product?.shine?.active !== 2) return false;
+    const srcAnimalId = Number(product?.src_animal_id);
+    const cubId = Number(product?.shine_cub_item_id);
+    const cub = shineCubs.get(cubId) || shineAnimalById.get(srcAnimalId);
+    if (!cub || srcAnimalId !== cub.id) return false;
+    const validCubIds = new Set([cub.shineCubItemId, cub.cub_item_id, cub.giantCubItemId].filter(id => id > 0));
+    if (cubId > 0 && !validCubIds.has(cubId)) return false;
+    const itemId = Number(item.id);
+    return itemId === cub.product_item.id || (cub.giantProductItemId > 0 && itemId === cub.giantProductItemId);
 }
 
 export async function planShineAction(action: string, input: any, bag: any) {

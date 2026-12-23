@@ -9,6 +9,8 @@ const SHOP_SERVICE = 'gamepb.shoppb.ShopService';
 const IAA_SERVICE = 'gamepb.iaapb.IaaService';
 const RARE_SHOP_ID = 8;
 const AD_UNIT_ID = 10002;
+const AD_PERIOD_USED_CODE = 1004019;
+const AD_NOT_COMPLETED_CODE = 1044006;
 const BUY_SOURCE = 1;
 
 let operationTail: Promise<void> = Promise.resolve();
@@ -21,6 +23,17 @@ function serialize<T>(operation: () => Promise<T>): Promise<T> {
 
 function businessError(code: string, message: string): Error {
     return Object.assign(new Error(message), { code });
+}
+
+function mapAdError(error: any): never {
+    const code = Number(error?.code);
+    if (code === AD_PERIOD_USED_CODE) {
+        throw businessError('RARE_SHOP_AD_PERIOD_USED', '本周期看广告刷新次数已用完，下一轮货架刷新后再试');
+    }
+    if (code === AD_NOT_COMPLETED_CODE) {
+        throw businessError('RARE_SHOP_AD_NOT_COMPLETED', '广告未观看完成，无法刷新稀有商店；请手动观看广告');
+    }
+    throw error;
 }
 
 function decodeShop(reply: any): any {
@@ -88,11 +101,9 @@ async function refreshWithAd(): Promise<any> {
         if (before.adRemaining <= 0) throw businessError('RARE_SHOP_AD_PERIOD_USED', '本轮刷新次数已用完');
         let token: string;
         try { token = await requestAd(); }
-        catch (error: any) {
-            if (Number(error.code) === 1004019) throw businessError('RARE_SHOP_AD_PERIOD_USED', '本轮刷新次数已用完');
-            throw error;
-        }
-        await reportAd(token);
+        catch (error: any) { mapAdError(error); }
+        try { await reportAd(token); }
+        catch (error: any) { mapAdError(error); }
         const deadline = Date.now() + 12_000;
         do {
             const after = await getShopInfo();
@@ -183,6 +194,8 @@ async function buySlot(indexInput: unknown, countInput: unknown, expected?: any,
 module.exports = {
     RARE_SHOP_ID,
     AD_UNIT_ID,
+    AD_PERIOD_USED_CODE,
+    AD_NOT_COMPLETED_CODE,
     GOLD_ITEM_ID: 1001,
     DIAMOND_ITEM_ID: 1004,
     BUY_SOURCE,

@@ -59,7 +59,7 @@ onMounted(() => {
       <p v-if="error" role="alert" class="feature-error">
         {{ error }}
       </p>
-      <div class="flex flex-wrap gap-3">
+      <div class="grid grid-cols-1 gap-3 lg:grid-cols-3 sm:grid-cols-2">
         <BaseSwitch :model-value="preferences.announcementPush === true" :disabled="loading || busy || !ready" framed label="推送公告" @update:model-value="savePreference('announcementPush', $event === true)" />
         <BaseSwitch v-for="option in options" :key="option.key" :model-value="preferences.notificationTypes?.[option.key] !== false" :disabled="loading || busy || !ready" framed :label="option.label" @update:model-value="savePreference(option.key, $event === true)" />
       </div>

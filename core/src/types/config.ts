@@ -8,9 +8,10 @@ export type PlantingStrategy =
   | 'max_fert_exp'
   | 'max_profit'
   | 'max_fert_profit'
-  | 'bag_priority';
+  | 'bag_priority'
+  | 'bag_smart';
 
-export type BagSeedFallbackStrategy = Exclude<PlantingStrategy, 'bag_priority'>;
+export type BagSeedFallbackStrategy = Exclude<PlantingStrategy, 'bag_priority' | 'bag_smart'>;
 
 export type FertilizerMode = 'both' | 'normal' | 'organic' | 'smart' | 'none' | 'normal_ripen' | 'organic_ripen';
 
@@ -52,6 +53,9 @@ export interface AutomationConfig extends RanchAutomationConfig {
   fertilizer_buy_organic: boolean;
   fertilizer_buy_normal: boolean;
   mystery_shop_auto_buy: boolean;
+  mystery_shop_buy_types?: ('seed' | 'fertilizer' | 'golden_bug')[];
+  mystery_shop_seed_tiers?: number[];
+  mystery_shop_seed_ids?: number[];
   mystery_shop_allow_gold: boolean;
   mystery_shop_allow_coupon: boolean;
   mystery_shop_allow_gold_bean: boolean;
@@ -68,7 +72,10 @@ export interface AutomationConfig extends RanchAutomationConfig {
   fertilizer_land_types: FertilizerLandType[];
   fertilizer_smart_seconds: number;
   skip_own_weed_bug: boolean;
+  farm_auto_clean_interaction_items?: boolean;
+  farm_auto_ignite_fireworks?: boolean;
   show_manual_fertilizer: boolean;
+  qingmei_auto_daily_seed?: boolean;
   travel_auto_enabled?: boolean;
   travel_auto_claim_initial?: boolean;
   travel_auto_claim_letter?: boolean;

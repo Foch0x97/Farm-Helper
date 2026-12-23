@@ -915,7 +915,7 @@ async function copyToken() {
 }
 
 .sidebar-brand {
-  min-height: 64px;
+  min-height: 54px;
   gap: 6px;
   padding-inline: 14px;
   border: 0;
@@ -974,7 +974,7 @@ async function copyToken() {
 
 .sidebar-section {
   border: 0;
-  padding: 0 14px 10px;
+  padding: 0 14px 6px;
 }
 
 .sidebar-control {
@@ -982,7 +982,7 @@ async function copyToken() {
   border-radius: 10px;
   color: var(--ui-ink);
   background: transparent;
-  min-height: 54px;
+  min-height: 48px;
   transition: background-color 0.15s ease;
 }
 
@@ -1015,27 +1015,27 @@ async function copyToken() {
 .sidebar-nav {
   min-height: 0;
   flex: 1 1 auto;
-  padding: 0 12px 16px;
+  padding: 0 12px 10px;
 }
 
 .sidebar-group-label {
   margin: 0;
-  padding: 10px 12px 8px;
+  padding: 6px 12px 4px;
   color: var(--ui-muted);
   font-size: 11px;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.4;
 }
 
 .sidebar-nav-group + .sidebar-nav-group {
-  margin-top: 12px;
+  margin-top: 8px;
 }
 
 .sidebar-nav__link {
-  min-height: 38px;
-  padding: 8px 12px;
+  min-height: 34px;
+  padding: 6px 12px;
   font-size: 13px;
-  margin-bottom: 3px;
+  margin-bottom: 2px;
 }
 
 nav a:hover {

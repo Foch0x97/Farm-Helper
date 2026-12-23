@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import ActivityBackBar from '@/components/activity/ActivityBackBar.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import JourneyRewards from '@/components/JourneyRewards.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -8,6 +9,10 @@ import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useAccountResource } from '@/composables/useAccountResource'
 import { useToastStore } from '@/stores/toast'
 import { formatClaimToast } from '@/utils/reward-toast'
+
+const emit = defineEmits<{
+  back: []
+}>()
 
 const { accountId, data: pass, loading, error, busy, load, act } = useAccountResource<any>('/api/activity-center/travel/pass')
 const toast = useToastStore()
@@ -84,6 +89,19 @@ watch(accountId, (id) => {
   void loadJourneyAutomation(id)
 }, { immediate: true })
 
+const endTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+const journeySubtitle = computed(() => {
+  if (pass.value?.endTime)
+    return `限时活动 · 结束时间 ${endTimeFormatter.format(Number(pass.value.endTime) * 1000)}`
+  return '限时活动 · 完成后可在此领取战令档位奖励'
+})
 const nextTarget = computed(() => (pass.value?.tiers || []).flatMap((tier: any) => tier.conditions || []).map((condition: any) => Number(condition.target)).filter((value: number) => value > Number(pass.value?.progress || 0)).sort((a: number, b: number) => a - b)[0] || Number(pass.value?.progress || 0))
 const unlockPrice = computed(() => (pass.value?.costs || []).map((cost: any) => `${cost.name || '道具'} ×${Number(cost.count || 0).toLocaleString('zh-CN')}`).join('、'))
 const claimedTierCount = computed(() => (pass.value?.tiers || []).filter((tier: any) => tier.freeClaimed && (!pass.value?.unlocked || tier.premiumClaimed || tier.state === 3)).length)
@@ -130,103 +148,88 @@ async function execute() {
 </script>
 
 <template>
-  <section class="feature-surface" aria-label="川蜀纪行">
-    <header class="feature-heading">
-      <div class="journey-title">
-        <img src="/activity-assets/chuanshu/journey-icon.png" alt="" width="52" height="52">
-        <div class="min-w-0">
-          <h2>川蜀纪行</h2>
-          <p v-if="pass?.endTime" class="feature-muted">
-            限时活动 · 结束时间 {{ new Date(pass.endTime * 1000).toLocaleString('zh-CN', { hour12: false }) }}
-          </p>
-          <p v-else class="feature-muted">
-            限时活动 · 完成后可在此领取战令档位奖励
-          </p>
-        </div>
-      </div>
-      <BaseButton variant="secondary" :loading="loading" :disabled="busy" @click="load">
-        刷新
-      </BaseButton>
-    </header>
-    <p v-if="error" role="alert" class="feature-error">
-      {{ error }}
-    </p>
-
-    <div class="journey-auto-bar">
-      <BaseSwitch
-        :model-value="autoClaimPass"
-        label="自动领取川蜀纪行战令"
-        :disabled="!accountId || !autoLoaded || autoSaving"
-        @update:model-value="toggleAutoClaimPass"
-      />
-    </div>
-
-    <template v-if="pass">
-      <div class="journey-progress">
-        <strong>{{ pass.level }} 级</strong>
-        <span>进度 {{ Number(pass.progress || 0).toLocaleString('zh-CN') }} / {{ Number(nextTarget || 0).toLocaleString('zh-CN') }}</span>
-        <span class="feature-muted">共 {{ pass.tiers?.length || 0 }} 档 · 已领 {{ claimedTierCount }} 档 · 可领 {{ pass.claimable?.length || 0 }} 档</span>
-        <progress :value="pass.progress" :max="nextTarget || 1" aria-label="川蜀纪行成长进度" />
-      </div>
-      <div class="feature-actions">
-        <BaseButton :disabled="busy || loading || !pass.claimable?.length" @click="pending = { account: accountId, action: 'claim' }">
-          {{ pass.claimable?.length ? `一键领取 (${pass.claimable.length} 档)` : '一键领取' }}
+  <div class="page-stack space-y-4">
+    <ActivityBackBar
+      back-label="返回农场活动"
+      icon="/activity-assets/chuanshu/journey-icon.png"
+      title="川蜀纪行"
+      :subtitle="journeySubtitle"
+      @back="emit('back')"
+    >
+      <template #actions>
+        <BaseButton variant="secondary" size="sm" :loading="loading" :disabled="busy" @click="load">
+          刷新
         </BaseButton>
-        <BaseButton v-if="!pass.unlocked" variant="secondary" :disabled="busy || loading || !pass.costs?.length || pass.canUnlock === false" @click="pending = { account: accountId, action: 'unlock', costs: pass.costs.map((cost: any) => ({ id: cost.id, count: cost.count })) }">
-          解锁进阶 · {{ unlockPrice || '价格待同步' }}
-        </BaseButton>
-        <span v-else class="feature-muted">进阶奖励已解锁</span>
-      </div>
-      <p v-if="!pass.tiers?.length" class="feature-muted">
-        当前账号暂无活动档位，请刷新或在游戏内确认开放条件。
+      </template>
+    </ActivityBackBar>
+
+    <section class="feature-surface" aria-label="川蜀纪行">
+      <p v-if="error" role="alert" class="feature-error">
+        {{ error }}
       </p>
-      <div v-else class="journey-table" role="table" aria-label="川蜀纪行等级奖励">
-        <div class="journey-row journey-row--head" role="row">
-          <span role="columnheader">等级</span>
-          <span role="columnheader">免费奖励</span>
-          <span role="columnheader">进阶奖励</span>
-          <span role="columnheader">领取</span>
-        </div>
-        <div v-for="tier in pass.tiers" :key="tier.id" class="journey-row" role="row">
-          <div class="journey-level" role="cell">
-            <strong>{{ tier.id }} 档</strong>
-            <small v-if="tierTarget(tier)" class="feature-muted">{{ tierTarget(tier).toLocaleString('zh-CN') }} 分</small>
-          </div>
-          <div class="journey-cell" data-label="免费奖励" role="cell">
-            <span class="journey-cell__label">免费奖励</span>
-            <JourneyRewards :rewards="tier.freeRewards || []" :state="rewardState(tier, false)" />
-          </div>
-          <div class="journey-cell" data-label="进阶奖励" role="cell">
-            <span class="journey-cell__label">进阶奖励</span>
-            <JourneyRewards :rewards="tier.premiumRewards || []" :state="rewardState(tier, true)" />
-          </div>
-          <div class="journey-action" role="cell">
-            <BaseButton size="sm" :disabled="!canClaimTier(tier)" :title="pass.claimable?.length > 1 ? '当前接口会领取全部可领等级，请使用一键领取' : undefined" @click="claimTier(tier)">
-              领取
-            </BaseButton>
-          </div>
-        </div>
+
+      <div class="journey-auto-bar">
+        <BaseSwitch
+          :model-value="autoClaimPass"
+          label="自动领取川蜀纪行战令"
+          :disabled="!accountId || !autoLoaded || autoSaving"
+          @update:model-value="toggleAutoClaimPass"
+        />
       </div>
-    </template>
-    <ConfirmModal :show="!!pending" :title="pending?.action === 'unlock' ? '解锁川蜀纪行进阶奖励' : '领取川蜀纪行奖励'" :message="pending?.action === 'unlock' ? `确认消耗 ${unlockPrice} 解锁进阶奖励？` : '领取当前账号所有已达成的奖励。'" :loading="busy" @cancel="pending = null" @confirm="execute" />
-  </section>
+
+      <template v-if="pass">
+        <div class="journey-progress">
+          <strong>{{ pass.level }} 级</strong>
+          <span>进度 {{ Number(pass.progress || 0).toLocaleString('zh-CN') }} / {{ Number(nextTarget || 0).toLocaleString('zh-CN') }}</span>
+          <span class="feature-muted">共 {{ pass.tiers?.length || 0 }} 档 · 已领 {{ claimedTierCount }} 档 · 可领 {{ pass.claimable?.length || 0 }} 档</span>
+          <progress :value="pass.progress" :max="nextTarget || 1" aria-label="川蜀纪行成长进度" />
+        </div>
+        <div class="feature-actions">
+          <BaseButton :disabled="busy || loading || !pass.claimable?.length" @click="pending = { account: accountId, action: 'claim' }">
+            {{ pass.claimable?.length ? `一键领取 (${pass.claimable.length} 档)` : '一键领取' }}
+          </BaseButton>
+          <BaseButton v-if="!pass.unlocked" variant="secondary" :disabled="busy || loading || !pass.costs?.length || pass.canUnlock === false" @click="pending = { account: accountId, action: 'unlock', costs: pass.costs.map((cost: any) => ({ id: cost.id, count: cost.count })) }">
+            解锁进阶 · {{ unlockPrice || '价格待同步' }}
+          </BaseButton>
+          <span v-else class="feature-muted">进阶奖励已解锁</span>
+        </div>
+        <p v-if="!pass.tiers?.length" class="feature-muted">
+          当前账号暂无活动档位，请刷新或在游戏内确认开放条件。
+        </p>
+        <div v-else class="journey-table" role="table" aria-label="川蜀纪行等级奖励">
+          <div class="journey-row journey-row--head" role="row">
+            <span role="columnheader">等级</span>
+            <span role="columnheader">免费奖励</span>
+            <span role="columnheader">进阶奖励</span>
+            <span role="columnheader">领取</span>
+          </div>
+          <div v-for="tier in pass.tiers" :key="tier.id" class="journey-row" role="row">
+            <div class="journey-level" role="cell">
+              <strong>{{ tier.id }} 档</strong>
+              <small v-if="tierTarget(tier)" class="feature-muted">{{ tierTarget(tier).toLocaleString('zh-CN') }} 分</small>
+            </div>
+            <div class="journey-cell" data-label="免费奖励" role="cell">
+              <span class="journey-cell__label">免费奖励</span>
+              <JourneyRewards :rewards="tier.freeRewards || []" :state="rewardState(tier, false)" />
+            </div>
+            <div class="journey-cell" data-label="进阶奖励" role="cell">
+              <span class="journey-cell__label">进阶奖励</span>
+              <JourneyRewards :rewards="tier.premiumRewards || []" :state="rewardState(tier, true)" />
+            </div>
+            <div class="journey-action" role="cell">
+              <BaseButton size="sm" :disabled="!canClaimTier(tier)" :title="pass.claimable?.length > 1 ? '当前接口会领取全部可领等级，请使用一键领取' : undefined" @click="claimTier(tier)">
+                领取
+              </BaseButton>
+            </div>
+          </div>
+        </div>
+      </template>
+      <ConfirmModal :show="!!pending" :title="pending?.action === 'unlock' ? '解锁川蜀纪行进阶奖励' : '领取川蜀纪行奖励'" :message="pending?.action === 'unlock' ? `确认消耗 ${unlockPrice} 解锁进阶奖励？` : '领取当前账号所有已达成的奖励。'" :loading="busy" @cancel="pending = null" @confirm="execute" />
+    </section>
+  </div>
 </template>
 
 <style scoped>
-.journey-title {
-  display: flex;
-  gap: 14px;
-  align-items: center;
-  min-width: 0;
-}
-.journey-title img {
-  flex: none;
-  object-fit: contain;
-}
-.journey-title h2 {
-  font-size: 18px;
-  font-weight: 600;
-}
 .journey-auto-bar {
   display: flex;
   flex-wrap: wrap;
@@ -237,6 +240,16 @@ async function execute() {
   border: 1px solid var(--ui-border);
   border-radius: 12px;
   background: color-mix(in srgb, var(--ui-bg-soft) 60%, var(--ui-surface-solid));
+}
+.journey-auto-bar :deep(.base-switch) {
+  width: 100%;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: 12px;
+}
+.journey-auto-bar :deep(.base-switch__label) {
+  text-align: left;
+  font-weight: 600;
 }
 .journey-progress {
   display: flex;

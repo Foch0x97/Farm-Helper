@@ -36,6 +36,13 @@ import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
 import { useUserStore } from '@/stores/user'
 import { saveSettingsToAllAccounts } from '@/utils/bulk-account-settings'
+import {
+  DEFAULT_MYSTERY_SHOP_BUY_TYPES,
+  DEFAULT_MYSTERY_SHOP_SEED_TIERS,
+  normalizeMysteryShopBuyTypes,
+  normalizeMysteryShopSeedIds,
+  normalizeMysteryShopSeedTiers,
+} from '@/utils/mystery-shop'
 
 const fertilizerLandTypeOptions = [
   { label: '蓝晶土地', value: 'blue-crystal' },
@@ -260,6 +267,7 @@ async function confirmClearStopped() {
 // ==================== 策略设置 ====================
 const { settings, loading: settingsLoading, loadedAccountId } = storeToRefs(settingStore)
 const pauseDateTime = ref<number | null>(null)
+const pausePanelOpen = ref(false)
 const pauseSaving = ref(false)
 const pauseClock = ref(Date.now())
 const activePauseUntil = computed(() => settings.value.automationPausedUntil > pauseClock.value
@@ -268,6 +276,7 @@ const activePauseUntil = computed(() => settings.value.automationPausedUntil > p
 
 watch(currentAccountId, () => {
   pauseDateTime.value = null
+  pausePanelOpen.value = false
 })
 
 async function saveAutomationPause(resume: boolean) {
@@ -345,11 +354,6 @@ async function ensurePlantConfigLoaded() {
   }
 }
 
-const currentAccountName = computed(() => {
-  const acc = accounts.value.find((a: any) => String(a.id) === String(currentAccountId.value))
-  return acc ? (acc.name || acc.nick || acc.id) : null
-})
-
 const localStrategySettings = ref({
   plantingStrategy: 'max_exp',
   preferredSeedId: 0,
@@ -375,6 +379,7 @@ const plantingStrategyOptions = [
   { label: '最大净利润/时', value: 'max_profit' },
   { label: '最大普通肥净利润/时', value: 'max_fert_profit' },
   { label: '背包种子优先', value: 'bag_priority' },
+  { label: '背包智能比较（活动>经验>金币）', value: 'bag_smart' },
 ]
 
 const BAG_FALLBACK_STRATEGY_OPTIONS = [
@@ -774,6 +779,10 @@ watch(() => [
     strategyPreviewLabel.value = null
     return
   }
+  if (strategy === 'bag_smart') {
+    strategyPreviewLabel.value = '按背包库存自动优选（活动 > 经验 > 金币）'
+    return
+  }
   if (strategy === 'bag_priority') {
     strategy = fallbackStrategy || 'level'
     if (strategy === 'preferred') {
@@ -783,7 +792,7 @@ watch(() => [
     }
   }
   if (currentSeeds.length === 0) {
-    strategyPreviewLabel.value = null
+    strategyPreviewLabel.value = isAccountConnected(accountId) ? '暂无种子数据' : '账号上线后显示'
     return
   }
   const available = currentSeeds.filter(seed => !seed.locked && !seed.soldOut)
@@ -1045,6 +1054,9 @@ const defaultFarmAutomation = {
   fertilizer_buy_organic: false,
   fertilizer_buy_normal: false,
   mystery_shop_auto_buy: false,
+  mystery_shop_buy_types: [...DEFAULT_MYSTERY_SHOP_BUY_TYPES],
+  mystery_shop_seed_tiers: [...DEFAULT_MYSTERY_SHOP_SEED_TIERS],
+  mystery_shop_seed_ids: [] as number[],
   mystery_shop_allow_gold: true,
   mystery_shop_allow_coupon: false,
   mystery_shop_allow_gold_bean: false,
@@ -1061,6 +1073,9 @@ const defaultFarmAutomation = {
   firework_auto_reserve: 0,
   fertilizer: 'none',
   skip_own_weed_bug: false,
+  farm_auto_clean_interaction_items: false,
+  farm_auto_ignite_fireworks: false,
+  qingmei_auto_daily_seed: false,
   fertilizer_multi_season: false,
   fertilizer_land_types: [...defaultFertilizerLandTypes],
   fertilizer_smart_seconds: 300,
@@ -1078,6 +1093,13 @@ function normalizeInt(value: unknown, fallback: number, min: number, max: number
 
 function normalizeFarmAutomationFields(auto: Record<string, any>) {
   auto.fertilizer_land_types = normalizeFertilizerLandTypes(auto.fertilizer_land_types)
+  auto.mystery_shop_buy_types = auto.mystery_shop_buy_types === undefined
+    ? [...DEFAULT_MYSTERY_SHOP_BUY_TYPES]
+    : normalizeMysteryShopBuyTypes(auto.mystery_shop_buy_types)
+  auto.mystery_shop_seed_tiers = auto.mystery_shop_seed_tiers === undefined
+    ? [...DEFAULT_MYSTERY_SHOP_SEED_TIERS]
+    : normalizeMysteryShopSeedTiers(auto.mystery_shop_seed_tiers)
+  auto.mystery_shop_seed_ids = normalizeMysteryShopSeedIds(auto.mystery_shop_seed_ids)
   auto.travel_auto_dog_strategy = normalizeTravelDogStrategy(auto.travel_auto_dog_strategy)
   auto.travel_auto_invite_uids = normalizeTravelInviteUids(auto.travel_auto_invite_uids)
   auto.close_friend_auto_gids = normalizeCloseFriendAutoGids(auto.close_friend_auto_gids)
@@ -1174,7 +1196,7 @@ async function saveAutomationSettings() {
   automationSaving.value = true
   try {
     const source = localAutomationSettings.value
-    const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('pet_') && !key.startsWith('journey_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
+    const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('pet_') && !key.startsWith('journey_') && !key.startsWith('qingmei_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
     const payload = inRanch.value ? { automation } : { ...JSON.parse(JSON.stringify(source)), automation }
     if (!inRanch.value) {
       normalizeFarmAutomationFields(payload.automation)
@@ -1238,7 +1260,7 @@ function buildStrategyPayload() {
 
 function buildAutomationPayload() {
   const source = localAutomationSettings.value
-  const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('pet_') && !key.startsWith('journey_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
+  const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('pet_') && !key.startsWith('journey_') && !key.startsWith('qingmei_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
   const payload = inRanch.value ? { automation } : { ...JSON.parse(JSON.stringify(source)), automation }
   if (!inRanch.value) {
     normalizeFarmAutomationFields(payload.automation)
@@ -1550,43 +1572,57 @@ onBeforeUnmount(() => {
         <RuntimeEnvironmentSettings />
       </div>
       <div v-else class="settings-body">
-        <h3 v-if="configuration" class="mb-4 flex flex-wrap items-center gap-2 text-lg text-gray-900 font-bold dark:text-gray-100">
-          <span class="i-carbon-settings-adjust shrink-0 text-lg" aria-hidden="true" />
-          {{ activeTab === 'strategy' ? '策略设置' : '自动控制' }}
-          <span v-if="currentAccountName" class="ml-2 break-all text-sm text-gray-500 font-normal dark:text-gray-400">
-            ({{ currentAccountName }})
-          </span>
+        <div
+          v-if="configuration && activeTab === 'strategy' && currentAccountId && currentAccountId === loadedAccountId"
+          class="mb-3 flex flex-wrap items-center justify-end gap-2"
+        >
           <StrategyTemplates
-            v-if="activeTab === 'strategy' && currentAccountId && currentAccountId === loadedAccountId"
-            class="ml-auto" :source-account-id="currentAccountId" :accounts="accounts"
+            :source-account-id="currentAccountId" :accounts="accounts"
             @applied="ids => { if (ids.includes(currentAccountId)) loadStrategyData(currentAccountId) }"
           />
-        </h3>
+        </div>
         <section
-          v-if="activeTab === 'automation' && currentAccountId && currentAccountId === loadedAccountId"
-          class="surface-panel mb-4 flex flex-wrap items-end gap-3 rounded-xl p-4"
+          v-if="configuration && activeTab === 'automation' && currentAccountId && currentAccountId === loadedAccountId"
+          class="surface-panel mb-4 rounded-xl px-4 py-3"
           aria-label="暂停自动任务"
         >
-          <div class="mr-auto">
-            <div class="font-semibold">
-              暂停自动任务
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-sm">
+              <span class="i-carbon-pause-outline text-base text-[var(--ui-muted)]" aria-hidden="true" />
+              <span class="text-[var(--ui-ink)] font-medium">
+                {{ activePauseUntil ? `已暂停自动任务至 ${new Date(activePauseUntil).toLocaleString()}` : '定时暂停自动任务' }}
+              </span>
+              <span v-if="!activePauseUntil" class="hidden text-xs text-[var(--ui-muted)] sm:inline">
+                按当前账号暂停，使用浏览器时区
+              </span>
             </div>
-            <p class="text-sm text-gray-500 dark:text-gray-400">
-              {{ activePauseUntil ? `暂停至 ${new Date(activePauseUntil).toLocaleString()}` : '按账号暂停，时间使用浏览器时区' }}
-            </p>
+            <div class="flex flex-wrap items-center gap-2">
+              <BaseButton v-if="activePauseUntil" size="sm" variant="primary" :disabled="pauseSaving" @click="saveAutomationPause(true)">
+                立即恢复
+              </BaseButton>
+              <BaseButton
+                size="sm"
+                variant="secondary"
+                :aria-expanded="pausePanelOpen || !!activePauseUntil"
+                @click="pausePanelOpen = !pausePanelOpen"
+              >
+                {{ pausePanelOpen ? '收起' : (activePauseUntil ? '调整时间' : '设置暂停时间') }}
+              </BaseButton>
+            </div>
           </div>
-          <BaseDateTimeInput v-model="pauseDateTime" label="恢复时间" hide-label class="min-w-0 w-full sm:w-56" :disabled="pauseSaving" />
-          <BaseButton size="md" :loading="pauseSaving" :disabled="!pauseDateTime" @click="saveAutomationPause(false)">
-            暂停至指定时间
-          </BaseButton>
-          <BaseButton v-if="activePauseUntil" size="md" variant="secondary" :disabled="pauseSaving" @click="saveAutomationPause(true)">
-            立即恢复
-          </BaseButton>
+          <div v-if="pausePanelOpen" class="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--ui-border)] pt-3">
+            <BaseDateTimeInput v-model="pauseDateTime" label="恢复时间" hide-label class="min-w-0 w-full sm:w-56" :disabled="pauseSaving" />
+            <BaseButton size="sm" :loading="pauseSaving" :disabled="!pauseDateTime" @click="saveAutomationPause(false)">
+              暂停至指定时间
+            </BaseButton>
+          </div>
         </section>
         <!-- 账号管理 -->
         <div v-if="activeTab === 'account'" class="space-y-4">
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <SettingsSectionHeader title="账号管理" icon="i-carbon-user-profile" />
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <span class="text-sm text-[var(--ui-muted)]">
+              共 {{ accounts.length }} 个游戏账号
+            </span>
             <div class="flex flex-wrap gap-2">
               <BaseButton
                 variant="secondary"
@@ -1594,17 +1630,15 @@ onBeforeUnmount(() => {
                 :disabled="stoppedAccountsCount === 0"
                 @click="openClearStoppedConfirm"
               >
-                <span class="i-carbon-trash-can mr-2" />
-                <span class="hidden sm:inline">一键清理</span>
-                <span class="sm:hidden">清理</span>
-                ({{ stoppedAccountsCount }})
+                <span class="i-carbon-trash-can mr-1.5" aria-hidden="true" />
+                清理已停止 ({{ stoppedAccountsCount }})
               </BaseButton>
               <BaseButton
                 variant="primary"
                 size="sm"
                 @click="openAddModal"
               >
-                <span class="i-carbon-add mr-2" />
+                <span class="i-carbon-add mr-1.5" aria-hidden="true" />
                 添加账号
               </BaseButton>
             </div>
@@ -1788,7 +1822,7 @@ onBeforeUnmount(() => {
               <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <BaseSelect
                   v-model="localStrategySettings.plantingStrategy"
-                  label="种植策略"
+                  label="选种方式"
                   :options="plantingStrategyOptions"
                 />
                 <BaseSelect
@@ -1809,7 +1843,7 @@ onBeforeUnmount(() => {
                     {{ localStrategySettings.plantingStrategy === 'bag_priority' ? '第二优先策略预览' : '策略选种预览' }}
                   </span>
                   <output class="strategy-preview-value" aria-labelledby="strategy-preview-label">
-                    <span class="truncate">{{ strategyPreviewLabel ?? '加载中...' }}</span>
+                    <span class="truncate">{{ strategyPreviewLabel ?? '暂无预览' }}</span>
                   </output>
                 </div>
               </div>

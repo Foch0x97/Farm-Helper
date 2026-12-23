@@ -27,19 +27,26 @@ const error = ref('')
 const scanning = ref(false)
 const saving = ref(false)
 const retrying = ref(false)
+const retryPending = ref(false)
 let taskId = ''
 let generation = 0
 let disposed = false
 let timer: ReturnType<typeof setTimeout> | undefined
 let stateTimer: ReturnType<typeof setTimeout> | undefined
 let controller: AbortController | undefined
-const retryBlocked = computed(() => ['online', 'refreshing', 'connecting'].includes(String(state.value?.phase || '')))
+const retryBlocked = computed(() => retryPending.value || ['online', 'refreshing', 'connecting'].includes(String(state.value?.phase || '')))
 const connection = computed(() => {
   if (!state.value?.available)
     return '连接：-'
   const labels: Record<string, string> = { online: '在线', waiting: '等待重连', refreshing: '正在换 Code', connecting: '连接中', stopped: '已停止', failed: '重连已停止', restricted: '登录受限' }
   return `连接：${labels[state.value.phase] || '-'}${state.value.attempts ? ` · 已重连${state.value.attempts}次` : ''}`
 })
+function scheduleStatePoll(delayMs = 10000) {
+  if (stateTimer)
+    clearTimeout(stateTimer)
+  if (!disposed)
+    stateTimer = setTimeout(() => void pollState(), delayMs)
+}
 async function loadConfig(initial = false) {
   const requestedAccount = accountId.value
   const response = await api.get('/api/yyb-scan/config', { params: { accountId: requestedAccount }, skipErrorToast: true } as any)
@@ -51,14 +58,39 @@ async function loadConfig(initial = false) {
     if (channels.some(item => item.id === state.value.authorizationChannel))
       channel.value = state.value.authorizationChannel
   }
+  if (retryPending.value) {
+    const phase = String(state.value?.phase || '')
+    if (phase === 'online') {
+      retryPending.value = false
+      if (stateTimer) {
+        clearTimeout(stateTimer)
+        stateTimer = undefined
+      }
+      cancel()
+      await accountStore.fetchAccounts().catch(() => undefined)
+      if (!props.renewalOnly && accountId.value) {
+        accountStore.selectAccount?.(accountId.value)
+        emit('saved', accountId.value)
+      }
+      toast.success('账号已重新连接')
+      emit('close')
+      return
+    }
+    if (['failed', 'restricted'].includes(phase)) {
+      retryPending.value = false
+      error.value = phase === 'restricted' ? '账号登录受限，请重新扫码登录' : '重连未成功，请刷新二维码重新扫码'
+    }
+  }
 }
 async function pollState() {
   try {
     await loadConfig()
   }
   catch {}
-  if (!disposed)
-    stateTimer = setTimeout(pollState, 10000)
+  if (!disposed) {
+    const fast = retryPending.value || ['refreshing', 'connecting'].includes(String(state.value?.phase || ''))
+    scheduleStatePoll(fast ? 1200 : 10000)
+  }
 }
 async function save() {
   if (saving.value)
@@ -76,7 +108,7 @@ async function save() {
   finally { saving.value = false }
 }
 async function retry() {
-  if (retrying.value)
+  if (retrying.value || retryPending.value)
     return
   error.value = ''
   if (!state.value?.available) {
@@ -88,9 +120,16 @@ async function retry() {
     const response = await api.post('/api/yyb-scan/retry', { accountId: accountId.value }, { skipErrorToast: true } as any)
     if (!response.data.ok)
       throw new Error(getApiErrorMessage(response.data))
+    retryPending.value = true
+    status.value = '正在重新连接…'
     await loadConfig()
+    if (retryPending.value)
+      scheduleStatePoll(1200)
   }
-  catch (e) { error.value = getApiErrorMessage(e, '触发重连失败') }
+  catch (e) {
+    retryPending.value = false
+    error.value = getApiErrorMessage(e, '触发重连失败')
+  }
   finally { retrying.value = false }
 }
 function cancel() {
@@ -326,7 +365,7 @@ onBeforeUnmount(() => {
         刷新二维码
       </BaseButton>
       <div class="inline-flex shrink-0 items-center gap-2">
-        <BaseButton v-if="state?.available" variant="outline" :loading="retrying" :disabled="retryBlocked" @click="retry">
+        <BaseButton v-if="state?.available" variant="outline" :loading="retrying || retryPending" :disabled="retryBlocked" @click="retry">
           立即重连
         </BaseButton>
         <BaseButton variant="outline" @click="emit('close')">

@@ -119,6 +119,14 @@ export const useStatusStore = defineStore('status', () => {
       logs.value = logs.value.slice(-LOG_CACHE_LIMIT)
   }
 
+  function syncAccountRunningFromStatus(accountId: string, payload: any) {
+    if (!accountId || payload?.connection?.connected !== true)
+      return
+    const matched = (accountStore.accounts || []).find((a: any) => String(a?.id || '') === accountId)
+    if (matched && !matched.running)
+      matched.running = true
+  }
+
   function handleRealtimeStatus(payload: any) {
     const body = (payload && typeof payload === 'object') ? payload : {}
     const accountId = String(body.accountId || '')
@@ -129,6 +137,7 @@ export const useStatusStore = defineStore('status', () => {
       loading.value = false
       status.value = normalizeStatusPayload(body.status)
       error.value = ''
+      syncAccountRunningFromStatus(accountId, body.status)
     }
   }
 
@@ -293,6 +302,7 @@ export const useStatusStore = defineStore('status', () => {
       if (data.ok) {
         status.value = normalizeStatusPayload(data.data)
         error.value = ''
+        syncAccountRunningFromStatus(accountId, data.data)
       }
       else {
         error.value = getApiErrorMessage(data, '获取状态失败')

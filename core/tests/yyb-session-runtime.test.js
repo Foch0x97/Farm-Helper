@@ -54,7 +54,11 @@ test('hosted account controls preserve renewal lifecycle, await stops and retain
             listHostedSessions: async () => hostedLookup ?? hostedSessions,
             findAccountSession: (sessions, acc) => sessions.find(session => session.accountId === acc.id),
         },
-    }, { process: processRef }).createRuntimeEngine({ processRef });
+    }, {
+        process: processRef,
+        setTimeout: () => ({}),
+        clearTimeout() {},
+    }).createRuntimeEngine({ processRef });
     assert.equal(engine.startWorker(account, 'existing-session'), true);
     assert.deepEqual(calls.splice(0), [['resume', '1'], ['rawStart', '1', 'existing-session']]);
     assert.equal(await providerOptions.startWorker(account), true);
@@ -314,4 +318,73 @@ test('verified game identity rejects a new cross-channel duplicate and preserves
     assert.equal(verifyWxIdentity('3', 5678), true);
     assert.equal(accounts.find(account => account.id === '3').pendingWxIdentity, false);
     assert.equal(verifyWxIdentity('1', 5678), false, 'editing cannot attach a different game role');
+});
+
+test('container and process restart refreshes WeChat scan accounts without hosted sessions while reattaching live ones', async () => {
+    const accounts = [
+        { id: 'wx-scan-lost', name: '扫码掉线号', createdAt: 1, ownerId: 'admin', platform: 'wx', code: 'stale-code' },
+        { id: 'wx-scan-live', name: '扫码在线号', createdAt: 2, ownerId: 'admin', platform: 'wx', code: 'live-code' },
+        { id: 'wx-manual', name: '手动Code号', createdAt: 3, ownerId: 'admin', platform: 'wx', code: 'manual-code' },
+        { id: 'wx-expired-user', name: '过期用户号', createdAt: 4, ownerId: 'expired', platform: 'wx', code: 'expired-code' },
+    ];
+    const users = [{ id: 'expired', enabled: false, expiresAt: null }];
+    const calls = [];
+    const key = acc => `${acc.id}:${acc.createdAt}`;
+    let hostedSessions = [{ accountKey: key(accounts[1]), sessionId: 'sess-live' }];
+    const processRef = { env: { FARM_SESSION_SOCKET: 'fixture' } };
+    const createEngine = () => load('runtime/runtime-engine.js', {
+        '../models/store': { getAccounts: () => ({ accounts }), getSystemConfig: () => null },
+        '../models/panel-users': { ADMIN_OWNER_ID: 'admin', panelUsers: { get: id => users.find(u => u.id === id), list: () => users } },
+        '../config/config': {}, '../services/push': {},
+        './runtime-state': { createRuntimeState: () => ({ workers: {}, runtimeEvents: new EventEmitter(), log() {}, addAccountLog() {} }) },
+        './relogin-reminder': { createReloginReminderService: () => ({}) },
+        './data-provider': { createDataProvider: () => ({}) },
+        './worker-manager': { createWorkerManager: () => ({
+            startWorker: (acc, sessionId) => { calls.push(['rawStart', acc.id, sessionId || null]); return true; },
+            stopWorker() {}, restartWorker: async () => true, startAccountWorker: async () => true,
+            stopAccountWorker: async () => {}, detachAllWorkers: async () => {},
+        }) },
+        './yyb-scan-reconnect': { YybScanReconnect: class {
+            owns(id) { return id === 'wx-scan-lost' || id === 'wx-scan-live' || id === 'wx-expired-user'; }
+            startManually(id) { calls.push(['freshWechatStart', id]); }
+            resume(id) { calls.push(['resume', id]); }
+            cancel() {}
+            close() {}
+        } },
+        '../session/ipc': {
+            accountSessionKey: key,
+            listHostedSessions: async () => hostedSessions,
+            findAccountSession: (sessions, acc) => sessions.find(s => s.accountKey === key(acc)),
+        },
+    }, {
+        process: processRef,
+        setTimeout: () => ({}),
+        clearTimeout() {},
+    }).createRuntimeEngine({ processRef });
+
+    // 1. Hosted mode: live session reattaches directly; lost WeChat scan account refreshes auth immediately;
+    //    manual Code account starts directly; disabled user's account is skipped.
+    const hostedEngine = createEngine();
+    await hostedEngine.start({ startAdminServer: false, autoStartAccounts: true });
+    assert.deepEqual(calls.splice(0), [
+        ['freshWechatStart', 'wx-scan-lost'],
+        ['resume', 'wx-scan-live'],
+        ['rawStart', 'wx-scan-live', 'sess-live'],
+        ['resume', 'wx-manual'],
+        ['rawStart', 'wx-manual', null],
+    ]);
+    await hostedEngine.detachAllWorkers();
+
+    // 2. Non-hosted mode (e.g. standalone/Windows EXE): all eligible WeChat scan accounts refresh auth immediately.
+    delete processRef.env.FARM_SESSION_SOCKET;
+    hostedSessions = [];
+    const localEngine = createEngine();
+    await localEngine.start({ startAdminServer: false, autoStartAccounts: true });
+    assert.deepEqual(calls.splice(0), [
+        ['freshWechatStart', 'wx-scan-lost'],
+        ['freshWechatStart', 'wx-scan-live'],
+        ['resume', 'wx-manual'],
+        ['rawStart', 'wx-manual', null],
+    ]);
+    await localEngine.detachAllWorkers();
 });

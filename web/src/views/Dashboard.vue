@@ -29,9 +29,10 @@ const {
   status,
   diamondBalance,
   realtimeConnected,
+  currentAccountConnected,
 } = storeToRefs(statusStore)
 const { currentAccountId, currentAccount } = storeToRefs(accountStore)
-const isOnline = computed(() => !!currentAccount.value?.running && status.value?.connection?.connected === true)
+const isOnline = computed(() => currentAccountConnected.value)
 const { dashboardItems: bagItems, loadedAccountId: bagAccountId } = storeToRefs(bagStore)
 const dashboardItems = computed(() => bagAccountId.value === currentAccountId.value ? bagItems.value : [])
 const lastBagFetchAt = ref(0)
@@ -137,7 +138,7 @@ let friendQuiet = false
 
 function updateCountdowns() {
   // Update uptime
-  if (!status.value?.connection?.connected) {
+  if (!isOnline.value) {
     nextFarmCheck.value = '账号未登录'
     nextFriendCheck.value = '账号未登录'
   }
@@ -283,9 +284,7 @@ function formatAssetAmount(value: unknown) {
 async function refreshBag(force = false) {
   if (!currentAccountId.value)
     return
-  if (!currentAccount.value?.running)
-    return
-  if (!status.value?.connection?.connected)
+  if (!isOnline.value)
     return
 
   const now = Date.now()
@@ -296,9 +295,7 @@ async function refreshBag(force = false) {
 }
 
 async function refreshDiamond() {
-  if (!currentAccountId.value || !currentAccount.value?.running)
-    return
-  if (!status.value?.connection?.connected)
+  if (!currentAccountId.value || !isOnline.value)
     return
   await statusStore.fetchDiamond(currentAccountId.value)
 }
@@ -327,7 +324,7 @@ watch(currentAccountId, async () => {
   await refreshDiamond()
 })
 
-watch(() => status.value?.connection?.connected, (connected) => {
+watch(isOnline, (connected) => {
   if (connected) {
     refreshBag(true)
     refreshDiamond()
@@ -371,7 +368,7 @@ useIntervalFn(updateCountdowns, 1000)
           <div class="account-identity">
             <div class="account-identity__avatar">
               <img v-if="accountAvatar && accountAvatar !== failedAccountAvatar" :key="accountAvatar" :src="accountAvatar" alt="" width="76" height="76" @error="handleAccountAvatarError">
-              <span v-else class="i-carbon-user-avatar" aria-hidden="true" />
+              <img v-else src="/icon.png" alt="" width="76" height="76">
             </div>
             <div class="account-identity__text">
               <p class="account-identity__status"><i :class="{ online: isOnline }" />{{ isOnline ? '正在打理农场' : currentAccount ? '账号离线' : '尚未添加账号' }}<span v-if="platformLabel">{{ platformLabel }}</span></p>

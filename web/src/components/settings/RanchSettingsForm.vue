@@ -2,6 +2,7 @@
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import ConfirmModal from '@/components/ConfirmModal.vue'
 import AutomationSettingsForm from '@/components/settings/AutomationSettingsForm.vue'
 import StrategySettingsCard from '@/components/settings/StrategySettingsCard.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -13,6 +14,7 @@ import { useAccountStore } from '@/stores/account'
 import { useSettingStore } from '@/stores/setting'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import { saveSettingsToAllAccounts } from '@/utils/bulk-account-settings'
 import SettingsSaveBar from './SettingsSaveBar.vue'
 
 const props = defineProps<{
@@ -52,7 +54,7 @@ const patrolFields = [
 const accountStore = useAccountStore()
 const settingStore = useSettingStore()
 const toast = useToastStore()
-const { currentAccountId } = storeToRefs(accountStore)
+const { accounts, currentAccountId } = storeToRefs(accountStore)
 const { currentAccountConnected } = storeToRefs(useStatusStore())
 const { settings, loading: settingsLoading, loadedAccountId } = storeToRefs(settingStore)
 
@@ -61,7 +63,10 @@ const ranchAnimalOptions = ref<Array<{ value: number, label: string, kind: strin
 const animalOptionsLoading = ref(false)
 const animalOptionsError = ref('')
 const saving = ref(false)
+const bulkSaving = ref(false)
+const showBulkConfirm = ref(false)
 const error = ref('')
+const canBulkSaveAccounts = computed(() => (accounts.value || []).length > 1)
 
 const ready = computed(() => !!currentAccountId.value && loadedAccountId.value === currentAccountId.value)
 const needsAnimalOptions = computed(() => {
@@ -163,6 +168,35 @@ async function save() {
     saving.value = false
   }
 }
+
+async function confirmSaveAll() {
+  if (bulkSaving.value || saving.value || !ready.value || waitingForAnimalOptions.value)
+    return
+  const list = accounts.value || []
+  if (!list.length) {
+    showBulkConfirm.value = false
+    return
+  }
+  bulkSaving.value = true
+  error.value = ''
+  try {
+    const patch = { automation: ranchSettingsPatch(model.value.automation) }
+    const summary = await saveSettingsToAllAccounts(api, list, patch)
+    showBulkConfirm.value = false
+    if (currentAccountId.value)
+      await settingStore.fetchSettings(currentAccountId.value)
+    if (summary.failed.length === 0)
+      toast.success(`已将牧场${props.panel === 'strategy' ? '策略设置' : '自动控制'}保存到全部 ${summary.succeeded.length} 个账号`)
+    else
+      toast.warning(`已保存 ${summary.succeeded.length}/${summary.total} 个账号，${summary.failed.length} 个失败`)
+  }
+  catch (cause) {
+    showError(cause, '批量保存牧场设置失败')
+  }
+  finally {
+    bulkSaving.value = false
+  }
+}
 </script>
 
 <template>
@@ -230,11 +264,30 @@ async function save() {
           </StrategySettingsCard>
         </template>
         <SettingsSaveBar>
-          <BaseButton variant="primary" size="sm" :loading="saving" :disabled="waitingForAnimalOptions" @click="save">
+          <BaseButton
+            v-if="canBulkSaveAccounts"
+            variant="secondary"
+            size="sm"
+            :loading="bulkSaving"
+            :disabled="saving || bulkSaving || waitingForAnimalOptions"
+            @click="showBulkConfirm = true"
+          >
+            保存到所有账号
+          </BaseButton>
+          <BaseButton variant="primary" size="sm" :loading="saving" :disabled="waitingForAnimalOptions || bulkSaving" @click="save">
             {{ props.panel === 'strategy' ? '保存策略设置' : '保存自动控制' }}
           </BaseButton>
         </SettingsSaveBar>
       </template>
     </template>
+    <ConfirmModal
+      :show="showBulkConfirm"
+      :title="props.panel === 'strategy' ? '批量保存牧场策略到所有账号' : '批量保存牧场自动控制到所有账号'"
+      :message="`确定将当前牧场${props.panel === 'strategy' ? '策略设置' : '自动控制'}同步保存到全部 ${(accounts || []).length} 个账号吗？会覆盖其他账号的同类配置。`"
+      confirm-text="确定保存"
+      :loading="bulkSaving"
+      @cancel="showBulkConfirm = false"
+      @confirm="confirmSaveAll"
+    />
   </div>
 </template>

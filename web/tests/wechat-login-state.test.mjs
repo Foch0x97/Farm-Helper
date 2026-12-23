@@ -8,11 +8,19 @@ const { parse } = require('vue/compiler-sfc')
 
 function harness(statusResponse, completionFails = false) {
   const source = parse(readFileSync(new URL('../src/components/YybScanLogin.vue', import.meta.url), 'utf8')).descriptor.scriptSetup.content
-  const { outputText } = ts.transpileModule(source + '\nmodule.exports={start,status,qr,error,scanning,cancel}', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } })
+  const { outputText } = ts.transpileModule(source + '\nmodule.exports={start,status,qr,error,scanning,cancel,retry,loadConfig,state,retryPending}', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } })
   const module = { exports: {} }, deleted = [], saved = [], events = []
+  let configPhase = 'stopped'
+  let fetchedAccounts = 0
   const api = {
-    get: async url => url.endsWith('/status') ? statusResponse : { data: new Blob(['synthetic-qr']) },
+    get: async url => {
+      if (url === '/api/yyb-scan/config')
+        return { data: { ok: true, data: { available: true, enabled: true, phase: configPhase, reconnectDelayMin: 3, reconnectMaxAttempts: 3 } } }
+      return url.endsWith('/status') ? statusResponse : { data: new Blob(['synthetic-qr']) }
+    },
     post: async url => {
+      if (url === '/api/yyb-scan/retry')
+        return { data: { ok: true } }
       if (url.endsWith('/complete')) { saved.push(url); if (completionFails) throw new Error('授权回调被拒绝（HTTP 403 / -107）') }
       return { data: { ok: true, data: { taskId: 'test-task', qrUrl: '/test-qr' } } }
     },
@@ -21,14 +29,28 @@ function harness(statusResponse, completionFails = false) {
   const imports = {
     vue: { ...vue, onMounted: () => {}, onBeforeUnmount: () => {} },
     '@/api': { __esModule: true, default: api, getApiErrorMessage: (e, fallback) => e?.error || e?.message || fallback },
-    '@/stores/account': { useAccountStore: () => ({ fetchAccounts: async () => {} }) },
+    '@/stores/account': { useAccountStore: () => ({ fetchAccounts: async () => { fetchedAccounts++ }, selectAccount: () => {} }) },
     '@/stores/toast': { useToastStore: () => ({ success: () => {} }) },
   }
   new Function('require', 'module', 'exports', 'defineProps', 'withDefaults', 'defineEmits', 'defineModel', outputText)(
-    id => imports[id] || {}, module, module.exports, () => ({}), (p, defaults) => ({ ...defaults, ...p }), () => (...args) => events.push(args), () => vue.ref('测试'),
+    id => imports[id] || {}, module, module.exports, () => ({ accountId: '7' }), (p, defaults) => ({ ...defaults, ...p }), () => (...args) => events.push(args), () => vue.ref('测试'),
   )
-  return { ...module.exports, deleted, saved, events }
+  return { ...module.exports, deleted, saved, events, setConfigPhase: p => { configPhase = p }, getFetchedAccounts: () => fetchedAccounts }
 }
+
+test('点击立即重连后上线会自动刷新账号并关闭弹窗', async () => {
+  const h = harness({ data: { ok: true, data: { status: 'waiting' } } }, false)
+  await h.loadConfig(true)
+  h.setConfigPhase('connecting')
+  await h.retry()
+  assert.equal(h.retryPending.value, true)
+  assert.equal(h.events.length, 0)
+  h.setConfigPhase('online')
+  await h.loadConfig()
+  assert.equal(h.retryPending.value, false)
+  assert.equal(h.getFetchedAccounts(), 1)
+  assert.deepEqual(h.events, [['saved', '7'], ['close']])
+})
 
 for (const [name, response, complete, expected] of [
   ['微信回调拒绝', { data: { ok: true, data: { status: 'authorized' } } }, true, /403/],

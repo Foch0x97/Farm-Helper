@@ -346,11 +346,21 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
         }
     }
 
+    function autoStartAccount(account: Account): boolean {
+        if (!account || !account.id || !canStartGameWorker(account)) return false;
+        if (yybScan.owns?.(account.id)) {
+            log('系统', `正在刷新微信授权并启动账号: ${account.name}`, { accountId: String(account.id), accountName: account.name });
+            yybScan.startManually(account.id);
+            return true;
+        }
+        return startWorker(account);
+    }
+
     function startAllAccounts(): void {
         const accounts = (store.getAccounts().accounts || []);
         if (accounts.length > 0) {
             log('系统', `发现 ${accounts.length} 个账号，正在启动...`);
-            accounts.forEach((acc: any) => startWorker(acc));
+            accounts.forEach((acc: any) => autoStartAccount(acc));
         } else {
             log('系统', '未发现账号，请访问管理面板添加账号');
         }
@@ -380,7 +390,8 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
             recheckPanelEntitlements();
             for (const account of store.getAccounts().accounts) {
                 const session = findAccountSession(sessions, account);
-                if (session || shouldAutoStartAccounts) startWorker(account, session?.sessionId);
+                if (session) startWorker(account, session.sessionId);
+                else if (shouldAutoStartAccounts) autoStartAccount(account);
             }
         } else if (shouldAutoStartAccounts) {
             startAllAccounts();

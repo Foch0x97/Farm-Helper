@@ -1,4 +1,4 @@
-import { animalMap } from './ranch-animals';
+import { animalMap, animalMutationMap } from './ranch-animals';
 
 // The four confirmed breeding candidates remain usable with older resource packs.
 const candidates = [
@@ -12,8 +12,29 @@ export const shineCandidates = candidates.flatMap(candidate => {
     const config = animalMap.get(candidate.animalId);
     return config ? [{ ...candidate, config }] : [];
 });
-export const shineCubs = new Map(shineCandidates.map(({ cubId, config }) => [
-    cubId, { ...config, giantCubItemId: 0, shineCubItemId: cubId },
-]));
+export const shineCubs = new Map(shineCandidates.map(({ cubId, config }) => {
+    const mutation = animalMutationMap.get(config.id);
+    return [
+        cubId,
+        {
+            ...config,
+            giantCubItemId: Number(mutation?.giant_cub_item_id) || 0,
+            giantProductItemId: Number(mutation?.giant_product_item) || 0,
+            shineCubItemId: cubId,
+        },
+    ];
+}));
+export const shineAnimalById = new Map(shineCandidates.map(({ cubId, config }) => {
+    const mutation = animalMutationMap.get(config.id);
+    return [
+        config.id,
+        {
+            ...config,
+            giantCubItemId: Number(mutation?.giant_cub_item_id) || 0,
+            giantProductItemId: Number(mutation?.giant_product_item) || 0,
+            shineCubItemId: cubId,
+        },
+    ];
+}));
 export const SHINE_GIFT_ITEM_ID = 300001;
 export const SHINE_REQUIRED_LEVEL = 26;

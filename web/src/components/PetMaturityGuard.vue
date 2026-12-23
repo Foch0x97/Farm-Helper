@@ -278,13 +278,21 @@ async function runFeed() {
 
 <style scoped>
 .pet-automation-card {
+  padding: 12px 14px;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-control);
   background: var(--ui-surface);
 }
 
-.pet-automation-card {
-  padding: 12px;
+.pet-automation-card :deep(.base-switch) {
+  width: 100%;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: 12px;
 }
 
+.pet-automation-card :deep(.base-switch__label) {
+  text-align: left;
+  font-weight: 600;
+}
 </style>

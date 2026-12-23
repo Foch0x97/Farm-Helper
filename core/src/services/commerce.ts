@@ -365,6 +365,7 @@ async function purchaseItemShop(shopId: number, goodsIdInput: unknown, countInpu
 }
 
 async function getMysteryShop(): Promise<any> {
+    const { classifyMysteryReward } = require('../config/mystery-shop-policy');
     const reply = await mysteryShopService.getActiveNPC();
     const npc = reply?.npc;
     if (!npc || !reply?.is_active) {
@@ -375,6 +376,8 @@ async function getMysteryShop(): Promise<any> {
     const unitPrice = Math.max(0, toNum(npc.price));
     const unitOriginalPrice = Math.max(0, toNum(npc.original_price));
     const balances = await currencyBalances([currencyId]);
+    const baseReward = itemDto({ id: npc.reward_item_id, count: rewardCount }, '神秘商品');
+    const classification = classifyMysteryReward(baseReward);
     return {
         active: true,
         serverTime: getServerTimeSec() * 1000,
@@ -382,7 +385,13 @@ async function getMysteryShop(): Promise<any> {
         expireTime: Math.max(0, toNum(reply.expire_time)) * 1000,
         npc: {
             id: Math.max(0, toNum(npc.npc_id)),
-            reward: itemDto({ id: npc.reward_item_id, count: rewardCount }, '神秘商品'),
+            reward: {
+                ...baseReward,
+                category: classification.category,
+                seedTier: classification.seedTier,
+                seedTierLabel: classification.seedTierLabel,
+                rarity: classification.rarity,
+            },
             price: { ...itemDto({ id: currencyId, count: unitPrice * rewardCount }), balance: balances[String(currencyId)] ?? null },
             originalPrice: unitOriginalPrice * rewardCount,
             unitPrice,
@@ -392,13 +401,23 @@ async function getMysteryShop(): Promise<any> {
     };
 }
 
-async function purchaseMysteryOffer(npcIdInput: unknown): Promise<any> {
+async function purchaseMysteryOffer(npcIdInput: unknown, options: { autoPolicy?: any } = {}): Promise<any> {
     const npcId = positiveInteger(npcIdInput, 'INVALID_MYSTERY_NPC_ID', 'npcId');
     return serializePurchase(async () => {
         const before = await getMysteryShop();
         const offer = before.npc;
         if (!before.active || !offer || offer.id !== npcId) {
             throw businessError('MYSTERY_OFFER_STALE', 'Mystery shop offer is no longer available');
+        }
+        if (options.autoPolicy) {
+            const { evaluateMysteryOffer } = require('../config/mystery-shop-policy');
+            const evaluation = evaluateMysteryOffer(offer, options.autoPolicy);
+            if (!evaluation.eligible) {
+                throw Object.assign(
+                    businessError('MYSTERY_AUTO_POLICY_CHANGED', 'Mystery shop offer no longer matches auto-buy rules'),
+                    { skipBuyReason: evaluation.skipBuyReason, shop: before },
+                );
+            }
         }
         if (offer.price.balance !== null && offer.price.balance < offer.price.count) {
             throw businessError('INSUFFICIENT_BALANCE', 'Insufficient currency balance');

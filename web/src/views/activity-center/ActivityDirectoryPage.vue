@@ -50,6 +50,7 @@ const archivedActivities: ArchivedActivity[] = [
     ids: ['2026121600', '2026121601', '2026121602', '2026121603'],
     startTime: Date.parse('2026-12-18T00:00:00+08:00'),
     endTime: Date.parse('2026-12-20T23:59:59+08:00'),
+    icon: '/activity-assets/friend-recall/icon.png',
   },
   {
     name: '以薯换福',
@@ -357,8 +358,21 @@ const pickerSummary = computed(() => {
     parts.push(`${pastActivities.value.length} 个往期`)
   return parts.join(' · ')
 })
+const ACTIVITY_ICON_OVERRIDES: Array<{ ids?: string[], names?: string[], gameplayKey?: string, icon: string }> = [
+  { ids: ['2026121700', '2026121701', '2026121702'], names: ['琼酿换万金', '青酿换万金'], gameplayKey: 'qingmei', icon: '/activity-assets/archive/liqueur.png' },
+  { ids: ['2026121600', '2026121601', '2026121602', '2026121603'], names: ['邀友兑好礼'], icon: '/activity-assets/friend-recall/icon.png' },
+]
+
 function activityIconSrc(activity: ActivityDirectoryItemDto) {
-  return archivedActivities.find(entry => entry.ids.some(id => [activity.id, ...(activity.activityIds || [])].includes(id)) || entry.name === activity.name)?.icon ?? ''
+  const allIds = [activity.id, ...(activity.activityIds || [])]
+  const override = ACTIVITY_ICON_OVERRIDES.find(entry => (
+    (entry.gameplayKey && activity.gameplayKey === entry.gameplayKey)
+    || entry.ids?.some(id => allIds.includes(id))
+    || entry.names?.includes(activity.name)
+  ))
+  if (override)
+    return override.icon
+  return archivedActivities.find(entry => entry.ids.some(id => allIds.includes(id)) || entry.name === activity.name)?.icon ?? ''
 }
 const shortDateFormatter = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit' })
 function formatShortPeriod(activity: ActivityDirectoryItemDto) {

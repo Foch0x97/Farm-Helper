@@ -349,8 +349,11 @@ export const useFriendStore = defineStore('friend', () => {
     }
     catch (error) {
       if (sequence === friendsRequestSequence) {
-        friendsListState.value = 'error'
-        friendsError.value = getApiErrorMessage(error, '读取好友列表失败')
+        // 刷新失败时保留已展示的好友名单，仅在列表为空或手动强制刷新时切换错误态
+        if (friends.value.length === 0 || forceSync) {
+          friendsListState.value = 'error'
+          friendsError.value = getApiErrorMessage(error, '读取好友列表失败')
+        }
       }
     }
     finally {

@@ -60,11 +60,16 @@ const meta = computed(() => {
 <template>
   <NConfigProvider :theme="null" :theme-overrides="lightOverrides" abstract>
     <header class="activity-header">
-      <NButton secondary circle class="activity-header__back" title="返回活动列表" aria-label="返回活动列表" @click="$emit('back')">
-        <template #icon>
-          <span class="i-carbon-arrow-left" />
-        </template>
-      </NButton>
+      <button
+        type="button"
+        class="activity-header__back"
+        title="返回农场活动"
+        aria-label="返回农场活动"
+        @click="$emit('back')"
+      >
+        <span class="activity-header__back-icon i-carbon-arrow-left" aria-hidden="true" />
+        <span class="activity-header__back-text">返回农场活动</span>
+      </button>
 
       <div class="activity-header__title">
         <h1>{{ title || '活动详情' }}</h1>
@@ -115,8 +120,49 @@ const meta = computed(() => {
 }
 
 .activity-header__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: none;
-  font-size: 18px;
+  min-height: 36px;
+  padding: 0 14px 0 11px;
+  border: 1px solid rgba(47, 122, 82, 0.28);
+  border-radius: 999px;
+  background: rgba(47, 122, 82, 0.1);
+  color: #2f7a52;
+  font-size: 13px;
+  font-weight: var(--fw-600);
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+
+.activity-header__back:hover {
+  background: rgba(47, 122, 82, 0.16);
+  border-color: rgba(47, 122, 82, 0.45);
+}
+
+.activity-header__back:focus-visible {
+  outline: 2px solid #2f7a52;
+  outline-offset: 2px;
+}
+
+.activity-header__back-icon {
+  font-size: 15px;
+  flex: none;
+}
+
+@media (max-width: 480px) {
+  .activity-header__back {
+    padding: 0 10px;
+  }
+
+  .activity-header__back-text {
+    font-size: 12px;
+  }
 }
 
 .activity-header__title {

@@ -21,8 +21,8 @@ const ACCOUNTS_FILE: string = getDataFile('accounts.json');
 const configStorage = createConfigStorage(STORE_FILE);
 const KNOWN_FRIEND_GIDS_DIR: string = getDataFile('known_friend_gids');
 
-const ALLOWED_PLANTING_STRATEGIES: PlantingStrategy[] = ['preferred', 'level', 'max_exp', 'max_fert_exp', 'max_profit', 'max_fert_profit', 'bag_priority'];
-const ALLOWED_BAG_SEED_FALLBACK_STRATEGIES: BagSeedFallbackStrategy[] = ALLOWED_PLANTING_STRATEGIES.filter((s): s is BagSeedFallbackStrategy => s !== 'bag_priority');
+const ALLOWED_PLANTING_STRATEGIES: PlantingStrategy[] = ['preferred', 'level', 'max_exp', 'max_fert_exp', 'max_profit', 'max_fert_profit', 'bag_priority', 'bag_smart'];
+const ALLOWED_BAG_SEED_FALLBACK_STRATEGIES: BagSeedFallbackStrategy[] = ALLOWED_PLANTING_STRATEGIES.filter((s): s is BagSeedFallbackStrategy => s !== 'bag_priority' && s !== 'bag_smart');
 const FERTILIZER_MODES = new Set<FertilizerMode>(['both', 'normal', 'organic', 'smart', 'none', 'normal_ripen', 'organic_ripen']);
 const INTERVAL_MAX_SEC: number = 86400;
 const DEFAULT_KNOWN_FRIEND_GID_SYNC_COOLDOWN_SEC: number = 300;
@@ -84,6 +84,9 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         fertilizer_buy_organic: false,
         fertilizer_buy_normal: false,
         mystery_shop_auto_buy: false,
+        mystery_shop_buy_types: ['seed', 'fertilizer', 'golden_bug'],
+        mystery_shop_seed_tiers: [2, 3, 4],
+        mystery_shop_seed_ids: [],
         mystery_shop_allow_gold: true,
         mystery_shop_allow_coupon: false,
         mystery_shop_allow_gold_bean: false,
@@ -100,7 +103,10 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         fertilizer_land_types: [...DEFAULT_FERTILIZER_LAND_TYPES],
         fertilizer_smart_seconds: 300,
         skip_own_weed_bug: true,
+        farm_auto_clean_interaction_items: false,
+        farm_auto_ignite_fireworks: false,
         show_manual_fertilizer: true,
+        qingmei_auto_daily_seed: false,
         travel_auto_enabled: false,
         travel_auto_claim_initial: true,
         travel_auto_claim_letter: true,
@@ -404,6 +410,21 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation[key] = normalizeCloseFriendAutoGids(srcAutomation[key]);
             continue;
         }
+        if (key === 'mystery_shop_buy_types') {
+            const { MYSTERY_SHOP_BUY_TYPES, normalizeMysteryShopBuyTypes } = require('../../config/mystery-shop-policy');
+            automation[key] = srcAutomation[key] === undefined ? [...MYSTERY_SHOP_BUY_TYPES] : normalizeMysteryShopBuyTypes(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'mystery_shop_seed_tiers') {
+            const { MYSTERY_SHOP_SEED_TIERS, normalizeMysteryShopSeedTiers } = require('../../config/mystery-shop-policy');
+            automation[key] = srcAutomation[key] === undefined ? [...MYSTERY_SHOP_SEED_TIERS] : normalizeMysteryShopSeedTiers(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'mystery_shop_seed_ids') {
+            const { normalizeMysteryShopSeedIds } = require('../../config/mystery-shop-policy');
+            automation[key] = normalizeMysteryShopSeedIds(srcAutomation[key]);
+            continue;
+        }
         if (key === 'firework_auto_gids') {
             automation[key] = normalizeCloseFriendAutoGids(srcAutomation[key]);
             continue;
@@ -565,6 +586,12 @@ function applyAutomationPatch(target: AutomationConfig, rawAutomation: Record<st
             target[k] = require('../../config/travel-automation').normalizeTravelAmounts(v);
         } else if (k === 'close_friend_auto_gids') {
             target.close_friend_auto_gids = normalizeCloseFriendAutoGids(v);
+        } else if (k === 'mystery_shop_buy_types') {
+            target.mystery_shop_buy_types = require('../../config/mystery-shop-policy').normalizeMysteryShopBuyTypes(v);
+        } else if (k === 'mystery_shop_seed_tiers') {
+            target.mystery_shop_seed_tiers = require('../../config/mystery-shop-policy').normalizeMysteryShopSeedTiers(v);
+        } else if (k === 'mystery_shop_seed_ids') {
+            target.mystery_shop_seed_ids = require('../../config/mystery-shop-policy').normalizeMysteryShopSeedIds(v);
         } else if (k === 'firework_auto_gids') {
             target.firework_auto_gids = normalizeCloseFriendAutoGids(v);
         } else if (['firework_auto_item_id', 'firework_auto_daily_limit', 'firework_auto_reserve'].includes(k)) {

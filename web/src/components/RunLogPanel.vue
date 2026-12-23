@@ -328,7 +328,7 @@ watch(() => filter.keyword, () => {
 interface ActiveFilterChip { key: keyof typeof filter, label: string }
 const activeFilterChips = computed<ActiveFilterChip[]>(() => {
   const chips: ActiveFilterChip[] = []
-  if (filter.module)
+  if (filter.module && filter.module !== props.defaultModule)
     chips.push({ key: 'module', label: `模块：${modules.find(m => m.value === filter.module)?.label || filter.module}` })
   if (filter.submodule)
     chips.push({ key: 'submodule', label: `子模块：${submoduleOptions.value.find(s => s.value === filter.submodule)?.label || filter.submodule}` })
@@ -341,11 +341,11 @@ const activeFilterChips = computed<ActiveFilterChip[]>(() => {
   return chips
 })
 function removeFilter(key: keyof typeof filter) {
-  filter[key] = ''
+  filter[key] = key === 'module' ? (props.defaultModule || '') : ''
   loadLogs(true)
 }
 function clearAllLogFilters() {
-  filter.module = ''
+  filter.module = props.defaultModule || ''
   filter.submodule = ''
   filter.event = ''
   filter.keyword = ''

@@ -42,7 +42,7 @@ function shop(overrides = {}) {
         expireTime: Date.now() + (2 * 3600000) + (5 * 60000),
         npc: {
             id: 7,
-            reward: { id: 20001, name: '艾草种子', count: 8, ...(rewardOverrides || {}) },
+            reward: { id: 29007, name: '艾草种子', count: 8, ...(rewardOverrides || {}) },
             price: {
                 id: GOLD_ITEM_ID,
                 name: '金币',
@@ -119,7 +119,7 @@ test('arrival notify is once per visit and purchase can merge on the same tick',
     const offer = shop();
     const first = decideMysteryShopTick(offer, auto, state);
     const flags = resolveMysteryShopPushFlags(first, true, auto, state);
-    assert.deepEqual(flags, { arrival: true, purchase: true });
+    assert.deepEqual(flags, { arrival: true, purchase: true, insufficient: false });
     const merged = buildMysteryShopPush(offer, flags);
     assert.equal(merged.title, '神秘商人已自动购买');
     assert.match(merged.content, /到货 艾草种子 x8/);
@@ -129,16 +129,16 @@ test('arrival notify is once per visit and purchase can merge on the same tick',
     const second = decideMysteryShopTick(offer, auto, state);
     assert.equal(second.notifyArrival, false);
     const later = resolveMysteryShopPushFlags(second, true, auto, state);
-    assert.deepEqual(later, { arrival: false, purchase: false });
+    assert.deepEqual(later, { arrival: false, purchase: false, insufficient: false });
 });
 
 test('purchase-only and arrival-only messages stay separate', () => {
     const offer = shop();
-    const purchase = buildMysteryShopPush(offer, { arrival: false, purchase: true });
+    const purchase = buildMysteryShopPush(offer, { arrival: false, purchase: true, insufficient: false });
     assert.equal(purchase.title, '神秘商人已自动购买');
     assert.match(purchase.content, /购买 艾草种子 x8/);
 
-    const arrival = buildMysteryShopPush(offer, { arrival: true, purchase: false });
+    const arrival = buildMysteryShopPush(offer, { arrival: true, purchase: false, insufficient: false });
     assert.equal(arrival.title, '神秘商人到货');
     assert.match(arrival.content, /艾草种子 x8/);
     assert.match(arrival.content, new RegExp(`价格 ${PRICE_TEXT} 金币`));

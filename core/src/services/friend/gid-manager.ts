@@ -265,6 +265,23 @@ export async function syncKnownFriendGidsFromRecentVisitors(force: boolean = fal
     }
 }
 
+export function addKnownFriendGids(rawGids: unknown[], accountIdOverride?: string): number {
+    const accountId: string = String(accountIdOverride || process.env.FARM_ACCOUNT_ID || '');
+    const selfGid = toNum(getUserState().gid);
+    const invalidGidSet = getInvalidKnownFriendGidSet();
+    const candidates = normalizeFriendGids(rawGids).filter(gid => gid !== selfGid && !invalidGidSet.has(gid));
+    if (candidates.length === 0) return 0;
+    const current = normalizeFriendGids(getKnownFriendGids());
+    const merged = normalizeFriendGids([...current, ...candidates]);
+    const addedCount = merged.filter(gid => !current.includes(gid)).length;
+    if (addedCount > 0) {
+        applyConfigSnapshot({ knownFriendGids: merged }, { persist: false, accountId });
+        const sent = postToMaster({ type: 'known_friend_gids_sync', gids: merged });
+        if (!sent) applyConfigSnapshot({ knownFriendGids: merged }, { persist: true, accountId });
+    }
+    return addedCount;
+}
+
 export function removeKnownFriendGid(friendGid: any, friendName?: string, reason: string = ''): boolean {
     const gid: number = toNum(friendGid);
     if (!gid) return false;

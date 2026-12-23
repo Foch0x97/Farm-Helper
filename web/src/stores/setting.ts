@@ -125,6 +125,9 @@ export interface AutomationConfig {
   fertilizer_buy_organic?: boolean
   fertilizer_buy_normal?: boolean
   mystery_shop_auto_buy?: boolean
+  mystery_shop_buy_types?: ('seed' | 'fertilizer' | 'golden_bug')[]
+  mystery_shop_seed_tiers?: number[]
+  mystery_shop_seed_ids?: number[]
   mystery_shop_allow_gold?: boolean
   mystery_shop_allow_coupon?: boolean
   mystery_shop_allow_gold_bean?: boolean
@@ -135,7 +138,10 @@ export interface AutomationConfig {
   rare_shop_only_uncollected?: boolean
   rare_shop_daily_gold?: number
   skip_own_weed_bug?: boolean
+  farm_auto_clean_interaction_items?: boolean
+  farm_auto_ignite_fireworks?: boolean
   show_manual_fertilizer?: boolean
+  qingmei_auto_daily_seed?: boolean
   travel_auto_enabled?: boolean
   travel_auto_claim_initial?: boolean
   travel_auto_claim_letter?: boolean

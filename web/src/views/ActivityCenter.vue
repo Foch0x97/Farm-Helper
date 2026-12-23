@@ -6,7 +6,6 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { resolveActivityGameplay } from '@/components/activity/gameplays'
 import PetJourneyPanel from '@/components/PetJourneyPanel.vue'
-import BaseButton from '@/components/ui/BaseButton.vue'
 import { useAccountStore } from '@/stores/account'
 import { useActivityCenterStore } from '@/stores/activity-center'
 import { useAppStore } from '@/stores/app'
@@ -31,7 +30,7 @@ const { season, shop, solarTerms, constellation, notice, actionError } = storeTo
 const selectedActivity = ref<ActivityGameplayKey | null>(null)
 const appStore = useAppStore()
 watch(selectedActivity, (value) => {
-  appStore.activityDetailOpen = !!value
+  appStore.activityDetailOpen = value === 'stellar'
 }, { immediate: true })
 const stellarEntryTab = ref<ActivityTab>('travel')
 const stellarDetailsAvailable = computed(() => !!(season.value || shop.value || constellation.value || solarTerms.value))
@@ -95,12 +94,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section v-if="journeyOpen" class="page-stack">
-    <BaseButton variant="text" @click="closeJourney">
-      返回农场活动
-    </BaseButton>
-    <PetJourneyPanel />
-  </section>
+  <PetJourneyPanel v-if="journeyOpen" @back="closeJourney" />
   <ActivityDirectoryPage
     v-else-if="!selectedActivity"
     :space="space"
@@ -125,7 +119,7 @@ onUnmounted(() => {
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-card);
   color: var(--ui-ink);
-  background: rgba(255, 255, 255, 0.58);
+  background: var(--ui-surface);
   box-shadow: var(--ui-shadow-sm);
 }
 
@@ -384,7 +378,7 @@ onUnmounted(() => {
   overflow-y: auto;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-card);
-  background: rgba(255, 255, 255, 0.54);
+  background: var(--ui-surface);
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: rgba(67, 141, 99, 0.35) transparent;

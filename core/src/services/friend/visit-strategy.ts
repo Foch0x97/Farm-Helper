@@ -2,7 +2,7 @@
  * 拜访好友策略 - 访问逻辑、好友分析、错误处理、安静时段
  */
 
-const { PlantPhase } = require('../../config/config');
+const { CONFIG, PlantPhase } = require('../../config/config');
 const { getPlantName, getPlantById } = require('../../config/gameConfig');
 const {
     isAutomationOn,
@@ -47,6 +47,7 @@ const {
     getEffectiveKnownQqFriendGids,
     hasDueFriendSummary,
     postToMaster,
+    addKnownFriendGids,
     removeKnownFriendGid,
 } = require('./gid-manager');
 const { PROTECT_DOG_ID, getFriendDogState, getFriendDogId } = require('./pet-cache');
@@ -66,6 +67,45 @@ let friendsListPartial = false;
 let friendsListGeneration = 0;
 const friendLastSeenAt = new Map<number, number>();
 networkEvents.on('disconnected', clearFriendsListCache);
+networkEvents.on('friendAdded', (payload: any) => {
+    const currentAccountId = String(process.env.FARM_ACCOUNT_ID || '');
+    const state = getUserState();
+    const selfGid = toNum(state.gid);
+    if (!payload || !Array.isArray(payload.friends) || payload.friends.length === 0) return;
+    if (payload.accountId && currentAccountId && String(payload.accountId) !== currentAccountId) return;
+    if (payload.selfGid && selfGid && toNum(payload.selfGid) !== selfGid) return;
+    const blacklist = new Set<number>(getFriendBlacklist(currentAccountId).map((id: any) => toNum(id)));
+    const incoming = payload.friends
+        .filter((f: any) => f && toNum(f.gid) > 0 && toNum(f.gid) !== selfGid && !blacklist.has(toNum(f.gid)));
+    if (incoming.length === 0) return;
+    if (CONFIG.platform === 'qq') {
+        addKnownFriendGids(incoming.map((f: any) => toNum(f.gid)), currentAccountId);
+    }
+    if (Array.isArray(friendsListCache)) {
+        const merged = new Map<number, any>(friendsListCache.map((f: any) => [toNum(f.gid), f]));
+        const now = Date.now();
+        for (const f of incoming) {
+            const gid = toNum(f.gid);
+            if (!merged.has(gid)) {
+                merged.set(gid, {
+                    gid,
+                    name: f.remark || f.name || `GID:${gid}`,
+                    avatarUrl: String(f.avatar_url || '').trim(),
+                    level: toNum(f.level),
+                    gold: toNum(f.gold),
+                    goldKnown: Object.hasOwn(f, 'gold'),
+                    plant: null,
+                    weather: null,
+                });
+                friendLastSeenAt.set(gid, now);
+            }
+        }
+        friendsListCache = [...merged.values()].sort((a: any, b: any) => {
+            const byName = String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
+            return byName !== 0 ? byName : Number(a.gid || 0) - Number(b.gid || 0);
+        });
+    }
+});
 
 function isProtectDog(dogInfo: any): boolean {
     return toNum(dogInfo && (dogInfo.dog_id ?? dogInfo.dogId)) === PROTECT_DOG_ID;
