@@ -148,7 +148,7 @@ message ClearNewCardsReply {
 }
 
 // 领取明信片图册收集进度奖励（CardBookService.ClaimBookProgressReward）。
-// 对照参考项目 a86ad35 的第二档起修复：请求体为 08 <档位序号 1..5> 10 01。
+// 请求体为 08 <档位序号 1..5> 10 01。
 // field_1 为档位序号（对应门槛 5/10/20/30/40），reward 为图册 1。
 // 回包 album.claimed 存的也是档位序号（如领第一档后返回 [1]）。
 message ClaimBookProgressRewardRequest {

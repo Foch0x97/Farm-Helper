@@ -5,7 +5,7 @@ import test from 'node:test'
 
 const WEB_DIR = path.resolve(import.meta.dirname, '..')
 
-test('all activity icon overrides in ActivityDirectoryPage point to real public assets including v98 snow-hearth', () => {
+test('all activity icon overrides in ActivityDirectoryPage point to real public assets including snow-hearth', () => {
   const source = fs.readFileSync(path.join(WEB_DIR, 'src/views/activity-center/ActivityDirectoryPage.vue'), 'utf8')
   const icons = [...source.matchAll(/icon:\s*'(\/[^']+)'/g)].map(m => m[1])
   assert.ok(icons.length >= 16, `expected >= 16 mapped activity icons, got ${icons.length}`)

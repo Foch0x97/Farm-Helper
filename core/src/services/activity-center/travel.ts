@@ -1427,7 +1427,7 @@ function createTravelService(deps: any) {
 
     /**
      * 领取明信片图册收集进度奖励（CardBookService.ClaimBookProgressReward）。
-     * 对照参考项目 a86ad35 修正：field_1 为档位序号 1..5，reward 为图册 1。
+     * 请求参数：field_1 为档位序号 1..5，reward 为图册 1。
      * 回包 { items: 奖励道具, album: { book: 1, claimed: [已领档位序号] } }。
      */
     async function claimTravelAlbumReward(rewardIdInput: unknown) {

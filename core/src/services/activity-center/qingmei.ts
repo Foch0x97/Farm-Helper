@@ -36,7 +36,6 @@ function createQingMeiActivityService(deps: any) {
     const QINGMEI_SHARE_SCENE = 216;
     const QINGMEI_SHARED_SETTLEMENT_MODE = 2;
     const QINGMEI_DAILY_ALREADY_CLAIMED_CODE = 1034014;
-    // December parameters verified against qq-farm-bot-404 (53a55c8, 2026-12-19).
     let qingMeiSeedClaimedDateKey = '';
     async function ensureActive() {
         const windows = await getActivityWindows();

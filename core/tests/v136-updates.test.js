@@ -5,7 +5,7 @@ const path = require('node:path');
 
 const CORE_DIR = path.resolve(__dirname, '..');
 
-test('v98 雪乡围炉 data, mutant 19, pedestal 610314, and all PNG assets exist', () => {
+test('雪乡围炉 data, mutant 19, pedestal 610314, and all PNG assets exist', () => {
     const items = JSON.parse(fs.readFileSync(path.join(CORE_DIR, 'src/gameConfig/ItemInfo.json'), 'utf8'));
     const mcItems = JSON.parse(fs.readFileSync(path.join(CORE_DIR, 'src/gameConfig/ranch/MCItemInfo.json'), 'utf8'));
     const mutants = JSON.parse(fs.readFileSync(path.join(CORE_DIR, 'src/gameConfig/MutantEffect.json'), 'utf8'));
