@@ -26,7 +26,7 @@ COPY core/package.json ./core/
 COPY web/package.json ./web/
 COPY packages/session-contract/package.json packages/session-contract/runtime.cjs ./packages/session-contract/
 
-RUN --mount=type=cache,id=qq-farm-pnpm-store,target=/pnpm/store,sharing=locked \
+RUN --mount=type=cache,id=farm-helper-pnpm-store,target=/pnpm/store,sharing=locked \
     pnpm install --frozen-lockfile
 
 # Web and Core use independent stages. BuildKit can reuse or execute them
@@ -53,7 +53,7 @@ COPY core/package.json ./core/
 COPY web/package.json ./web/
 COPY packages/session-contract/package.json packages/session-contract/runtime.cjs ./packages/session-contract/
 
-RUN --mount=type=cache,id=qq-farm-pnpm-store,target=/pnpm/store,sharing=locked \
+RUN --mount=type=cache,id=farm-helper-pnpm-store,target=/pnpm/store,sharing=locked \
     pnpm -C core install --prod --frozen-lockfile
 
 # ==========================================

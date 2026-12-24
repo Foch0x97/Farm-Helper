@@ -26,8 +26,8 @@ done
 # This command is intentionally destructive. Verify the project marker so an
 # accidental invocation cannot remove an arbitrary directory.
 if [[ "$SCRIPT_DIR" == "/" || ! -f "$SCRIPT_DIR/package.json" ]] \
-    || ! grep -Eq '"name"[[:space:]]*:[[:space:]]*"qq-farm-bot-ui"' "$SCRIPT_DIR/package.json"; then
-    echo "Refusing to clean: $SCRIPT_DIR is not the qq-farm-bot project root." >&2
+    || ! grep -Eq '"name"[[:space:]]*:[[:space:]]*"farm-helper"' "$SCRIPT_DIR/package.json"; then
+    echo "Refusing to clean: $SCRIPT_DIR is not the Farm-Helper project root." >&2
     exit 1
 fi
 

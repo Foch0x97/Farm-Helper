@@ -58,7 +58,7 @@ export function resolveSessionSocketEndpoint(
         const hash = crypto.createHash('sha256').update(resolved.toLowerCase()).digest('hex').slice(0, 20);
         return {
             configured: resolved,
-            endpoint: `\\\\.\\pipe\\qq-farm-session-${hash}`,
+            endpoint: `\\\\.\\pipe\\farm-helper-session-${hash}`,
         };
     }
 
@@ -69,7 +69,7 @@ export function resolveSessionSocketEndpoint(
     const hash = crypto.createHash('sha256').update(resolved).digest('hex').slice(0, 12);
     return {
         configured: resolved,
-        endpoint: path.join(os.tmpdir(), `qq-farm-${process.getuid?.() ?? 'user'}`, `sh-${hash}.sock`),
+        endpoint: path.join(os.tmpdir(), `farm-helper-${process.getuid?.() ?? 'user'}`, `sh-${hash}.sock`),
     };
 }
 

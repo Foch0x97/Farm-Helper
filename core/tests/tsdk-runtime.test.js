@@ -35,7 +35,7 @@ test('TSDK selects the mini-program host profile by account platform', () => {
 });
 
 test('QQ virtual user paths stay inside the account TSDK directory', () => {
-    const dataDir = path.join(os.tmpdir(), 'qq-farm-tsdk-path-test');
+    const dataDir = path.join(os.tmpdir(), 'farm-helper-tsdk-path-test');
     const runtime = new TsdkRuntime({ dataDir, platform: 'qq' });
 
     assert.equal(runtime.resolveDataPath('qqfile://usr/state.bin'), path.join(dataDir, 'state.bin'));
@@ -58,7 +58,7 @@ test('both bundled TSDK binaries match their release manifests and load valid WA
 });
 
 test('current QQ host reproduces the exact credential vector with its frozen historical WASM', async () => {
-    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-farm-tsdk-test-'));
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-helper-tsdk-test-'));
     const originalHttpsGet = https.get;
     let runtime;
     try {
@@ -90,13 +90,13 @@ test('current QQ host reproduces the exact credential vector with its frozen his
         const resolvedRoot = path.resolve(tempRoot);
         const resolvedTemp = path.resolve(os.tmpdir());
         assert.ok(resolvedRoot.startsWith(`${resolvedTemp}${path.sep}`));
-        assert.ok(path.basename(resolvedRoot).startsWith('qq-farm-tsdk-test-'));
+        assert.ok(path.basename(resolvedRoot).startsWith('farm-helper-tsdk-test-'));
         fs.rmSync(resolvedRoot, { recursive: true, force: true });
     }
 });
 
 test('current-release QQ WASM produces canonical credentials and reversible ciphertext', async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-farm-tsdk-current-'));
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-helper-tsdk-current-'));
     const originalGet = https.get;
     const runtime = new TsdkRuntime({dataDir:directory, platform:'qq'});
     try {
@@ -118,7 +118,7 @@ test('current-release QQ WASM produces canonical credentials and reversible ciph
     } finally {
         runtime.destroy(); https.get = originalGet;
         assert.ok(path.resolve(directory).startsWith(path.resolve(os.tmpdir()) + path.sep));
-        assert.ok(path.basename(directory).startsWith('qq-farm-tsdk-current-'));
+        assert.ok(path.basename(directory).startsWith('farm-helper-tsdk-current-'));
         fs.rmSync(directory, {recursive:true, force:true});
     }
 });
@@ -126,7 +126,7 @@ test('current-release QQ WASM produces canonical credentials and reversible ciph
 test('runtime refuses corrupted QQ and WeChat WASM before initialization', async () => {
     const originalRead = fs.readFileSync;
     for (const platform of ['qq', 'wx']) {
-        const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-farm-tsdk-corrupt-'));
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-helper-tsdk-corrupt-'));
         const runtime = new TsdkRuntime({dataDir:directory, platform});
         try {
             fs.readFileSync = function(filename, ...args) {
@@ -142,7 +142,7 @@ test('runtime refuses corrupted QQ and WeChat WASM before initialization', async
         } finally {
             fs.readFileSync = originalRead; runtime.destroy();
             assert.ok(path.resolve(directory).startsWith(path.resolve(os.tmpdir()) + path.sep));
-            assert.ok(path.basename(directory).startsWith('qq-farm-tsdk-corrupt-'));
+            assert.ok(path.basename(directory).startsWith('farm-helper-tsdk-corrupt-'));
             fs.rmSync(directory, {recursive:true, force:true});
         }
     }
@@ -153,7 +153,7 @@ test('WeChat loads its current-release WASM and reports unsupported host calls w
     assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, '../src/utils', build.file))).digest('hex'), build.sha256);
     const originalGet = https.get;
     const originalRequest = https.request;
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-farm-tsdk-wx-'));
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-helper-tsdk-wx-'));
     let runtime;
     try {
         https.get = () => ({ on() { return this; } });
@@ -180,13 +180,13 @@ test('WeChat loads its current-release WASM and reports unsupported host calls w
         https.get = originalGet;
         https.request = originalRequest;
         assert.ok(path.resolve(dataDir).startsWith(path.resolve(os.tmpdir()) + path.sep));
-        assert.ok(path.basename(dataDir).startsWith('qq-farm-tsdk-wx-'));
+        assert.ok(path.basename(dataDir).startsWith('farm-helper-tsdk-wx-'));
         fs.rmSync(dataDir, { recursive: true, force: true });
     }
 });
 
 test('long UTF-8 JavaScript stacks fit the host buffer and allow WeChat initialization', async () => {
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-farm-tsdk-long-stack-'));
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-helper-tsdk-long-stack-'));
     const originalPrepareStackTrace = Error.prepareStackTrace;
     const originalGet = https.get;
     const originalRequest = https.request;
@@ -224,7 +224,7 @@ test('long UTF-8 JavaScript stacks fit the host buffer and allow WeChat initiali
         https.get = originalGet;
         https.request = originalRequest;
         assert.ok(path.resolve(dataDir).startsWith(path.resolve(os.tmpdir()) + path.sep));
-        assert.ok(path.basename(dataDir).startsWith('qq-farm-tsdk-long-stack-'));
+        assert.ok(path.basename(dataDir).startsWith('farm-helper-tsdk-long-stack-'));
         fs.rmSync(dataDir, { recursive: true, force: true });
     }
 });
@@ -290,7 +290,7 @@ test('compiled pkg layout resolves platform WASM assets from src', async () => {
     };
     vm.runInNewContext(fs.readFileSync(filename, 'utf8'), sandbox, { filename });
     const originalGet = https.get;
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-farm-tsdk-pkg-'));
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-helper-tsdk-pkg-'));
     try {
         https.get = () => ({ on() { return this; } });
         for (const platform of ['qq', 'wx']) {
@@ -305,7 +305,7 @@ test('compiled pkg layout resolves platform WASM assets from src', async () => {
     } finally {
         https.get = originalGet;
         assert.ok(path.resolve(dataDir).startsWith(path.resolve(os.tmpdir()) + path.sep));
-        assert.ok(path.basename(dataDir).startsWith('qq-farm-tsdk-pkg-'));
+        assert.ok(path.basename(dataDir).startsWith('farm-helper-tsdk-pkg-'));
         fs.rmSync(dataDir, { recursive: true, force: true });
     }
 });

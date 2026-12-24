@@ -1,7 +1,7 @@
 export {};
 const fs = require('node:fs');
 const path = require('node:path');
-const { resolveRuntimePaths, resolveWebRootInfo } = require('@qq-farm-bot/session-contract');
+const { resolveRuntimePaths, resolveWebRootInfo } = require('@farm-helper/session-contract');
 const isPackaged: boolean = !!(process as any).pkg;
 
 function getResourceRoot(): string {

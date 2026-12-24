@@ -17,9 +17,9 @@ core/client.js
 
 # Runtime data (contains user credentials and logs)
 core/data/
-/qq-farm-data/
-/qq-farm-logs/
-/qq-farm-runtime/
+/farm-helper-data/
+/farm-helper-logs/
+/farm-helper-runtime/
 
 # Debug/test scripts
 core/scripts/

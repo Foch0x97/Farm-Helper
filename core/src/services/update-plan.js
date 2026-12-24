@@ -69,7 +69,7 @@ async function targetFingerprints(root) {
     }));
 }
 
-function runningComponents({ repoRoot, runtimeDir, releasesDir, env = process.env, contract = require('@qq-farm-bot/session-contract') }) {
+function runningComponents({ repoRoot, runtimeDir, releasesDir, env = process.env, contract = require('@farm-helper/session-contract') }) {
     const { isProcessAlive, readLockMetadata, resolveWebRootInfo } = contract;
     function runningRelease(component, lockName) {
         const lock = readLockMetadata(path.join(runtimeDir, lockName));

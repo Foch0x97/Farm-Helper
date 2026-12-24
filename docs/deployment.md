@@ -37,7 +37,9 @@ Linux 管理脚本会启动独立的会话宿主。仅更新后端并接回已�
 
 ## Docker 更新与镜像迁移
 
-在原 Compose 项目目录操作，并继续使用原项目名和数据卷。由 Git 管理的 Compose 文件先更新到新版本。使用自定义 Compose 文件或 `.env` 时，确认 `qq-farm-bot` 和 `session-host` 最终都使用 `foch0x97/farm-helper:latest`。
+在原 Compose 项目目录操作，并继续使用原项目名和数据卷。由 Git 管理的 Compose 文件先更新到新版本。使用自定义 Compose 文件或 `.env` 时，确认 `farm-helper` 和 `session-host` 最终都使用 `foch0x97/farm-helper:latest`。
+
+> **老用户升级提醒**：如果升级自早期版本的 Compose 文件，请继续沿用原有数据卷名或宿主机目录挂载，不要直接用新版默认命名卷覆盖，避免挂载到新的空卷导致看不到原有数据。
 
 ```bash
 docker compose config --images
@@ -46,7 +48,7 @@ docker compose up -d --no-build
 docker compose ps
 ```
 
-如需固定版本，在 `.env` 设置 `FARM_IMAGE=foch0x97/farm-helper:v1.2.0`。两个服务使用同一个镜像，面板会等待会话宿主就绪。
+如需固定版本，在 `.env` 设置 `FARM_IMAGE=foch0x97/farm-helper:v1.3.6`。两个服务使用同一个镜像，面板会等待会话宿主就绪。
 
 ### 从源码构建镜像
 
@@ -61,9 +63,9 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --no-buil
 
 | Compose 数据卷 | 用途 |
 | --- | --- |
-| `qq-farm-data` | 面板数据、账号配置与授权 |
-| `qq-farm-logs` | 运行日志 |
-| `qq-farm-runtime` | 会话宿主使用的数据与运行目录 |
+| `farm-helper-data` | 面板数据、账号配置与授权 |
+| `farm-helper-logs` | 运行日志 |
+| `farm-helper-runtime` | 会话宿主使用的数据与运行目录 |
 
 ### 镜像构建变量
 
@@ -103,10 +105,8 @@ chmod +x ./Farm-Helper-linux-x64
 macOS 对应使用 `Farm-Helper-macos-x64` 或 `Farm-Helper-macos-arm64`。面板默认地址为 `http://localhost:3007`，运行数据保存在程序同级目录。
 
 
-## v1.3.2 运行环境调整
+## 运行环境基线
 
-源码构建与部署需要 Node.js 22.12 或更新版本，推荐 22.24.0 LTS，包管理器仍为 pnpm 10.30.2。Node 18 和 Node 20 在启动前会提示升级；切换 Node 后重新执行冻结锁安装与完整构建，再使用既有启动脚本。账号和配置保持原位置。
+源码构建与部署需要 Node.js 22.12 或更新版本，推荐 22.24.0 LTS，包管理器使用 pnpm 10.30.2。低于 Node 22.12 会在启动前提示升级；切换 Node 后重新执行 `pnpm install --frozen-lockfile` 与完整构建，账号和配置保持原位置。
 
-Docker 构建默认使用 node:22.24.0-alpine，现有 Compose 服务、端口和数据卷继续使用。Windows 单文件图形化版本内置 Node 22.24.0，无需自行安装 Node；首次启动解包稍慢，后续启动使用缓存。
-
-Linux/macOS 独立文件由维护中的打包器构建为 Node 22 目标，嵌入补丁版本由打包器提供。macOS 产物需要通过本机签名校验和独立运行检查后才能发布。
+Docker 构建默认使用 `node:22.24.0-alpine`。Windows 单文件图形化版本内置 Node 22.24.0，无需自行安装 Node；首次启动解包稍慢，后续启动使用缓存。Linux/macOS 独立文件同样内置 Node 22 运行时，macOS 产物在发布前执行签名校验和独立运行检查。

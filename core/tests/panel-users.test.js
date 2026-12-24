@@ -307,7 +307,7 @@ test('panel users and administrators can only access their own game accounts', a
     const exported = await ordinary('/api/settings/strategy-template', { headers: ownerHeaders });
     assert.equal(exported.status, 200);
     const template = (await exported.json()).data;
-    assert.equal(template.kind, 'qq-farm-strategy');
+    assert.equal(template.kind, 'farm-helper-strategy');
     assert.ok(Object.hasOwn(template.settings, 'automation'));
     for (const key of ['automationPausedUntil', 'knownFriendGids', 'ui', 'code', 'offlineReminder'])
         assert.equal(Object.hasOwn(template.settings, key), false);

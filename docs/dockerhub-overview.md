@@ -33,6 +33,6 @@ docker compose ps
 
 ## 项目链接
 
-[GitHub 项目](https://github.com/Foch0x97/Farm-Helper) · [功能与截图](https://github.com/Foch0x97/Farm-Helper/blob/{{VERSION}}/docs/features.md) · [更新日志](https://github.com/Foch0x97/Farm-Helper/blob/{{VERSION}}/CHANGELOG.md) · [反馈问题](https://github.com/Foch0x97/Farm-Helper/issues)
+[GitHub 项目](https://github.com/Foch0x97/Farm-Helper) · [功能与截图](https://github.com/Foch0x97/Farm-Helper/blob/{{VERSION}}/docs/features.md) · [更新日志](https://github.com/Foch0x97/Farm-Helper/blob/{{VERSION}}/CHANGELOG.md) · [使用许可](https://github.com/Foch0x97/Farm-Helper/blob/{{VERSION}}/LICENSE) · [反馈问题](https://github.com/Foch0x97/Farm-Helper/issues)
 
-> 非官方工具，免费供个人学习与研究。请遵守游戏服务条款，禁止商业分发、付费代挂及其他营利使用。
+> 非官方工具，自有代码适用[非商业使用许可](https://github.com/Foch0x97/Farm-Helper/blob/{{VERSION}}/LICENSE)，仅供个人非商业学习与研究。未经书面许可，禁止商业使用、收费代挂/托管、并入其他项目或另行分发源码、安装包及容器镜像。请遵守游戏服务条款并自行承担使用风险。

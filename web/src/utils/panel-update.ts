@@ -1,4 +1,4 @@
-export const AUTO_RELOAD_STORAGE_KEY = 'qq_farm_auto_reloaded_build'
+export const AUTO_RELOAD_STORAGE_KEY = 'farm_helper_auto_reloaded_build'
 
 export type WebBuildDecision = 'none' | 'auto_reload' | 'prompt_refresh'
 

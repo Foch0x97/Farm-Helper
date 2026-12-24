@@ -9,7 +9,7 @@ export const PORTABLE_SETTINGS = [
     'autoAcceptHarvestStealEnabled', 'autoAcceptHarvestStealHarvest', 'autoAcceptHarvestStealSteal',
 ] as const;
 
-const TEMPLATE_KIND = 'qq-farm-strategy';
+const TEMPLATE_KIND = 'farm-helper-strategy';
 const TEMPLATE_VERSION = 1;
 const ACCOUNT_PET_KEYS = new Set(['pet_guard_dog_id', 'pet_maturity_guard']);
 

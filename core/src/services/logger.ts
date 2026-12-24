@@ -126,7 +126,7 @@ function getRootLogger(): any {
 
     rootLogger = winston.createLogger({
         level,
-        defaultMeta: { app: 'qq-farm-bot' },
+        defaultMeta: { app: 'farm-helper' },
         transports: [
             new winston.transports.Console({
                 format: combine(

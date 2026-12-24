@@ -1179,7 +1179,7 @@ namespace FarmHelperLauncher
             <Button x:Name='BtnDataDir' Style='{StaticResource LinkPillButton}' Content='打开数据目录' Margin='0,0,0,6'/>
           </WrapPanel>
 
-          <TextBlock x:Name='FooterMetaText' Text='免费开源 · 仅供个人学习与研究 · 数据保存在程序同级 data/ 目录' FontSize='11' Foreground='#73877C' Margin='0,4,0,0'/>
+          <TextBlock x:Name='FooterMetaText' Text='非商业使用许可 · 仅供个人学习与研究 · 数据保存在程序同级 data/ 目录' FontSize='11' Foreground='#73877C' Margin='0,4,0,0'/>
         </StackPanel>
       </Border>
 
@@ -1250,7 +1250,7 @@ namespace FarmHelperLauncher
 
             _versionBadgeText.Text = "v" + LauncherMeta.Version;
             _repoUrlText.Text = LauncherMeta.RepoUrl;
-            _footerMetaText.Text = "免费开源 · 内核 " + LauncherMeta.Version + " · 面板 " + LauncherMeta.WebVersion + " · 数据位于同级 data/ 目录";
+            _footerMetaText.Text = "仅供个人非商业使用 · 内核 " + LauncherMeta.Version + " · 面板 " + LauncherMeta.WebVersion + " · 数据位于同级 data/ 目录";
 
             try
             {

@@ -179,7 +179,7 @@ function requestBuffer(url, maxBytes, redirectCount = 0, expectedOrigin = null) 
     const client = target.protocol === 'https:' ? https : http;
     return new Promise((resolve, reject) => {
         const request = client.get(target, {
-            headers: { 'Accept': '*/*', 'User-Agent': 'qq-farm-bot-image-downloader/1.0' },
+            headers: { 'Accept': '*/*', 'User-Agent': 'farm-helper-image-downloader/1.0' },
         }, response => {
             const status = response.statusCode || 0;
             if ([301, 302, 303, 307, 308].includes(status)) {

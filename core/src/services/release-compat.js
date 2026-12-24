@@ -24,7 +24,7 @@ function pairedWebReleases(backendBaseDir, backendIds) {
 
 // Read the immutable package's defaults without executing code from an older release.
 function readReleaseIpcVersion(dir) {
-    const contract = readOptionalText(path.join(dir, 'node_modules/@qq-farm-bot/session-contract/dist/constants.js'));
+    const contract = readOptionalText(path.join(dir, 'node_modules/@farm-helper/session-contract/dist/constants.js'));
     return Number(/\bSESSION_IPC_VERSION\s*=\s*(\d+)/.exec(contract)?.[1]);
 }
 

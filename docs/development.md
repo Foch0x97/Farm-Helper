@@ -84,7 +84,7 @@ pnpm build
 
 更新游戏配置前，可以用本地工具核对候选数据的新增、移除和字段变化。详见[游戏配置校验说明](tools.md#替换前校验)。
 
-农场图鉴使用 [Illustrated.json](../core/src/gameConfig/Illustrated.json) 的果实 ID、分类和排序字段。超变图鉴的等级加成来自 [BuffCfg.json](../core/src/gameConfig/BuffCfg.json) 中的「超变升级」条目。已同步微信 `1.17.1.12` 的红薯、黄金·红薯和相关图鉴数据。各类图鉴、宝典与藏品的计算、数据来源和本次变更见[专题文档](collections-20261101.md)。
+农场图鉴使用 [Illustrated.json](../core/src/gameConfig/Illustrated.json) 的果实 ID、分类和排序字段。超变图鉴的等级加成来自 [BuffCfg.json](../core/src/gameConfig/BuffCfg.json) 中的「超变升级」条目。默认客户端配置版本已更新至 `1.18.2.25_20261218`，相关配置与贴图更新方法见[工具说明](tools.md)。
 
 | 配置字段 | 含义 |
 | --- | --- |
@@ -98,3 +98,7 @@ pnpm build
 最低版本规则集中在 packages/session-contract/runtime.cjs，TypeScript 导出与未构建的管理工具共用此入口。后端、会话宿主及打包工具在打开数据前校验版本。四个工作区包的 engines 与该规则有一致性测试；Turbo 缓存也包含该文件。
 
 源码入口与 IPC 接口继续分工，会话协议无需因运行时升级而更改。在线旧宿主仍按已有维护提示处理，后续启动的服务执行新版本检查。
+
+## 使用许可
+
+本项目自有代码适用根目录 [LICENSE](../LICENSE) 中的《经典农场助手（Farm-Helper）非商业使用许可》，仅允许为个人非商业目的或向本仓库提交 Pull Request 而查看、下载、Fork 与修改。

@@ -97,7 +97,7 @@ function download(url, options = {}, redirectCount = 0, originalOrigin = null) {
     if (target.protocol !== 'https:' && target.protocol !== 'http:') return Promise.reject(new Error(`不支持的 URL 协议: ${target.protocol}`));
     const client = target.protocol === 'https:' ? https : http;
     return new Promise((resolve, reject) => {
-        const request = client.get(target, { headers: { Accept: 'application/json', 'User-Agent': 'qq-farm-bot-config-downloader/2.0' } }, response => {
+        const request = client.get(target, { headers: { Accept: 'application/json', 'User-Agent': 'farm-helper-config-downloader/2.0' } }, response => {
             const status = response.statusCode || 0;
             if ([301, 302, 303, 307, 308].includes(status)) {
                 response.resume();

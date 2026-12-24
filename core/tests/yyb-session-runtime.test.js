@@ -97,7 +97,7 @@ test('worker manager forwards renewal ownership to the hosted gateway without ma
     }
     const manager = load('runtime/worker-manager.js', {
         '../services/scheduler': { createScheduler: () => ({}) },
-        '@qq-farm-bot/session-contract': {},
+        '@farm-helper/session-contract': {},
         '../session/ipc': { accountSessionKey: account => account.id },
         '../config/runtime-paths': {},
     }, { process: { env: {} } }).createWorkerManager({
@@ -147,7 +147,7 @@ test('unhosted restart and stop wait for worker exit and report replacement star
     const scheduler = { clear() {}, setTimeoutTask() {} };
     const manager = load('runtime/worker-manager.js', {
         '../services/scheduler': { createScheduler: () => scheduler },
-        '@qq-farm-bot/session-contract': {},
+        '@farm-helper/session-contract': {},
         '../session/ipc': { accountSessionKey: account => account.id },
         '../config/runtime-paths': {},
     }, { process: { env: {} }, setTimeout, clearTimeout }).createWorkerManager({

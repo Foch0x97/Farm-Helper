@@ -823,7 +823,7 @@ async function copyToken() {
               href="https://github.com/Foch0x97/Farm-Helper"
               target="_blank"
               rel="noopener noreferrer"
-              title="开源地址"
+              title="项目仓库"
               class="inline-flex items-center text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-gray-300"
             >
               <div class="i-carbon-logo-github text-base" />

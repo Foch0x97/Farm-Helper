@@ -4,7 +4,7 @@ const { execFile, spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { isProcessAlive, readLockMetadata } = require('@qq-farm-bot/session-contract');
+const { isProcessAlive, readLockMetadata } = require('@farm-helper/session-contract');
 const { getRuntimePaths, isPackaged } = require('../config/runtime-paths');
 const { writeJsonFileAtomic } = require('./json-db');
 const { UPDATE_SETTINGS_FILENAME, readBackupEnabled } = require('./release-compat');
@@ -183,7 +183,7 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
                 mode: 'docker' as const,
                 repoRoot: null,
                 gitSupported: false,
-                unsupportedReason: '当前运行在 Docker 容器中，请重建镜像或执行 docker compose up -d --build --no-deps qq-farm-bot 更新。',
+                unsupportedReason: '当前运行在 Docker 容器中，请重建镜像或执行 docker compose up -d --build --no-deps farm-helper 更新。',
                 applySupported: false,
                 applyUnsupportedReason: 'Docker 容器请通过镜像重建更新，不支持容器内自更新。',
             };

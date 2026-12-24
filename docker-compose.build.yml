@@ -1,5 +1,5 @@
 services:
-  qq-farm-bot:
+  farm-helper:
     build: &app-build
       context: .
       dockerfile: core/Dockerfile

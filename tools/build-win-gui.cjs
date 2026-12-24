@@ -262,7 +262,7 @@ function main() {
       }
     }
 
-    // 4. Stage production node_modules + @qq-farm-bot/session-contract
+    // 4. Stage production node_modules + @farm-helper/session-contract
     const dstModules = path.join(dstCore, 'node_modules')
     copyProdDependencies(CORE_DIR, dstModules)
 

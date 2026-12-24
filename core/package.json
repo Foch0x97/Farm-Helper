@@ -1,8 +1,8 @@
 {
-  "name": "qq-farm-bot",
+  "name": "farm-helper-core",
   "version": "20261224b",
   "description": "",
-  "license": "ISC",
+  "license": "SEE LICENSE IN ../LICENSE",
   "author": "",
   "type": "commonjs",
   "main": "client.js",
@@ -23,7 +23,7 @@
     "test": "pnpm run build:ts && node --test tests/*.test.js"
   },
   "dependencies": {
-    "@qq-farm-bot/session-contract": "workspace:*",
+    "@farm-helper/session-contract": "workspace:*",
     "axios": "^1.22.0",
     "express": "^4.22.3",
     "long": "^5.3.2",

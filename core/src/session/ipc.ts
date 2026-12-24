@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import net from 'node:net';
-import { encodeFrame, FrameDecoder, SESSION_IPC_VERSION } from '@qq-farm-bot/session-contract';
+import { encodeFrame, FrameDecoder, SESSION_IPC_VERSION } from '@farm-helper/session-contract';
 
 const { getRuntimePaths } = require('../config/runtime-paths');
 

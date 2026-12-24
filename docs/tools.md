@@ -20,19 +20,13 @@
 
 Linux 与 macOS 三个平台的可执行文件由 GitHub Actions 发布任务打包并执行独立运行验证；Windows 单文件图形化版本 `Farm-Helper.exe` 在本地通过 `pnpm package:win-gui` 打包并验证。独立运行验证会把文件复制到临时目录启动，核对面板脚本、内置物品配置、同级数据目录与内置工作进程，测试数据只写入临时目录。
 
-Windows 本地可在仓库根目录用 CMD 验证新打包的文件。
+Windows 本地可在仓库根目录用 CMD 验证新打包的单文件图形化启动器（复制到空目录测试冷/热启动与原生通知）：
 
 ```cmd
-node tools\check-release-runtime.cjs binary core\dist\bin\Farm-Helper.exe
+releases\Farm-Helper.exe --smoke-test
 ```
 
 Docker 发布任务先等待 Compose 两个服务通过健康检查，再用 `node tools/check-release-runtime.cjs http 3007 --require-session-host` 核对本机面板、脚本、物品配置和登录要求，并确认面板能连到会话宿主。独立面板可省略 `--require-session-host`。该模式只发起读取请求。
-
-### 2026-12-04 本地验收记录
-
-| 验收项 | 已核实 | 本轮跳过 |
-| --- | --- | --- |
-| 农牧场与宠物 | 实号读取了土地、牧场设施、生涯、宠物和狗粮状态。自动化测试覆盖轮养、守护和暂停期间阻止自动任务。轮养进度写入失败时保留上次成功保存的位置，恢复写入后可重新保存已确认的位置。Lu 的窝按轮养策略自动补栏 4 只鸡，游戏余额和收支流水确认扣款 8 金券。牧羊犬在白萝卜首批成熟前约 19 秒上场，首批收获约 5 秒后自动收回。单选及批量铲除 3 株未枯萎作物，剩余次数由 24 降至 21。暂停期间手动「一键全收」收获 18 块地，地块进入枯萎状态，金币与购买流水确认收获后没有买种或补种。批量铲除 18 株枯萎作物后地块全部清空，剩余次数仍为 21。测试后读回并确认原设置。 | — |
 
 ## 备份与恢复
 
@@ -61,7 +55,7 @@ node tools/state-backup.cjs restore backup restored-data restored-runtime
 - `BuffCfg.json`
 - `Illustrated.json`
 
-工具完全独立于 `core` 和 `web`，只使用 Node.js 内置模块，不参与 bot 的构建或运行。
+工具完全独立于 `core` 和 `web`，只使用 Node.js 内置模块，不参与助手的构建或运行。
 
 ### 使用方法
 
@@ -106,7 +100,7 @@ tools/json/Illustrated.json
 tools/json/allconfig/<其他配置名>.json
 ```
 
-它不会自动覆盖 `core/src/gameConfig`，也不会修改任何 `package.json` 或运行中的账号配置。需要正式更新 bot 配置时，应先人工检查新旧数据差异，再决定是否复制。
+它不会自动覆盖 `core/src/gameConfig`，也不会修改任何 `package.json` 或运行中的账号配置。需要正式更新助手配置时，应先人工检查新旧数据差异，再决定是否复制。
 
 ### 替换前校验
 

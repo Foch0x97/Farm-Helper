@@ -1,5 +1,4 @@
 // Growth task IDs verified against the Task and Plant tables.
-// https://github.com/XooUooX/QQ-Farm-Bot/blob/main/core/src/gameConfig/GrowthPlantingTasks.json
 const growthPlantingTasks = new Map<number, readonly [seedId: number, total: number]>([
     [100003, [20003, 6]],
     [100008, [20059, 6]],

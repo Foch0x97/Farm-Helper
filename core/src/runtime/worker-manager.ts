@@ -2,7 +2,7 @@ import { isNumericLoginError } from '../utils/login-code';
 export {};
 const { createScheduler } = require('../services/scheduler');
 
-const { BackendChildTracker } = require('@qq-farm-bot/session-contract');
+const { BackendChildTracker } = require('@farm-helper/session-contract');
 const { accountSessionKey, findAccountSession, listHostedSessions, stopHostedAccount } = require('../session/ipc');
 const { getRuntimePaths } = require('../config/runtime-paths');
 const path = require('node:path');

@@ -62,7 +62,7 @@ if (!fs.existsSync(contractEntry)) {
     const hostId = readJsonSafe(path.join(runtime, 'session-host.lock'))?.releaseId;
     if (typeof hostId === 'string' && /^host-[\w.-]+$/.test(hostId)) {
         const releases = process.env.FARM_RELEASES_DIR || path.join(REPO_ROOT, 'releases');
-        const installed = path.resolve(releases, 'host', hostId, 'node_modules/@qq-farm-bot/session-contract/dist/index.js');
+        const installed = path.resolve(releases, 'host', hostId, 'node_modules/@farm-helper/session-contract/dist/index.js');
         if (fs.existsSync(installed)) contractEntry = installed;
     }
 }
@@ -475,7 +475,7 @@ function extractProgressHint(line) {
     if (/computing gzip size/i.test(line)) return '正在整理发布文件';
     if ((match = line.match(/built in\s+([0-9.]+(?:ms|s))/i))) return `页面打包完成（${match[1]}）`;
     if (/cache hit/i.test(line)) return '已复用上次的编译结果';
-    if (/qq-farm-bot:build:.*tsc/i.test(line)) return '正在编译服务端代码';
+    if (/farm-helper-core:build:.*tsc/i.test(line)) return '正在编译服务端代码';
     if ((match = line.match(/Progress:\s*resolved\s+(\d+),\s*reused\s+(\d+),\s*downloaded\s+(\d+),\s*added\s+(\d+)/i))) {
         return `已检查 ${match[1]} 项依赖，已复用 ${match[2]} 项，已下载 ${match[3]} 项`;
     }
@@ -765,8 +765,8 @@ async function stageHostRelease(cfg, options = {}) {
         if (!options.skipBuild) {
             await buildCore();
         }
-        await withProgress('打包游戏连接服务', progress => deployPnpmPackage('qq-farm-bot', candidateDir, progress.updateDetail));
-        assertPathIsolatedFromWorkspace(candidateDir, ['dist/session/host.js', 'dist/session/gateway-worker.js'], ['@qq-farm-bot/session-contract']);
+        await withProgress('打包游戏连接服务', progress => deployPnpmPackage('farm-helper-core', candidateDir, progress.updateDetail));
+        assertPathIsolatedFromWorkspace(candidateDir, ['dist/session/host.js', 'dist/session/gateway-worker.js'], ['@farm-helper/session-contract']);
     }
     await runCommand(process.execPath, ['--check', path.join(candidateDir, 'dist/session/host.js')]);
     return { releaseId, dir: candidateDir };
@@ -865,8 +865,8 @@ async function stageBackendRelease(cfg, options = {}) {
             await withProgress('复制服务端文件', () => fs.promises.cp(src, candidateDir, { recursive: true, dereference: true }));
         } else {
             if (!options.skipBuild) await buildCore();
-            await withProgress('打包服务端', progress => deployPnpmPackage('qq-farm-bot', candidateDir, progress.updateDetail));
-            assertPathIsolatedFromWorkspace(candidateDir, ['client.js', 'dist/core/worker.js'], ['@qq-farm-bot/session-contract']);
+            await withProgress('打包服务端', progress => deployPnpmPackage('farm-helper-core', candidateDir, progress.updateDetail));
+            assertPathIsolatedFromWorkspace(candidateDir, ['client.js', 'dist/core/worker.js'], ['@farm-helper/session-contract']);
         }
         const entryJs = path.join(candidateDir, 'client.js');
         if (!fs.existsSync(entryJs)) {

@@ -1,7 +1,7 @@
 services:
-  qq-farm-bot:
+  farm-helper:
     image: &app-image ${FARM_IMAGE:-foch0x97/farm-helper:latest}
-    container_name: qq-farm-bot
+    container_name: farm-helper
     restart: unless-stopped
     ports:
       - "${PORT:-3007}:3007"
@@ -9,9 +9,9 @@ services:
       session-host:
         condition: service_healthy
     volumes:
-      - qq-farm-runtime:/app/runtime
-      - qq-farm-data:/app/core/data
-      - qq-farm-logs:/app/core/data/logs
+      - farm-helper-runtime:/app/runtime
+      - farm-helper-data:/app/core/data
+      - farm-helper-logs:/app/core/data/logs
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - NODE_ENV=production
@@ -39,7 +39,7 @@ services:
     command: ["node", "dist/session/host.js"]
     restart: unless-stopped
     volumes:
-      - qq-farm-runtime:/app/runtime
+      - farm-helper-runtime:/app/runtime
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - FARM_HOST_DATA_DIR=/app/runtime/session-host-data
@@ -52,9 +52,9 @@ services:
       retries: 5
 
 volumes:
-  qq-farm-runtime:
-    name: qq-farm-runtime
-  qq-farm-data:
-    name: qq-farm-data
-  qq-farm-logs:
-    name: qq-farm-logs
+  farm-helper-runtime:
+    name: farm-helper-runtime
+  farm-helper-data:
+    name: farm-helper-data
+  farm-helper-logs:
+    name: farm-helper-logs

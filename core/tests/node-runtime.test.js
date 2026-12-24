@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const { assertSupportedNodeVersion, MIN_NODE_VERSION } = require('@qq-farm-bot/session-contract');
+const { assertSupportedNodeVersion, MIN_NODE_VERSION } = require('@farm-helper/session-contract');
 
 test('runtime entry points reject unsupported versions and accept the supported boundary', () => {
     for (const version of ['18.20.8', '20.19.6', '22.11.0', '22.12', 'invalid']) {

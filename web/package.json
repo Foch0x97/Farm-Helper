@@ -1,7 +1,8 @@
 {
-  "name": "qq-farm-bot-web",
+  "name": "farm-helper-web",
   "type": "module",
   "version": "20261224b",
+  "license": "SEE LICENSE IN ../LICENSE",
   "private": true,
   "scripts": {
     "prepare:dist": "node ../tools/clean-dist.cjs",

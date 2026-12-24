@@ -5,7 +5,7 @@ const {
     acquireExclusiveLock,
     readLockMetadata,
     resolveWebRootInfo,
-} = require('@qq-farm-bot/session-contract');
+} = require('@farm-helper/session-contract');
 const { readJsonFileStrict, writeJsonFileAtomic } = require('./json-db');
 const { compareReleaseVersions, pairedWebReleases, readReleaseMeta, readReleaseVersions } = require('./release-compat');
 

@@ -1,8 +1,8 @@
 # 项目文档
 
-[项目首页](../README.md) · [更新日志](../CHANGELOG.md)
+[项目首页](../README.md) · [更新日志](../CHANGELOG.md) · [使用许可](../LICENSE)
 
-当前指南对应 v1.3.1，Core 与 WebUI 版本及本版变更见[更新日志](../CHANGELOG.md)。
+当前指南对应 v1.3.6，Core 与 WebUI 版本及各版变更见[更新日志](../CHANGELOG.md)。
 
 ## 从这里开始
 
@@ -13,11 +13,11 @@
 
 ## 专题资料
 
-专题文档记录对应玩法或日期的资料，当前入口及使用范围以功能指南为准。
+专题文档记录现行架构与协议资料，当前入口及使用范围以功能指南为准。
 
-| 游戏资料 | 运行与交互 | 商店与宠物 |
-| --- | --- | --- |
-| [版本与资源对齐](game-update-20261022.md) | [网络并发模型](network-concurrency.md) | [商城与购买](shop-protocols.md) |
-| [图鉴、变异与藏品](collections-20261101.md) | [好友宠物缓存](friend-pet-cache.md) | [宠物协议资料](pet-protocols.md) |
+| 运行与交互 | 商店与宠物 |
+| --- | --- |
+| [网络并发模型](network-concurrency.md) | [商城与购买](shop-protocols.md) |
+| [好友宠物缓存](friend-pet-cache.md) | [宠物协议资料](pet-protocols.md) |
 
 功能、页面入口、默认值和部署命令变化时，更新对应指南；版本新增内容集中记录在更新日志。示例命令默认从仓库根目录执行。

@@ -1,5 +1,4 @@
-/** PC Manager wire protocol, locally adapted from YYB-Go-Enhanced c4c2355.
- * Source: https://github.com/525815266/YYB-Go-Enhanced/tree/c4c2355891804bd5e9d8be2caca2033f881624cb/internal/pcmgr
+/** PC Manager wire protocol.
  * This channel has its own identity and keys; never treat its login key as a YYB token.
  */
 import crypto from 'node:crypto';

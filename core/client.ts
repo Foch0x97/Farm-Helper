@@ -5,7 +5,7 @@ export {};
  */
 const path = require('node:path');
 const fs = require('node:fs');
-require('@qq-farm-bot/session-contract').assertSupportedNodeVersion();
+require('@farm-helper/session-contract').assertSupportedNodeVersion();
 
 // tsx/bun 直接跑 client.ts 时用 src，避免 stale dist 缺新路由。
 // node client.js / 打包产物仍优先加载已编译的 dist。
@@ -19,7 +19,7 @@ if (isWorkerProcess) {
     require(`${baseDir}/core/worker`);
 } else {
     const { randomUUID } = require('node:crypto');
-    const { acquireExclusiveLock } = require('@qq-farm-bot/session-contract');
+    const { acquireExclusiveLock } = require('@farm-helper/session-contract');
     const { getRuntimePaths, getDataDir } = require(`${baseDir}/config/runtime-paths`);
     const { cleanupStaleSqliteLocks } = require(`${baseDir}/models/panel-database`);
     const { runtimeDir } = getRuntimePaths();
