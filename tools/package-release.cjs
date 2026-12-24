@@ -15,7 +15,7 @@ const targets = {
 };
 
 function packageTarget(target, output, env = process.env) {
-  execFileSync(process.execPath, [pkgMain, '.', '--no-bytecode', '--targets', target, '--output', output], {
+  execFileSync(process.execPath, [pkgMain, '.', '--no-bytecode', '--public', '--public-packages', '*', '--targets', target, '--output', output], {
     cwd: core,
     env,
     stdio: 'inherit',
