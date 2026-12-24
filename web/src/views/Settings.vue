@@ -93,7 +93,7 @@ watch(activeTab, (tab) => {
 
 function setActiveTab(value: string) {
   if (tabs.value.some(tab => tab.key === value) && value !== activeTab.value)
-    void router.replace({ query: { ...route.query, tab: value }, hash: '' })
+    void router.replace({ query: { ...route.query, tab: value, section: value === 'automation' ? route.query.section : undefined }, hash: '' })
 }
 
 watch([() => route.query.tab, () => route.query.systemTab, canManageUsers], ([tab, tool, admin]) => {
@@ -135,6 +135,7 @@ const analyticsSortByMap: Record<string, string> = {
   max_fert_profit: 'fert_profit',
 }
 const automationSaving = ref(false)
+const harvestLinkSummary = ref<{ text: string, active: boolean }>({ text: '账号关联', active: false })
 
 const showModal = ref(false)
 const showDeleteConfirm = ref(false)
@@ -1029,6 +1030,7 @@ function normalizeTravelDogStrategy(value: unknown): 'priority' | 'smart' | 'ran
 
 const defaultTravelAutomation = {
   travel_auto_enabled: false,
+  travel_auto_depart: true,
   travel_auto_claim_initial: true,
   travel_auto_claim_letter: true,
   travel_auto_claim_settle: true,
@@ -1038,8 +1040,17 @@ const defaultTravelAutomation = {
   travel_auto_activate_collection: true,
   travel_auto_claim_card: false,
   travel_auto_guard_swap: false,
+  travel_auto_guard_protect_min: 0,
   travel_auto_dog_strategy: 'priority' as 'priority' | 'smart' | 'random' | 'fastest',
   travel_auto_dog_priority: [] as string[],
+  travel_auto_dog_strict: false,
+  travel_auto_food_strategy: 'highest_level' as 'smart' | 'priority' | 'gold_first' | 'highest_level',
+  travel_auto_food_priority: [] as string[],
+  travel_auto_food_count: 1,
+  travel_auto_food_shortage: 'strict' as 'strict' | 'downgrade',
+  travel_auto_toy_strategy: 'highest_rarity' as 'none' | 'smart' | 'priority' | 'highest_rarity',
+  travel_auto_toy_priority: [] as string[],
+  travel_auto_toy_reserve: 0,
   travel_auto_buy_food: false,
   travel_auto_budget_enabled: false,
   travel_auto_limits: { 1001: 0, 1002: 0, 1004: 0 } as Record<string, number>,
@@ -1130,7 +1141,23 @@ function normalizeFarmAutomationFields(auto: Record<string, any>) {
     ? [...DEFAULT_MYSTERY_SHOP_SEED_TIERS]
     : normalizeMysteryShopSeedTiers(auto.mystery_shop_seed_tiers)
   auto.mystery_shop_seed_ids = normalizeMysteryShopSeedIds(auto.mystery_shop_seed_ids)
+  auto.travel_auto_depart = auto.travel_auto_depart !== false
   auto.travel_auto_dog_strategy = normalizeTravelDogStrategy(auto.travel_auto_dog_strategy)
+  auto.travel_auto_dog_strict = Boolean(auto.travel_auto_dog_strict)
+  auto.travel_auto_guard_protect_min = normalizeInt(auto.travel_auto_guard_protect_min, 0, 0, 180)
+  const rawFoodStrat = String(auto.travel_auto_food_strategy ?? '').trim().toLowerCase()
+  auto.travel_auto_food_strategy = (['smart', 'priority', 'gold_first', 'highest_level'].includes(rawFoodStrat) ? rawFoodStrat : 'highest_level')
+  auto.travel_auto_food_priority = Array.isArray(auto.travel_auto_food_priority)
+    ? [...new Set(auto.travel_auto_food_priority.map((v: unknown) => String(v ?? '').trim()).filter((v: string) => /^[1-9]\d{0,15}$/.test(v)))].slice(0, 50)
+    : []
+  auto.travel_auto_food_count = normalizeInt(auto.travel_auto_food_count, 1, 1, 9)
+  auto.travel_auto_food_shortage = String(auto.travel_auto_food_shortage ?? '').trim().toLowerCase() === 'downgrade' ? 'downgrade' : 'strict'
+  const rawToyStrat = String(auto.travel_auto_toy_strategy ?? '').trim().toLowerCase()
+  auto.travel_auto_toy_strategy = (['none', 'smart', 'priority', 'highest_rarity'].includes(rawToyStrat) ? rawToyStrat : 'highest_rarity')
+  auto.travel_auto_toy_priority = Array.isArray(auto.travel_auto_toy_priority)
+    ? [...new Set(auto.travel_auto_toy_priority.map((v: unknown) => String(v ?? '').trim()).filter((v: string) => /^[1-9]\d{0,15}$/.test(v)))].slice(0, 30)
+    : []
+  auto.travel_auto_toy_reserve = normalizeInt(auto.travel_auto_toy_reserve, 0, 0, 99)
   auto.travel_auto_invite_uids = normalizeTravelInviteUids(auto.travel_auto_invite_uids)
   auto.close_friend_auto_gids = normalizeCloseFriendAutoGids(auto.close_friend_auto_gids)
   auto.firework_auto_gids = normalizeCloseFriendAutoGids(auto.firework_auto_gids)
@@ -1602,51 +1629,6 @@ onBeforeUnmount(() => {
         <RuntimeEnvironmentSettings />
       </div>
       <div v-else class="settings-body">
-        <div
-          v-if="configuration && activeTab === 'strategy' && currentAccountId && currentAccountId === loadedAccountId"
-          class="mb-3 flex flex-wrap items-center justify-end gap-2"
-        >
-          <StrategyTemplates
-            :source-account-id="currentAccountId" :accounts="accounts"
-            @applied="ids => { if (ids.includes(currentAccountId)) loadStrategyData(currentAccountId) }"
-          />
-        </div>
-        <section
-          v-if="configuration && activeTab === 'automation' && currentAccountId && currentAccountId === loadedAccountId"
-          class="surface-panel mb-4 rounded-xl px-4 py-3"
-          aria-label="暂停自动任务"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2 text-sm">
-              <span class="i-carbon-pause-outline text-base text-[var(--ui-muted)]" aria-hidden="true" />
-              <span class="text-[var(--ui-ink)] font-medium">
-                {{ activePauseUntil ? `已暂停自动任务至 ${new Date(activePauseUntil).toLocaleString()}` : '定时暂停自动任务' }}
-              </span>
-              <span v-if="!activePauseUntil" class="hidden text-xs text-[var(--ui-muted)] sm:inline">
-                按当前账号暂停，使用浏览器时区
-              </span>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <BaseButton v-if="activePauseUntil" size="sm" variant="primary" :disabled="pauseSaving" @click="saveAutomationPause(true)">
-                立即恢复
-              </BaseButton>
-              <BaseButton
-                size="sm"
-                variant="secondary"
-                :aria-expanded="pausePanelOpen || !!activePauseUntil"
-                @click="pausePanelOpen = !pausePanelOpen"
-              >
-                {{ pausePanelOpen ? '收起' : (activePauseUntil ? '调整时间' : '设置暂停时间') }}
-              </BaseButton>
-            </div>
-          </div>
-          <div v-if="pausePanelOpen" class="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--ui-border)] pt-3">
-            <BaseDateTimeInput v-model="pauseDateTime" label="恢复时间" hide-label class="min-w-0 w-full sm:w-56" :disabled="pauseSaving" />
-            <BaseButton size="sm" :loading="pauseSaving" :disabled="!pauseDateTime" @click="saveAutomationPause(false)">
-              暂停至指定时间
-            </BaseButton>
-          </div>
-        </section>
         <!-- 账号管理 -->
         <div v-if="activeTab === 'account'" class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1835,7 +1817,41 @@ onBeforeUnmount(() => {
           :key="`${currentAccountId}-${activeTab}`" :panel="activeTab"
           :fertilizer-land-type-options="fertilizerLandTypeOptions"
           :fertilizer-options="fertilizerOptions"
-        />
+        >
+          <template v-if="activeTab === 'automation' && currentAccountId && currentAccountId === loadedAccountId" #rail-footer>
+            <section class="pause-dock" aria-label="暂停自动任务">
+              <div class="pause-dock__head">
+                <span class="i-carbon-pause-outline text-sm text-[var(--ui-muted)]" aria-hidden="true" />
+                <span class="pause-dock__title">定时暂停</span>
+                <span class="pause-dock__state" :class="{ 'is-paused': !!activePauseUntil }">
+                  {{ activePauseUntil ? '暂停中' : '运行中' }}
+                </span>
+              </div>
+              <p v-if="activePauseUntil" class="pause-dock__time">
+                至 {{ new Date(activePauseUntil).toLocaleString() }}
+              </p>
+              <div class="pause-dock__actions">
+                <BaseButton v-if="activePauseUntil" size="sm" variant="primary" :disabled="pauseSaving" @click="saveAutomationPause(true)">
+                  恢复
+                </BaseButton>
+                <BaseButton
+                  size="sm"
+                  variant="secondary"
+                  :aria-expanded="pausePanelOpen || !!activePauseUntil"
+                  @click="pausePanelOpen = !pausePanelOpen"
+                >
+                  {{ pausePanelOpen ? '收起' : (activePauseUntil ? '调整' : '设置暂停') }}
+                </BaseButton>
+              </div>
+              <div v-if="pausePanelOpen" class="pause-dock__picker">
+                <BaseDateTimeInput v-model="pauseDateTime" label="恢复时间" hide-label class="w-full" :disabled="pauseSaving" />
+                <BaseButton size="sm" class="w-full" :loading="pauseSaving" :disabled="!pauseDateTime" @click="saveAutomationPause(false)">
+                  暂停至该时间
+                </BaseButton>
+              </div>
+            </section>
+          </template>
+        </RanchSettingsForm>
         <div v-else-if="activeTab === 'strategy'" class="space-y-4">
           <div v-if="settingsLoading" class="py-4 text-center text-gray-500">
             <span class="i-carbon-circle-dash mx-auto mb-2 inline-block animate-spin text-2xl" />
@@ -1848,133 +1864,170 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-else class="space-y-4">
-            <StrategySettingsCard title="种植策略" icon="i-carbon-sprout">
-              <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <BaseSelect
-                  v-model="localStrategySettings.plantingStrategy"
-                  label="选种方式"
-                  :options="plantingStrategyOptions"
-                />
-                <BaseSelect
-                  v-if="localStrategySettings.plantingStrategy === 'preferred'"
-                  v-model="localStrategySettings.preferredSeedId"
-                  label="优先种植种子"
-                  filterable
-                  :options="preferredSeedOptions"
-                />
-                <BaseSelect
-                  v-else-if="localStrategySettings.plantingStrategy === 'bag_priority' && localStrategySettings.bagSeedFallbackStrategy === 'preferred'"
-                  v-model="localStrategySettings.preferredSeedId"
-                  label="优先种植种子"
-                  filterable
-                  :options="preferredSeedOptions"
-                  @change="handlePreferredSeedChange"
-                />
-                <div v-else class="base-field">
-                  <span id="strategy-preview-label" class="base-field__label">
-                    {{ localStrategySettings.plantingStrategy === 'bag_priority' ? '第二优先策略预览' : '策略选种预览' }}
-                  </span>
-                  <output class="strategy-preview-value" aria-labelledby="strategy-preview-label">
-                    <span class="truncate">{{ strategyPreviewLabel ?? '暂无预览' }}</span>
-                  </output>
-                </div>
-              </div>
-
-              <div v-if="localStrategySettings.plantingStrategy === 'bag_priority'" class="space-y-3">
-                <BaseSelect
-                  v-model="localStrategySettings.bagSeedFallbackStrategy"
-                  label="第二优先策略"
-                  :options="BAG_FALLBACK_STRATEGY_OPTIONS"
-                  @change="handleBagFallbackStrategyChange"
-                />
-                <div class="setting-option setting-option--with-note">
-                  <BaseSwitch
-                    v-model="localStrategySettings.bagSeedMultiLandReservationEnabled"
-                    label="为高优先级多格种子预留土地"
-                    class="shrink-0"
+            <div class="strategy-pair" :class="{ 'strategy-pair--single': localStrategySettings.plantingStrategy === 'bag_priority' }">
+              <StrategySettingsCard title="种植策略" icon="i-carbon-sprout">
+                <template #actions>
+                  <StrategyTemplates
+                    :source-account-id="currentAccountId"
+                    :accounts="accounts"
+                    @applied="ids => { if (ids.includes(currentAccountId)) loadStrategyData(currentAccountId) }"
                   />
-                  <p class="setting-option__note">
-                    开启后可能暂时留空部分土地，直到明确排在前面的多格种子凑齐连续布局。默认关闭。
-                  </p>
+                </template>
+                <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <BaseSelect
+                    v-model="localStrategySettings.plantingStrategy"
+                    label="选种方式"
+                    :options="plantingStrategyOptions"
+                  />
+                  <BaseSelect
+                    v-if="localStrategySettings.plantingStrategy === 'preferred'"
+                    v-model="localStrategySettings.preferredSeedId"
+                    label="优先种植种子"
+                    filterable
+                    :options="preferredSeedOptions"
+                  />
+                  <BaseSelect
+                    v-else-if="localStrategySettings.plantingStrategy === 'bag_priority' && localStrategySettings.bagSeedFallbackStrategy === 'preferred'"
+                    v-model="localStrategySettings.preferredSeedId"
+                    label="优先种植种子"
+                    filterable
+                    :options="preferredSeedOptions"
+                    @change="handlePreferredSeedChange"
+                  />
+                  <div v-else class="base-field">
+                    <span id="strategy-preview-label" class="base-field__label">
+                      {{ localStrategySettings.plantingStrategy === 'bag_priority' ? '第二优先策略预览' : '策略选种预览' }}
+                    </span>
+                    <output class="strategy-preview-value" aria-labelledby="strategy-preview-label">
+                      <span class="truncate">{{ strategyPreviewLabel ?? '暂无预览' }}</span>
+                    </output>
+                  </div>
                 </div>
-                <div class="border border-amber-200 rounded-lg bg-amber-50/70 p-3 space-y-3 dark:border-amber-800/50 dark:bg-amber-900/20">
-                  <div class="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <div class="text-sm text-amber-900 font-semibold dark:text-amber-200">
-                        背包种子优先顺序
-                      </div>
-                      <p class="mt-1 text-xs text-amber-700/90 dark:text-amber-300/90">
-                        先按下方顺序消耗背包中的 1x1 / 2x2 种子；背包种子不足时，再按“第二优先策略”补种。切换第二优先策略或重置时会据此重新排序。
-                      </p>
-                      <p class="mt-1 text-xs text-amber-700/90 dark:text-amber-300/90">
-                        配了土地限制的种子会先占用它能种的地块，再由不限制的种子使用剩余空地。
-                      </p>
-                    </div>
-                    <NButton
-                      size="tiny"
-                      type="warning"
-                      secondary
-                      @click="resetBagSeedPriority"
-                    >
-                      重置顺序
-                    </NButton>
-                  </div>
-                  <div v-if="bagSeedsLoading" class="py-4 text-center text-sm text-amber-700 dark:text-amber-300">
-                    加载中...
-                  </div>
-                  <div v-else-if="bagSeedsError" class="py-4 text-center text-sm text-red-600 dark:text-red-400">
-                    {{ bagSeedsError }}
-                  </div>
-                  <div v-else-if="bagSeeds.length === 0" class="py-4 text-center text-sm text-amber-700 dark:text-amber-300">
-                    背包中暂无 1x1 / 2x2 种子
-                  </div>
-                  <div v-else class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                    <BagSeedPriorityItem
-                      v-for="(seed, index) in sortedBagSeeds"
-                      :key="seed.seedId"
-                      :seed="seed"
-                      :index="index"
-                      :land-types="localStrategySettings.bagSeedLandTypes[String(seed.seedId)]"
-                      :land-type-options="fertilizerLandTypeOptions"
-                      :dragging="draggingBagSeedId === seed.seedId"
-                      :can-move-up="index > 0"
-                      :can-move-down="index < sortedBagSeeds.length - 1"
-                      @move-up="moveBagSeedUp(seed.seedId)"
-                      @move-down="moveBagSeedDown(seed.seedId)"
-                      @update:land-types="setBagSeedLandTypes(seed.seedId, $event)"
-                      @drag-start="startBagSeedDrag(seed.seedId, $event)"
-                      @drag-end="endBagSeedDrag"
-                      @drag-over="dragOverBagSeed(seed.seedId, $event)"
-                      @drop="dropBagSeed(seed.seedId, $event)"
+
+                <div v-if="localStrategySettings.plantingStrategy === 'bag_priority'" class="space-y-3">
+                  <div class="max-w-sm">
+                    <BaseSelect
+                      v-model="localStrategySettings.bagSeedFallbackStrategy"
+                      label="第二优先策略"
+                      :options="BAG_FALLBACK_STRATEGY_OPTIONS"
+                      @change="handleBagFallbackStrategyChange"
                     />
                   </div>
-                  <div v-if="orphanRestrictedSeeds.length > 0" class="border-t border-amber-200 pt-2 dark:border-amber-800/50">
-                    <div class="text-xs text-amber-800 dark:text-amber-300">
-                      未持有但已配限制
-                    </div>
-                    <p class="mt-1 text-[11px] text-amber-700/80 dark:text-amber-300/80">
-                      这些种子当前不在背包中，限制已保留，重新入库后仍生效。
+                  <div class="config-inline-switch">
+                    <BaseSwitch
+                      v-model="localStrategySettings.bagSeedMultiLandReservationEnabled"
+                      label="为高优先级多格种子预留土地"
+                    />
+                    <p class="config-inline-switch__note">
+                      开启后可能暂时留空部分土地，直到排在前面的多格种子凑齐连续布局；默认关闭。
                     </p>
-                    <div class="mt-2 flex flex-wrap gap-1.5">
-                      <span
-                        v-for="item in orphanRestrictedSeeds"
-                        :key="item.seedId"
-                        class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-1 text-[11px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                  </div>
+                  <div class="border border-amber-200 rounded-lg bg-amber-50/70 p-3 space-y-3 dark:border-amber-800/50 dark:bg-amber-900/20">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div class="text-sm text-amber-900 font-semibold dark:text-amber-200">
+                          背包种子优先顺序
+                        </div>
+                        <p class="mt-1 text-xs text-amber-700/90 dark:text-amber-300/90">
+                          先按下方顺序消耗背包中的 1x1 / 2x2 种子；背包种子不足时，再按“第二优先策略”补种。切换第二优先策略或重置时会据此重新排序。
+                        </p>
+                        <p class="mt-1 text-xs text-amber-700/90 dark:text-amber-300/90">
+                          配了土地限制的种子会先占用它能种的地块，再由不限制的种子使用剩余空地。
+                        </p>
+                      </div>
+                      <NButton
+                        size="tiny"
+                        type="warning"
+                        secondary
+                        @click="resetBagSeedPriority"
                       >
-                        {{ item.name }} · {{ item.scope }}
-                        <button
-                          type="button"
-                          class="i-carbon-close text-amber-600 dark:text-amber-300 hover:text-amber-900 dark:hover:text-amber-100"
-                          :title="`清除 ${item.name} 的土地限制`"
-                          :aria-label="`清除 ${item.name} 的土地限制`"
-                          @click="setBagSeedLandTypes(item.seedId, [])"
-                        />
-                      </span>
+                        重置顺序
+                      </NButton>
+                    </div>
+                    <div v-if="bagSeedsLoading" class="py-4 text-center text-sm text-amber-700 dark:text-amber-300">
+                      加载中...
+                    </div>
+                    <div v-else-if="bagSeedsError" class="py-4 text-center text-sm text-red-600 dark:text-red-400">
+                      {{ bagSeedsError }}
+                    </div>
+                    <div v-else-if="bagSeeds.length === 0" class="py-4 text-center text-sm text-amber-700 dark:text-amber-300">
+                      背包中暂无 1x1 / 2x2 种子
+                    </div>
+                    <div v-else class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                      <BagSeedPriorityItem
+                        v-for="(seed, index) in sortedBagSeeds"
+                        :key="seed.seedId"
+                        :seed="seed"
+                        :index="index"
+                        :land-types="localStrategySettings.bagSeedLandTypes[String(seed.seedId)]"
+                        :land-type-options="fertilizerLandTypeOptions"
+                        :dragging="draggingBagSeedId === seed.seedId"
+                        :can-move-up="index > 0"
+                        :can-move-down="index < sortedBagSeeds.length - 1"
+                        @move-up="moveBagSeedUp(seed.seedId)"
+                        @move-down="moveBagSeedDown(seed.seedId)"
+                        @update:land-types="setBagSeedLandTypes(seed.seedId, $event)"
+                        @drag-start="startBagSeedDrag(seed.seedId, $event)"
+                        @drag-end="endBagSeedDrag"
+                        @drag-over="dragOverBagSeed(seed.seedId, $event)"
+                        @drop="dropBagSeed(seed.seedId, $event)"
+                      />
+                    </div>
+                    <div v-if="orphanRestrictedSeeds.length > 0" class="border-t border-amber-200 pt-2 dark:border-amber-800/50">
+                      <div class="text-xs text-amber-800 dark:text-amber-300">
+                        未持有但已配限制
+                      </div>
+                      <p class="mt-1 text-[11px] text-amber-700/80 dark:text-amber-300/80">
+                        这些种子当前不在背包中，限制已保留，重新入库后仍生效。
+                      </p>
+                      <div class="mt-2 flex flex-wrap gap-1.5">
+                        <span
+                          v-for="item in orphanRestrictedSeeds"
+                          :key="item.seedId"
+                          class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-1 text-[11px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                        >
+                          {{ item.name }} · {{ item.scope }}
+                          <button
+                            type="button"
+                            class="i-carbon-close text-amber-600 dark:text-amber-300 hover:text-amber-900 dark:hover:text-amber-100"
+                            :title="`清除 ${item.name} 的土地限制`"
+                            :aria-label="`清除 ${item.name} 的土地限制`"
+                            @click="setBagSeedLandTypes(item.seedId, [])"
+                          />
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            </StrategySettingsCard>
+              </StrategySettingsCard>
+
+              <StrategySettingsCard title="操作延迟" icon="i-carbon-timer" tone="amber">
+                <div class="flex flex-col gap-3">
+                  <div class="config-compact-switch">
+                    <BaseSwitch
+                      v-model="localStrategySettings.plantOrderRandom"
+                      label="种植顺序随机"
+                    />
+                  </div>
+                  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <BaseInput
+                      v-model.number="localStrategySettings.plantDelaySeconds"
+                      label="种植延迟（秒）"
+                      type="number"
+                      min="0"
+                      max="60"
+                    />
+                    <BaseInput
+                      v-model.number="localStrategySettings.stealDelaySeconds"
+                      label="偷菜延迟（秒）"
+                      type="number"
+                      min="0"
+                      max="300"
+                    />
+                  </div>
+                </div>
+              </StrategySettingsCard>
+            </div>
 
             <PlantingOverridesSettings
               v-model:overrides="localStrategySettings.plantingLandOverrides"
@@ -1983,103 +2036,106 @@ onBeforeUnmount(() => {
               :connected="isAccountConnected(currentAccountId)"
               :seeds="allPlantableSeeds"
             />
-            <StrategySettingsCard title="巡查间隔" icon="i-carbon-time" tone="blue">
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <BaseInput
-                  v-model.number="localStrategySettings.intervals.farmMin"
-                  label="巡查最小（秒）"
-                  type="number"
-                  min="1"
-                />
-                <BaseInput
-                  v-model.number="localStrategySettings.intervals.farmMax"
-                  label="巡查最大（秒）"
-                  type="number"
-                  min="1"
-                />
-                <BaseInput
-                  v-model.number="localStrategySettings.intervals.friendMin"
-                  label="好友巡查最小（秒）"
-                  type="number"
-                  min="1"
-                />
-                <BaseInput
-                  v-model.number="localStrategySettings.intervals.friendMax"
-                  label="好友巡查最大（秒）"
-                  type="number"
-                  min="1"
-                />
-                <BaseInput
-                  v-model.number="localStrategySettings.intervals.protectDogHelpMin"
-                  label="护主犬好友巡查最小（秒）"
-                  type="number"
-                  min="1"
-                />
-                <BaseInput
-                  v-model.number="localStrategySettings.intervals.protectDogHelpMax"
-                  label="护主犬好友巡查最大（秒）"
-                  type="number"
-                  min="1"
-                />
-              </div>
-            </StrategySettingsCard>
 
-            <StrategySettingsCard title="静默时段" icon="i-carbon-moon" tone="violet">
-              <div class="space-y-4">
-                <BaseSwitch
-                  v-model="localStrategySettings.friendQuietHours.enabled" framed
-                  label="启用静默时段"
-                />
-                <QuietHoursFields
-                  v-model:start="localStrategySettings.friendQuietHours.start"
-                  v-model:end="localStrategySettings.friendQuietHours.end"
-                  :disabled="!localStrategySettings.friendQuietHours.enabled"
-                />
-                <BaseSwitch
-                  v-model="localStrategySettings.friendQuietHours.continueFarm" framed
-                  label="静默时继续自家巡查"
-                  :disabled="!localStrategySettings.friendQuietHours.enabled"
-                />
-                <div class="border-t pt-4 space-y-4 dark:border-gray-700">
-                  <BaseSwitch
-                    v-model="localStrategySettings.friendStealQuietHours.enabled" framed
-                    label="启用偷菜独立静默时段"
-                  />
-                  <QuietHoursFields
-                    v-model:start="localStrategySettings.friendStealQuietHours.start"
-                    v-model:end="localStrategySettings.friendStealQuietHours.end"
-                    :disabled="!localStrategySettings.friendStealQuietHours.enabled"
-                  />
-                  <p class="text-xs text-gray-500 dark:text-gray-400">
-                    仅在此时段跳过自动偷菜，不影响好友帮忙与自家巡查。
-                  </p>
+            <div class="strategy-pair strategy-pair--even">
+              <StrategySettingsCard title="巡查间隔" icon="i-carbon-time" tone="blue">
+                <div class="strategy-interval-list">
+                  <div class="strategy-interval-row">
+                    <span class="strategy-interval-row__label">自家农场（秒）</span>
+                    <div class="grid grid-cols-2 gap-2.5">
+                      <BaseInput
+                        v-model.number="localStrategySettings.intervals.farmMin"
+                        label="最小"
+                        type="number"
+                        min="1"
+                      />
+                      <BaseInput
+                        v-model.number="localStrategySettings.intervals.farmMax"
+                        label="最大"
+                        type="number"
+                        min="1"
+                      />
+                    </div>
+                  </div>
+                  <div class="strategy-interval-row">
+                    <span class="strategy-interval-row__label">好友巡查（秒）</span>
+                    <div class="grid grid-cols-2 gap-2.5">
+                      <BaseInput
+                        v-model.number="localStrategySettings.intervals.friendMin"
+                        label="最小"
+                        type="number"
+                        min="1"
+                      />
+                      <BaseInput
+                        v-model.number="localStrategySettings.intervals.friendMax"
+                        label="最大"
+                        type="number"
+                        min="1"
+                      />
+                    </div>
+                  </div>
+                  <div class="strategy-interval-row">
+                    <span class="strategy-interval-row__label">护主犬好友（秒）</span>
+                    <div class="grid grid-cols-2 gap-2.5">
+                      <BaseInput
+                        v-model.number="localStrategySettings.intervals.protectDogHelpMin"
+                        label="最小"
+                        type="number"
+                        min="1"
+                      />
+                      <BaseInput
+                        v-model.number="localStrategySettings.intervals.protectDogHelpMax"
+                        label="最大"
+                        type="number"
+                        min="1"
+                      />
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </StrategySettingsCard>
+              </StrategySettingsCard>
 
-            <StrategySettingsCard title="操作延迟" icon="i-carbon-timer" tone="amber">
-              <div class="delay-fields grid grid-cols-1 items-end gap-3 md:grid-cols-3">
-                <BaseSwitch
-                  v-model="localStrategySettings.plantOrderRandom"
-                  class="delay-switch" framed
-                  label="种植顺序随机"
-                />
-                <BaseInput
-                  v-model.number="localStrategySettings.plantDelaySeconds"
-                  label="种植延迟（秒）"
-                  type="number"
-                  min="0"
-                  max="60"
-                />
-                <BaseInput
-                  v-model.number="localStrategySettings.stealDelaySeconds"
-                  label="偷菜延迟（秒）"
-                  type="number"
-                  min="0"
-                  max="300"
-                />
-              </div>
-            </StrategySettingsCard>
+              <StrategySettingsCard title="静默时段" icon="i-carbon-moon" tone="violet">
+                <div class="flex flex-col gap-3">
+                  <div class="strategy-subbox">
+                    <div class="config-compact-switch">
+                      <BaseSwitch
+                        v-model="localStrategySettings.friendQuietHours.enabled"
+                        label="启用全局静默时段"
+                      />
+                    </div>
+                    <QuietHoursFields
+                      v-model:start="localStrategySettings.friendQuietHours.start"
+                      v-model:end="localStrategySettings.friendQuietHours.end"
+                      :disabled="!localStrategySettings.friendQuietHours.enabled"
+                    />
+                    <div class="config-compact-switch">
+                      <BaseSwitch
+                        v-model="localStrategySettings.friendQuietHours.continueFarm"
+                        label="静默时继续自家巡查"
+                        :disabled="!localStrategySettings.friendQuietHours.enabled"
+                      />
+                    </div>
+                  </div>
+
+                  <div class="strategy-subbox">
+                    <div class="config-compact-switch">
+                      <BaseSwitch
+                        v-model="localStrategySettings.friendStealQuietHours.enabled"
+                        label="启用偷菜独立静默时段"
+                      />
+                    </div>
+                    <QuietHoursFields
+                      v-model:start="localStrategySettings.friendStealQuietHours.start"
+                      v-model:end="localStrategySettings.friendStealQuietHours.end"
+                      :disabled="!localStrategySettings.friendStealQuietHours.enabled"
+                    />
+                    <p class="m-0 text-xs text-[var(--ui-muted)]">
+                      仅跳过自动偷菜，不影响好友帮忙与自家巡查。
+                    </p>
+                  </div>
+                </div>
+              </StrategySettingsCard>
+            </div>
 
             <SettingsSaveBar>
               <BaseButton
@@ -2125,18 +2181,56 @@ onBeforeUnmount(() => {
               :in-ranch="inRanch"
               :account-id="currentAccountId"
               :connected="isAccountConnected(currentAccountId)"
+              :harvest-link-summary="harvestLinkSummary"
               :fertilizer-land-type-options="fertilizerLandTypeOptions"
               :fertilizer-options="fertilizerOptions"
               @save="saveAutomationSettings"
               @save-all="bulkSaveTarget = 'automation'"
-            />
-            <div v-if="!inRanch && currentAccountId" class="mt-4">
-              <HarvestLinkSettings
-                :account-id="currentAccountId"
-                :accounts="accounts"
-                @open-account="id => accountStore.selectAccount(id)"
-              />
-            </div>
+            >
+              <template #rail-footer>
+                <section class="pause-dock" aria-label="暂停自动任务">
+                  <div class="pause-dock__head">
+                    <span class="i-carbon-pause-outline text-sm text-[var(--ui-muted)]" aria-hidden="true" />
+                    <span class="pause-dock__title">定时暂停</span>
+                    <span class="pause-dock__state" :class="{ 'is-paused': !!activePauseUntil }">
+                      {{ activePauseUntil ? '暂停中' : '运行中' }}
+                    </span>
+                  </div>
+                  <p v-if="activePauseUntil" class="pause-dock__time">
+                    至 {{ new Date(activePauseUntil).toLocaleString() }}
+                  </p>
+                  <div class="pause-dock__actions">
+                    <BaseButton v-if="activePauseUntil" size="sm" variant="primary" :disabled="pauseSaving" @click="saveAutomationPause(true)">
+                      恢复
+                    </BaseButton>
+                    <BaseButton
+                      size="sm"
+                      variant="secondary"
+                      :aria-expanded="pausePanelOpen || !!activePauseUntil"
+                      @click="pausePanelOpen = !pausePanelOpen"
+                    >
+                      {{ pausePanelOpen ? '收起' : (activePauseUntil ? '调整' : '设置暂停') }}
+                    </BaseButton>
+                  </div>
+                  <div v-if="pausePanelOpen" class="pause-dock__picker">
+                    <BaseDateTimeInput v-model="pauseDateTime" label="恢复时间" hide-label class="w-full" :disabled="pauseSaving" />
+                    <BaseButton size="sm" class="w-full" :loading="pauseSaving" :disabled="!pauseDateTime" @click="saveAutomationPause(false)">
+                      暂停至该时间
+                    </BaseButton>
+                  </div>
+                </section>
+              </template>
+
+              <template v-if="!inRanch && currentAccountId" #harvest-link>
+                <HarvestLinkSettings
+                  embedded
+                  :account-id="currentAccountId"
+                  :accounts="accounts"
+                  @open-account="id => accountStore.selectAccount(id)"
+                  @summary-change="harvestLinkSummary = $event"
+                />
+              </template>
+            </AutomationSettingsForm>
           </template>
         </div>
 
@@ -2359,11 +2453,166 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.delay-switch {
-  height: 40px;
-  min-height: 40px;
-  align-self: end;
-  padding: 0 14px;
+.pause-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface-solid);
+}
+
+.pause-dock__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.pause-dock__title {
+  font-weight: 600;
+  color: var(--ui-ink);
+}
+
+.pause-dock__state {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ui-muted);
+}
+
+.pause-dock__state.is-paused {
+  color: var(--ui-warning);
+}
+
+.pause-dock__time {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pause-dock__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pause-dock__picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-border);
+}
+
+.strategy-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.strategy-pair--even {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.strategy-pair--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.strategy-interval-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.strategy-interval-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ui-bg-soft) 55%, var(--ui-surface-solid));
+}
+
+.strategy-interval-row__label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ui-ink);
+}
+
+.strategy-subbox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ui-bg-soft) 55%, var(--ui-surface-solid));
+  min-width: 0;
+}
+
+.config-inline-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.config-inline-switch :deep(.base-switch),
+.config-compact-switch :deep(.base-switch) {
+  width: auto;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.config-inline-switch__note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+
+@media (max-width: 1099px) {
+  .strategy-pair,
+  .strategy-pair--even {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 899px) {
+  .pause-dock {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+  }
+
+  .pause-dock__head {
+    flex: 1 1 auto;
+  }
+
+  .pause-dock__state {
+    margin-left: 6px;
+  }
+
+  .pause-dock__picker {
+    width: 100%;
+  }
+}
+
+@media (max-width: 639px) {
+  .config-inline-switch :deep(.base-switch),
+  .config-compact-switch :deep(.base-switch) {
+    width: 100%;
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    min-height: 40px;
+  }
 }
 
 .system-tool-card {

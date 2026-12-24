@@ -19,20 +19,20 @@ const { normalizeTravelDogStrategy } = require('../dist/config/travel-automation
 const { pickTripDog } = require('../dist/services/travel-auto');
 const { refreshWxCredentials, WxAuthorizationExpired } = require('../dist/services/wx-login/credentials');
 
-test('Issue #5: default QQ and WeChat client versions upgrade to 1.18.2.25_20261218 and supersede older defaults', () => {
-    assert.equal(DEFAULT_CLIENT_VERSION, '1.18.2.25_20261218');
-    assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.18.2.25_20261218');
-    assert.equal(DEFAULT_CLIENT_VERSION_UPDATED_AT, 1797604560000);
-    assert.equal(DEFAULT_WX_CLIENT_VERSION_UPDATED_AT, 1797604560000);
+test('default QQ and WeChat client versions upgrade to 1.18.3.27_20261223 and supersede older defaults', () => {
+    assert.equal(DEFAULT_CLIENT_VERSION, '1.18.3.27_20261223');
+    assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.18.3.27_20261223');
+    assert.equal(DEFAULT_CLIENT_VERSION_UPDATED_AT, 1798014665000);
+    assert.equal(DEFAULT_WX_CLIENT_VERSION_UPDATED_AT, 1798014665000);
 
-    // Users with previous default timestamp 1797156300000 automatically upgrade
-    const upgradedQq = resolveClientVersion('1.18.1.20_20261210', 1797156300000, 'qq');
-    const upgradedWx = resolveClientVersion('1.18.1.20_20261210', 1797156300000, 'wx');
-    assert.equal(upgradedQq.clientVersion, '1.18.2.25_20261218');
-    assert.equal(upgradedWx.clientVersion, '1.18.2.25_20261218');
+    // Users with previous default timestamps automatically upgrade
+    const upgradedQq = resolveClientVersion('1.18.2.25_20261218', 1797604560000, 'qq');
+    const upgradedWx = resolveClientVersion('1.18.2.25_20261218', 1797604560000, 'wx');
+    assert.equal(upgradedQq.clientVersion, '1.18.3.27_20261223');
+    assert.equal(upgradedWx.clientVersion, '1.18.3.27_20261223');
 
     // Explicit user override with newer timestamp is still respected
-    const custom = resolveClientVersion('1.19.0.0_20270101', 1797604560000 + 1000, 'wx');
+    const custom = resolveClientVersion('1.19.0.0_20270101', 1798014665000 + 1000, 'wx');
     assert.equal(custom.clientVersion, '1.19.0.0_20270101');
 });
 

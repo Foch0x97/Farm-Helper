@@ -77,6 +77,7 @@ export interface AutomationConfig extends RanchAutomationConfig {
   show_manual_fertilizer: boolean;
   qingmei_auto_daily_seed?: boolean;
   travel_auto_enabled?: boolean;
+  travel_auto_depart?: boolean;
   travel_auto_claim_initial?: boolean;
   travel_auto_claim_letter?: boolean;
   travel_auto_claim_settle?: boolean;
@@ -86,8 +87,17 @@ export interface AutomationConfig extends RanchAutomationConfig {
   travel_auto_activate_collection?: boolean;
   travel_auto_claim_card?: boolean;
   travel_auto_guard_swap?: boolean;
+  travel_auto_guard_protect_min?: number;
   travel_auto_dog_priority?: string[];
   travel_auto_dog_strategy?: 'priority' | 'smart' | 'random' | 'fastest';
+  travel_auto_dog_strict?: boolean;
+  travel_auto_food_strategy?: 'smart' | 'priority' | 'gold_first' | 'highest_level';
+  travel_auto_food_priority?: string[];
+  travel_auto_food_count?: number;
+  travel_auto_food_shortage?: 'strict' | 'downgrade';
+  travel_auto_toy_strategy?: 'none' | 'smart' | 'priority' | 'highest_rarity';
+  travel_auto_toy_priority?: string[];
+  travel_auto_toy_reserve?: number;
   travel_auto_budget_enabled?: boolean;
   travel_auto_limits?: Record<string, number>;
   travel_auto_reserves?: Record<string, number>;

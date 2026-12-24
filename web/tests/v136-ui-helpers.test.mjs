@@ -35,9 +35,8 @@ test('RunLogPanel flex scroll prevents vertical overflow, shop icons are distinc
   assert.match(runLogSrc, /\.run-log-scroll\s*\{[^}]*height:\s*100%;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/)
 
   const autoSrc = fs.readFileSync(path.join(WEB_DIR, 'src/components/settings/AutomationSettingsForm.vue'), 'utf8')
-  const mysteryBlock = autoSrc.slice(autoSrc.indexOf('<!-- 5. 神秘商人 -->'), autoSrc.indexOf('稀有商店') + 40)
-  assert.match(mysteryBlock, /i-carbon-store[\s\S]*神秘商人/)
-  assert.match(mysteryBlock, /i-carbon-gem[\s\S]*稀有商店/)
+  assert.match(autoSrc, /title:\s*'神秘商人'[\s\S]{0,120}icon:\s*'i-carbon-store'/)
+  assert.match(autoSrc, /title:\s*'稀有商店'[\s\S]{0,120}icon:\s*'i-carbon-gem'/)
 
   const analyticsSrc = fs.readFileSync(path.join(WEB_DIR, 'src/views/Analytics.vue'), 'utf8')
   assert.match(analyticsSrc, /getPlantingStrategyLabel/)

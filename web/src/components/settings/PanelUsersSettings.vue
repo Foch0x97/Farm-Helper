@@ -3,6 +3,7 @@ import { NSwitch } from 'naive-ui/es/switch'
 import { computed, onMounted, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import AnnouncementEditor from '@/components/settings/AnnouncementEditor.vue'
 import PanelAuditSettings from '@/components/settings/PanelAuditSettings.vue'
 import PanelFreeVoucherSettings from '@/components/settings/PanelFreeVoucherSettings.vue'
 import PanelVoucherSettings from '@/components/settings/PanelVoucherSettings.vue'
@@ -43,6 +44,7 @@ const statusFilter = ref('all')
 const page = ref(1)
 const selectedUsers = ref<string[]>([])
 const confirmDisable = ref(false)
+const showAnnouncementModal = ref(false)
 const resetTotpTarget = ref<PanelUser | null>(null)
 const options = { skipErrorToast: true }
 const pageSize = 30
@@ -189,9 +191,15 @@ onMounted(loadUsers)
   <div class="space-y-4">
     <section class="surface-panel rounded-xl p-4">
       <SettingsSectionHeader title="用户管理" icon="i-carbon-user-multiple">
-        <BaseButton size="sm" variant="secondary" :loading="loading" @click="loadUsers">
-          刷新
-        </BaseButton>
+        <div class="flex flex-wrap items-center gap-2">
+          <BaseButton size="sm" variant="secondary" @click="showAnnouncementModal = true">
+            <span class="i-carbon-bullhorn mr-1" aria-hidden="true" />
+            发布公告
+          </BaseButton>
+          <BaseButton size="sm" variant="secondary" :loading="loading" @click="loadUsers">
+            刷新
+          </BaseButton>
+        </div>
       </SettingsSectionHeader>
       <div class="mt-3 flex flex-wrap items-end gap-2">
         <BaseInput v-model="search" label="搜索用户" />
@@ -344,9 +352,9 @@ onMounted(loadUsers)
         <legend class="text-sm font-medium">
           允许的游戏平台
         </legend>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <BaseSwitch v-model="allowWechat" label="微信" framed :disabled="saving" />
-          <BaseSwitch v-model="allowQq" label="QQ" framed :disabled="saving" />
+        <div class="user-platform-switches">
+          <BaseSwitch v-model="allowWechat" label="微信" :disabled="saving" />
+          <BaseSwitch v-model="allowQq" label="QQ" :disabled="saving" />
         </div>
       </fieldset>
       <div class="flex gap-2">
@@ -360,6 +368,7 @@ onMounted(loadUsers)
     </form>
 
     <ConfirmModal :show="deleteIds.length > 0" title="删除用户" :message="`将永久删除 ${deleteIds.length} 个用户及其游戏账号、专属配置和通知。此操作无法撤销。`" confirm-text="删除" type="danger" :loading="saving" @confirm="deleteUsers" @cancel="deleteIds = []" />
+    <AnnouncementEditor v-model:show="showAnnouncementModal" />
     <PanelVoucherSettings />
     <PanelFreeVoucherSettings />
     <PanelAuditSettings :users="users" />
@@ -380,5 +389,32 @@ onMounted(loadUsers)
 .user-toolbar-action {
   height: 40px;
   min-height: 40px;
+}
+
+.user-platform-switches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+}
+
+.user-platform-switches :deep(.base-switch) {
+  width: fit-content;
+  gap: 10px;
+}
+
+@media (max-width: 639px) {
+  .user-platform-switches {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .user-platform-switches :deep(.base-switch) {
+    width: 100%;
+    min-height: 44px;
+    flex-direction: row-reverse;
+    justify-content: space-between;
+  }
 }
 </style>

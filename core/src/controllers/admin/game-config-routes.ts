@@ -19,6 +19,15 @@ export function mountGameConfigRoutes(app: Application, _ctx?: AdminContext): vo
         }
     });
 
+    app.get('/api/config/travel-catalog', async (_req: Request, res: Response) => {
+        try {
+            const { getTravelCatalog } = require('../../config/travel-automation');
+            res.json({ ok: true, data: getTravelCatalog() });
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
+
     app.get('/api/config/seeds', async (_req: Request, res: Response) => {
         try {
             const { getAllSeeds, getItemById, getItemsByType, getItemImageById, parseSells } = require('../../config/gameConfig');

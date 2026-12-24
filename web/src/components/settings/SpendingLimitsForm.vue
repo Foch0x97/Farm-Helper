@@ -91,27 +91,18 @@ function currencyStatus(id: string) {
   display: flex;
   align-items: center;
   min-width: 0;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 10px 14px;
-  border: 1px solid var(--ui-border);
-  border-radius: 12px;
-  background: var(--ui-surface-soft);
 }
 
 .spending-panel .spending-panel__toggle :deep(.base-switch) {
-  width: 100%;
+  width: auto;
   min-width: 0;
-  flex-direction: row-reverse;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .spending-panel .spending-panel__toggle :deep(.base-switch__label) {
   min-width: 0;
-  margin-right: auto;
   text-align: left;
-  overflow-wrap: anywhere;
+  font-weight: 600;
 }
 
 .spending-panel .spending-panel__toggle :deep(.n-switch) {

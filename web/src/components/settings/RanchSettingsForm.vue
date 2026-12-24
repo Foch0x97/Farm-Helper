@@ -228,37 +228,49 @@ async function confirmSaveAll() {
           :fertilizer-land-type-options="props.fertilizerLandTypeOptions"
           :fertilizer-options="props.fertilizerOptions"
           @reload-animals="loadAnimalOptions"
-        />
+        >
+          <template v-if="$slots['rail-footer']" #rail-footer>
+            <slot name="rail-footer" />
+          </template>
+        </AutomationSettingsForm>
         <template v-if="props.panel === 'strategy'">
-          <StrategySettingsCard title="巡查间隔" icon="i-carbon-time" tone="blue">
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <BaseInput
-                v-for="field in patrolFields" :key="field.key"
-                v-model.number="model.automation[field.key]"
-                :label="field.label" type="number" min="20" max="3600" step="1"
-              />
-            </div>
-          </StrategySettingsCard>
+          <div class="ranch-strategy-pair">
+            <StrategySettingsCard title="巡查间隔" icon="i-carbon-time" tone="blue">
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <BaseInput
+                  v-for="field in patrolFields" :key="field.key"
+                  v-model.number="model.automation[field.key]"
+                  :label="field.label" type="number" min="20" max="3600" step="1"
+                />
+              </div>
+            </StrategySettingsCard>
 
-          <StrategySettingsCard title="静默时段" icon="i-carbon-moon" tone="violet">
-            <BaseSwitch v-model="model.automation.ranch_quiet_enabled" framed label="启用静默时段" />
-            <QuietHoursFields
-              v-model:start="model.automation.ranch_quiet_start"
-              v-model:end="model.automation.ranch_quiet_end"
-              :disabled="!model.automation.ranch_quiet_enabled"
-            />
-            <BaseSwitch v-model="model.automation.ranch_quiet_continue_own" framed label="静默时继续自家巡查" :disabled="!model.automation.ranch_quiet_enabled" />
-            <p class="text-xs text-gray-500">
-              静默时暂停好友巡查。起止时间相同表示全天静默，以面板系统时区为准。
-            </p>
-          </StrategySettingsCard>
+            <StrategySettingsCard title="静默时段" icon="i-carbon-moon" tone="violet">
+              <div class="flex flex-col gap-3">
+                <div class="ranch-compact-switch">
+                  <BaseSwitch v-model="model.automation.ranch_quiet_enabled" label="启用静默时段" />
+                </div>
+                <QuietHoursFields
+                  v-model:start="model.automation.ranch_quiet_start"
+                  v-model:end="model.automation.ranch_quiet_end"
+                  :disabled="!model.automation.ranch_quiet_enabled"
+                />
+                <div class="ranch-compact-switch">
+                  <BaseSwitch v-model="model.automation.ranch_quiet_continue_own" label="静默时继续自家巡查" :disabled="!model.automation.ranch_quiet_enabled" />
+                </div>
+                <p class="m-0 text-xs text-[var(--ui-muted)]">
+                  静默时暂停好友巡查。起止时间相同表示全天静默，以面板系统时区为准。
+                </p>
+              </div>
+            </StrategySettingsCard>
+          </div>
 
           <StrategySettingsCard title="操作延迟" icon="i-carbon-timer" tone="amber">
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div class="grid grid-cols-1 max-w-xl gap-3 sm:grid-cols-2">
               <BaseInput v-model.number="model.automation.ranch_stocking_delay_seconds" label="补栏间隔（秒）" type="number" min="0" max="60" step="1" />
               <BaseInput v-model.number="model.automation.ranch_steal_delay_seconds" label="偷取产物间隔（秒）" type="number" min="0" max="300" step="1" />
             </div>
-            <p class="text-xs text-gray-500">
+            <p class="m-0 text-xs text-[var(--ui-muted)]">
               操作间隔用于两次连续的自动补栏或偷取产物，设为 0 时关闭额外间隔。
             </p>
           </StrategySettingsCard>
@@ -291,3 +303,34 @@ async function confirmSaveAll() {
     />
   </div>
 </template>
+
+<style scoped>
+.ranch-strategy-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+@media (max-width: 1099px) {
+  .ranch-strategy-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ranch-compact-switch :deep(.base-switch) {
+  width: auto;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+@media (max-width: 639px) {
+  .ranch-compact-switch :deep(.base-switch) {
+    width: 100%;
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    min-height: 40px;
+  }
+}
+</style>

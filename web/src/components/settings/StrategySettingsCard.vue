@@ -27,6 +27,7 @@ withDefaults(defineProps<{
       <span v-if="collapsible && summary" class="strategy-card__pill" :class="{ 'is-active': summaryActive }">
         {{ summary }}
       </span>
+      <slot v-else name="actions" />
     </component>
     <div class="min-w-0 space-y-4">
       <slot />

@@ -504,6 +504,12 @@ interface EffectiveSellInfo {
     sells: { currencyId: number; price: number }[];
 }
 
+/**
+ * 游戏内已开放出售、但配置 sell_cond 为「拥有物品:<自身ID>」的道具。
+ * 此处仅精确放行初级 / 中级 / 高级挑战书，不误开放头像框、铭牌等其它条件出售道具。
+ */
+const OWN_ITEM_SELLABLE_IDS: Set<number> = new Set([80101, 80102, 80103]);
+
 /** Resolve prices whose normal or explicitly confirmed conditional sale is available. */
 function getEffectiveSellInfo(
     itemOrId: ItemInfo | number | null | undefined,
@@ -518,6 +524,11 @@ function getEffectiveSellInfo(
     const condition = item.sell_cond ? String(item.sell_cond).trim() : '';
     const conditionalSells = parseSells(item.cond_sells).filter(sell => sell.currencyId > 0 && sell.price > 0);
 
+    if (OWN_ITEM_SELLABLE_IDS.has(Number(item.id))
+        && condition === `拥有物品:${item.id}`
+        && conditionalSells.length > 0) {
+        return { sellable: true, status: 'available', condition, sells: conditionalSells };
+    }
     if (condition && conditionalSells.length > 0 && context
         && isSellConditionSatisfied(condition, context)) {
         return { sellable: true, status: 'available', condition, sells: conditionalSells };

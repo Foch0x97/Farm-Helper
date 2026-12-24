@@ -38,13 +38,15 @@ test('RanchMallPanel renders discount badge and strikethrough original price usi
 
 test('AutomationSettingsForm and Settings wire ranch_market_discount_pinecone and travel_auto_dog_strategy', () => {
   const form = readFileSync(path.resolve(__dirname, '../src/components/settings/AutomationSettingsForm.vue'), 'utf8')
+  const travelForm = readFileSync(path.resolve(__dirname, '../src/components/settings/TravelAutoSettings.vue'), 'utf8')
   const settingsView = readFileSync(path.resolve(__dirname, '../src/views/Settings.vue'), 'utf8')
   const store = readFileSync(path.resolve(__dirname, '../src/stores/setting.ts'), 'utf8')
 
   assert.match(form, /ranch_market_discount_pinecone/)
   assert.match(form, /集市只买折扣松果化肥/)
-  assert.match(form, /travel_auto_dog_strategy/)
-  assert.match(form, /出游宠物选择策略/)
+  assert.match(form, /TravelAutoSettings/)
+  assert.match(travelForm, /travel_auto_dog_strategy/)
+  assert.match(travelForm, /选宠策略/)
   assert.match(settingsView, /travel_auto_dog_strategy/)
   assert.match(store, /ranch_market_discount_pinecone\?: boolean/)
   assert.match(store, /travel_auto_dog_strategy\?:/)

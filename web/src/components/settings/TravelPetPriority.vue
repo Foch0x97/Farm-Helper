@@ -1,26 +1,78 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import type { TravelCatalogDog } from '@/utils/travel-automation'
+import { computed, shallowRef, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
+import { travelAsset } from '@/utils/travel-assets'
 
-const props = defineProps<{ accountId: string, connected: boolean }>()
+const { accountId, connected, catalogDogs = [], compact = false } = defineProps<{
+  accountId: string
+  connected: boolean
+  catalogDogs?: TravelCatalogDog[]
+  compact?: boolean
+}>()
+
 const priority = defineModel<string[]>({ default: () => [] })
-const dogs = ref<Array<{ id: string, name: string }>>([])
-const selected = ref<string | number>()
-const loading = ref(false)
-const error = ref('')
-const revision = ref(0)
-const options = computed(() => dogs.value.filter(dog => !priority.value.includes(dog.id))
-  .map(dog => ({ value: dog.id, label: dog.name })))
-const rows = computed(() => priority.value.map(id => ({ id, name: dogs.value.find(dog => dog.id === id)?.name || `已保存的宠物 #${id}` })))
+const liveDogs = shallowRef<Array<{ id: string, name: string, owned: boolean }>>([])
+const selected = shallowRef<string | number | undefined>(undefined)
+const loading = shallowRef(false)
+const error = shallowRef('')
+const revision = shallowRef(0)
 
-watch([() => props.accountId, () => props.connected, revision], async ([id, connected], _, onCleanup) => {
-  dogs.value = []
+const catalogById = computed(() => new Map(catalogDogs.map(dog => [String(dog.id), dog])))
+
+const mergedDogs = computed(() => {
+  if (liveDogs.value.length > 0) {
+    return liveDogs.value.map((dog) => {
+      const meta = catalogById.value.get(dog.id)
+      return {
+        id: dog.id,
+        name: dog.name || meta?.name || `宠物 #${dog.id}`,
+        speedBonus: meta?.speedBonus ?? 0,
+        skillNames: meta?.skillNames ?? [],
+        icon: meta?.icon ?? '',
+      }
+    })
+  }
+  return catalogDogs.map(dog => ({
+    id: String(dog.id),
+    name: dog.name,
+    speedBonus: dog.speedBonus,
+    skillNames: dog.skillNames,
+    icon: dog.icon,
+  }))
+})
+
+const mergedById = computed(() => new Map(mergedDogs.value.map(dog => [dog.id, dog])))
+
+const options = computed(() => mergedDogs.value
+  .filter(dog => !priority.value.includes(dog.id))
+  .map((dog) => {
+    const tags = [
+      dog.speedBonus > 0 ? `+${dog.speedBonus}%` : '',
+      dog.skillNames.length ? dog.skillNames.join('·') : '',
+    ].filter(Boolean).join(' / ')
+    return { value: dog.id, label: tags ? `${dog.name}（${tags}）` : dog.name }
+  }))
+
+const rows = computed(() => priority.value.map((id) => {
+  const meta = mergedById.value.get(id)
+  return {
+    id,
+    name: meta?.name || `已保存的宠物 #${id}`,
+    speedBonus: meta?.speedBonus ?? 0,
+    skillNames: meta?.skillNames ?? [],
+    icon: meta?.icon ? travelAsset(meta.icon) : '',
+  }
+}))
+
+watch([() => accountId, () => connected, revision], async ([id, isOnline], _, onCleanup) => {
+  liveDogs.value = []
   selected.value = undefined
   error.value = ''
   loading.value = false
-  if (!id || !connected)
+  if (!id || !isOnline)
     return
   const controller = new AbortController()
   onCleanup(() => controller.abort())
@@ -35,7 +87,9 @@ watch([() => props.accountId, () => props.connected, revision], async ([id, conn
       return
     if (!response.data?.ok)
       throw new Error(getApiErrorMessage(response.data, '读取宠物失败'))
-    dogs.value = (response.data.data?.dogs || []).filter((dog: any) => dog.owned).map((dog: any) => ({ id: String(dog.id), name: dog.name }))
+    liveDogs.value = (response.data.data?.dogs || [])
+      .filter((dog: any) => dog.owned)
+      .map((dog: any) => ({ id: String(dog.id), name: String(dog.name || ''), owned: true }))
   }
   catch (cause) {
     if (!controller.signal.aborted)
@@ -57,9 +111,8 @@ function add(value: string | number) {
 function move(index: number, offset: number) {
   const next = [...priority.value]
   const target = index + offset
-  if (target < 0 || target >= next.length) {
+  if (target < 0 || target >= next.length)
     return
-  }
   const moved = next.splice(index, 1)[0]!
   next.splice(target, 0, moved)
   priority.value = next
@@ -67,17 +120,42 @@ function move(index: number, offset: number) {
 </script>
 
 <template>
-  <div class="space-y-3">
-    <BaseSelect v-model="selected" label="出游宠物优先顺序" :options="options" :disabled="loading || !connected" :placeholder="loading ? '正在读取宠物…' : '选择宠物加入优先顺序…'" @change="add" />
-    <p v-if="error" class="feature-error" role="alert">
-      {{ error }} <BaseButton size="sm" variant="text" @click="revision++">
+  <div class="priority-wrap">
+    <BaseSelect
+      v-model="selected"
+      :label="compact ? '' : '出游宠物优先顺序'"
+      :aria-label="compact ? '添加优先出游宠物' : undefined"
+      :options="options"
+      :disabled="loading && !options.length"
+      :placeholder="loading ? '正在读取宠物…' : options.length ? '选择宠物加入优先顺序…' : '已添加全部宠物'"
+      @change="add"
+    />
+    <p v-if="error && !catalogDogs.length" class="feature-error" role="alert">
+      {{ error }}
+      <BaseButton size="sm" variant="text" @click="revision++">
         重试
       </BaseButton>
     </p>
-    <ol v-if="rows.length" class="space-y-2" aria-label="出游宠物顺序">
+    <ol v-if="rows.length" class="priority-list" aria-label="出游宠物顺序">
       <li v-for="(dog, index) in rows" :key="dog.id" class="priority-row">
-        <span class="min-w-0 flex-1 break-words">{{ index + 1 }}. {{ dog.name }}</span>
-        <div class="flex items-center gap-1">
+        <span class="priority-rank">{{ index + 1 }}</span>
+        <img
+          v-if="dog.icon"
+          :src="dog.icon"
+          :alt="dog.name"
+          width="24"
+          height="24"
+          loading="lazy"
+          class="priority-icon"
+        >
+        <div class="priority-main">
+          <div class="priority-title">
+            <span>{{ dog.name }}</span>
+            <span v-if="dog.speedBonus > 0" class="priority-badge">速度 +{{ dog.speedBonus }}%</span>
+            <span v-if="dog.skillNames.length" class="priority-skill">{{ dog.skillNames.join(' · ') }}</span>
+          </div>
+        </div>
+        <div class="priority-actions">
           <BaseButton size="sm" variant="secondary" :disabled="index === 0" :aria-label="`上移${dog.name}`" @click="move(index, -1)">
             <span class="i-carbon-arrow-up" aria-hidden="true" />
           </BaseButton>
@@ -90,21 +168,113 @@ function move(index: number, offset: number) {
         </div>
       </li>
     </ol>
-    <p class="auto-meta">
-      按顺序选择可出游宠物，未指定的宠物按旅行加快排序。旅行中、休息中及疲劳宠物自动跳过。
+    <p v-if="!compact" class="priority-hint">
+      按顺序挑选空闲宠物；旅行中、休息中及疲劳宠物会自动跳过。
     </p>
   </div>
 </template>
 
 <style scoped>
+.priority-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.priority-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .priority-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 8px 12px;
+  padding: 6px 10px;
   border: 1px solid var(--ui-border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--ui-surface-solid);
+}
+
+.priority-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.priority-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.priority-main {
+  min-width: 0;
+  flex: 1 1 160px;
+}
+
+.priority-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-ink);
+}
+
+.priority-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.priority-skill {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ui-muted);
+}
+
+.priority-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.priority-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.feature-error {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #dc2626;
 }
 </style>

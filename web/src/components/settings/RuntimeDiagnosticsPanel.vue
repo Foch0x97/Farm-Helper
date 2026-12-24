@@ -56,7 +56,7 @@ onMounted(load)
     </SettingsSectionHeader><p v-if="error" class="feature-error" role="alert">
       {{ error }}
     </p><template v-if="data">
-      <BaseSwitch framed :model-value="data.preferences.lowMemory" :disabled="loading" label="低内存模式（切换即生效）" @update:model-value="setMode($event === true)" /><p class="feature-muted">
+      <BaseSwitch :model-value="data.preferences.lowMemory" :disabled="loading" label="低内存模式（切换即生效）" @update:model-value="setMode($event === true)" /><p class="feature-muted">
         启用后，每个账号与全局保留最近 200 条内存日志，后台状态推送间隔延长至 30 秒。自动任务和心跳间隔保持配置值。
       </p><div class="feature-grid">
         <article class="feature-item">

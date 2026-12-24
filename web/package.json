@@ -1,7 +1,7 @@
 {
   "name": "farm-helper-web",
   "type": "module",
-  "version": "20261224b",
+  "version": "20261224k",
   "license": "SEE LICENSE IN ../LICENSE",
   "private": true,
   "scripts": {

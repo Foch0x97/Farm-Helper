@@ -179,6 +179,14 @@ function getPetGuardPlan() {
     return { dogId, protect, startsAt, maturesAt, key: `${dogId}:${protect}` };
 }
 
+function getNextPetGuardMaturitySec(): number | null {
+    const plan = getPetGuardPlan();
+    if (!plan) return null;
+    if (ripeGuardLands.size > 0) return 0;
+    if (!Number.isFinite(plan.maturesAt)) return null;
+    return Math.max(0, Math.ceil((plan.maturesAt - Date.now()) / 1000));
+}
+
 function getGuardRecallAt(): number {
     if (!guardOwnedDogId || !getUserState().gid) return Infinity;
     const config = getAutomation();
@@ -1043,6 +1051,7 @@ module.exports = {
     stopFarmCheckLoop,
     refreshFarmCheckLoop,
     releasePetGuard,
+    getNextPetGuardMaturitySec,
     startFertilizerBuyCheckTimer,
     stopFertilizerBuyCheckTimer,
     checkFertilizerBuyOnce,

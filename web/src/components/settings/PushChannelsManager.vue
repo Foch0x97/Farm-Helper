@@ -5,6 +5,7 @@ import { NModal } from 'naive-ui/es/modal'
 import { NSwitch } from 'naive-ui/es/switch'
 import { computed, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import {
@@ -28,6 +29,8 @@ const props = defineProps<{
   config: OfflineConfig
   supportsChannels: boolean
   saving?: boolean
+  embedded?: boolean
+  cardMode?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -280,10 +283,22 @@ function handleClearChannel() {
 </script>
 
 <template>
-  <div class="push-section">
-    <div class="push-section__head">
+  <div class="push-section" :class="{ 'push-section--embedded': embedded || cardMode }">
+    <SettingsSectionHeader v-if="cardMode" title="推送渠道" icon="i-carbon-send">
+      <span
+        class="push-channel-badge"
+        :class="`push-channel-badge--${summaryBadge.tone}`"
+      >
+        {{ summaryBadge.text }}
+      </span>
+      <BaseButton variant="secondary" size="sm" @click="openListModal">
+        管理推送渠道
+      </BaseButton>
+    </SettingsSectionHeader>
+
+    <div v-else class="push-section__head">
       <div class="flex flex-wrap items-center gap-2">
-        <span class="push-section__title">推送渠道</span>
+        <span v-if="!embedded" class="push-section__title">推送渠道</span>
         <span
           class="push-channel-badge"
           :class="`push-channel-badge--${summaryBadge.tone}`"
@@ -563,6 +578,11 @@ function handleClearChannel() {
   border-top: 1px solid var(--ui-border);
 }
 
+.push-section--embedded {
+  padding-top: 0;
+  border-top: none;
+}
+
 .push-section__head {
   display: flex;
   align-items: center;
@@ -706,6 +726,7 @@ function handleClearChannel() {
   gap: 8px;
   max-height: min(56vh, 440px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding-right: 2px;
 }
 </style>

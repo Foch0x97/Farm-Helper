@@ -228,8 +228,15 @@ function getSellStatusText(item: any) {
   return '不可出售'
 }
 
+// 挑战书仅支持单件确认出售，排除在批量出售之外防止误卖。
+const CHALLENGE_BOOK_IDS = new Set([80101, 80102, 80103])
+
+function isChallengeBook(item: any) {
+  return CHALLENGE_BOOK_IDS.has(Number(item?.id || 0))
+}
+
 function canBatchSell(item: any) {
-  return canSell(item) && Number(item.count || 0) > 0
+  return canSell(item) && Number(item.count || 0) > 0 && !isChallengeBook(item)
 }
 
 function canUse(item: any) {
@@ -252,7 +259,7 @@ function canUnlock(item: any) {
 // 批量模式下不可选的物品给出原因，避免用户以为“点了没反应”。
 function batchIneligibleReason(item: any) {
   if (batchAction.value === 'sell')
-    return getSellStatusText(item)
+    return isChallengeBook(item) && canSell(item) ? '仅支持单件出售' : getSellStatusText(item)
   if (batchAction.value === 'lock')
     return item?.locked === true ? '已锁定' : '不可锁定'
   if (batchAction.value === 'unlock')
@@ -333,7 +340,10 @@ function handleSellClick(item: any) {
     `数量：${item.count || 0}`,
   ]
   if (totalPrice > 0) {
-    messages.push(`售出总金币：${totalPrice}${priceUnit}`)
+    messages.push(`售出可得：${totalPrice}${priceUnit}`)
+  }
+  if (isChallengeBook(item)) {
+    messages.push('提示：挑战书可用于萌宠夺宝，售出后无法撤销，请确认不再需要。')
   }
   confirmModal.value = {
     show: true,

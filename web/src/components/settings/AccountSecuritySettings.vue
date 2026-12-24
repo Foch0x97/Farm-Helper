@@ -507,8 +507,6 @@ onMounted(async () => {
         <BaseSwitch
           v-model="entryEnabledDraft"
           label="开启管理员专属登录入口"
-          hint="可随时在此页面手动开启或关闭"
-          framed
           :disabled="entrySaving"
         />
 

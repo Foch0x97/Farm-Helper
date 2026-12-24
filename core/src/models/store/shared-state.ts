@@ -108,6 +108,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         show_manual_fertilizer: true,
         qingmei_auto_daily_seed: false,
         travel_auto_enabled: false,
+        travel_auto_depart: true,
         travel_auto_claim_initial: true,
         travel_auto_claim_letter: true,
         travel_auto_claim_settle: true,
@@ -117,8 +118,17 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         travel_auto_activate_collection: true,
         travel_auto_claim_card: false,
         travel_auto_guard_swap: false,
+        travel_auto_guard_protect_min: 0,
         travel_auto_dog_priority: [],
         travel_auto_dog_strategy: 'priority',
+        travel_auto_dog_strict: false,
+        travel_auto_food_strategy: 'highest_level',
+        travel_auto_food_priority: [],
+        travel_auto_food_count: 1,
+        travel_auto_food_shortage: 'strict',
+        travel_auto_toy_strategy: 'highest_rarity',
+        travel_auto_toy_priority: [],
+        travel_auto_toy_reserve: 0,
         travel_auto_budget_enabled: false,
         travel_auto_limits: { 1001: 0, 1002: 0, 1004: 0 },
         travel_auto_reserves: { 1001: 0, 1002: 0, 1004: 0 },
@@ -402,6 +412,38 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation[key] = require('../../config/travel-automation').normalizeTravelDogStrategy(srcAutomation[key]);
             continue;
         }
+        if (key === 'travel_auto_guard_protect_min') {
+            automation[key] = require('../../config/travel-automation').normalizeTravelGuardProtectMin(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'travel_auto_food_strategy') {
+            automation[key] = require('../../config/travel-automation').normalizeTravelFoodStrategy(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'travel_auto_food_priority') {
+            automation[key] = require('../../config/travel-automation').normalizeTravelFoodPriority(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'travel_auto_food_count') {
+            automation[key] = require('../../config/travel-automation').normalizeTravelFoodCount(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'travel_auto_food_shortage') {
+            automation[key] = require('../../config/travel-automation').normalizeTravelFoodShortage(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'travel_auto_toy_strategy') {
+            automation[key] = require('../../config/travel-automation').normalizeTravelToyStrategy(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'travel_auto_toy_priority') {
+            automation[key] = require('../../config/travel-automation').normalizeTravelToyPriority(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'travel_auto_toy_reserve') {
+            automation[key] = require('../../config/travel-automation').normalizeTravelToyReserve(srcAutomation[key]);
+            continue;
+        }
         if (key === 'travel_auto_limits' || key === 'travel_auto_reserves') {
             automation[key] = require('../../config/travel-automation').normalizeTravelAmounts(srcAutomation[key]);
             continue;
@@ -582,6 +624,22 @@ function applyAutomationPatch(target: AutomationConfig, rawAutomation: Record<st
             target.travel_auto_dog_priority = require('../../config/travel-automation').normalizeTravelDogPriority(v);
         } else if (k === 'travel_auto_dog_strategy') {
             target.travel_auto_dog_strategy = require('../../config/travel-automation').normalizeTravelDogStrategy(v);
+        } else if (k === 'travel_auto_guard_protect_min') {
+            target.travel_auto_guard_protect_min = require('../../config/travel-automation').normalizeTravelGuardProtectMin(v);
+        } else if (k === 'travel_auto_food_strategy') {
+            target.travel_auto_food_strategy = require('../../config/travel-automation').normalizeTravelFoodStrategy(v);
+        } else if (k === 'travel_auto_food_priority') {
+            target.travel_auto_food_priority = require('../../config/travel-automation').normalizeTravelFoodPriority(v);
+        } else if (k === 'travel_auto_food_count') {
+            target.travel_auto_food_count = require('../../config/travel-automation').normalizeTravelFoodCount(v);
+        } else if (k === 'travel_auto_food_shortage') {
+            target.travel_auto_food_shortage = require('../../config/travel-automation').normalizeTravelFoodShortage(v);
+        } else if (k === 'travel_auto_toy_strategy') {
+            target.travel_auto_toy_strategy = require('../../config/travel-automation').normalizeTravelToyStrategy(v);
+        } else if (k === 'travel_auto_toy_priority') {
+            target.travel_auto_toy_priority = require('../../config/travel-automation').normalizeTravelToyPriority(v);
+        } else if (k === 'travel_auto_toy_reserve') {
+            target.travel_auto_toy_reserve = require('../../config/travel-automation').normalizeTravelToyReserve(v);
         } else if (k === 'travel_auto_limits' || k === 'travel_auto_reserves') {
             target[k] = require('../../config/travel-automation').normalizeTravelAmounts(v);
         } else if (k === 'close_friend_auto_gids') {

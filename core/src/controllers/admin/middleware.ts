@@ -135,7 +135,7 @@ const userGeneralReads = new Set([
     '/user/totp',
     '/close-friend/options',
     '/accounts', '/account-logs', '/settings/login-config', '/yyb-scan/config', '/auth/validate', '/user/me', '/user/vouchers', '/user/vouchers/free', '/user/notifications', '/ping',
-    '/config/seeds', '/config/fruits', '/config/items', '/ranch/automation-options', '/pets/skills', '/illustrated/mutations',
+    '/config/seeds', '/config/fruits', '/config/items', '/config/travel-catalog', '/ranch/automation-options', '/pets/skills', '/illustrated/mutations',
 ]);
 const accountIndependentReads = new Set(['/accounts', '/auth/validate', '/user/me', '/user/totp', '/settings/system-config', '/settings/device-presets', '/settings/login-config']);
 

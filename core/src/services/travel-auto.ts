@@ -10,7 +10,20 @@
  */
 export {};
 
-const { normalizeTravelDogPriority, travelFoodCost, travelWallet } = require('../config/travel-automation');
+const {
+    normalizeTravelDogPriority,
+    normalizeTravelFoodStrategy,
+    normalizeTravelFoodPriority,
+    normalizeTravelFoodCount,
+    normalizeTravelFoodShortage,
+    normalizeTravelToyStrategy,
+    normalizeTravelToyPriority,
+    normalizeTravelToyReserve,
+    normalizeTravelGuardProtectMin,
+    getTravelCatalog,
+    travelFoodCost,
+    travelWallet,
+} = require('../config/travel-automation');
 
 const TRAVEL_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 const TRAVEL_CHECK_PHASE_MS = 3 * 60 * 1000;
@@ -63,6 +76,10 @@ export function travelWhiteList(value: unknown): string[] {
 
 export function isPetTravelAutoEnabled(automation: any = {}): boolean {
     return automation?.travel_auto_enabled === true;
+}
+
+export function isTravelDepartEnabled(automation: any = {}): boolean {
+    return automation?.travel_auto_depart !== false;
 }
 
 export function isJourneyPassAutoEnabled(automation: any = {}): boolean {
@@ -122,6 +139,7 @@ export function pickTripDog(
     priority: unknown = [],
     strategy: unknown = 'priority',
     randomFn: () => number = Math.random,
+    strictPriority = false,
 ): { dog: any; needWithdraw: boolean } | null {
     const mode = String(strategy || 'priority').trim();
     if (mode === 'smart' || mode === 'random' || mode === 'fastest') {
@@ -146,7 +164,10 @@ export function pickTripDog(
         const idx = Math.min(top.length - 1, Math.max(0, Math.floor(randomFn() * top.length)));
         return top[idx];
     }
-    for (const dog of rankTravelDogs(dogs, priority)) {
+    const normalizedPriority = normalizeTravelDogPriority(priority);
+    const allowedIds = strictPriority && normalizedPriority.length > 0 ? new Set(normalizedPriority) : null;
+    for (const dog of rankTravelDogs(dogs, normalizedPriority)) {
+        if (allowedIds && !allowedIds.has(String(dog.id))) continue;
         if (canTravel(dog)) return { dog, needWithdraw: false };
         if (allowGuardSwap && dog.guarding === true && canTravel({ ...dog, guarding: false }))
             return { dog, needWithdraw: true };
@@ -161,41 +182,236 @@ export function guardDogIdOf(state: any): string {
     return row ? String(row.id) : '';
 }
 
-export function pickTravelFood(state: any, automation: any, requiredMinutes = 0): any | null {
-    const foods = (state?.foods || [])
-        .filter((food: any) => food && food.unlocked === true)
-        .slice()
-        .sort((a: any, b: any) =>
-            number(b.level) - number(a.level)
-            || number(b.unlockLevel) - number(a.unlockLevel)
-            || number(b.rarity) - number(a.rarity)
-            || number(b.id) - number(a.id));
-    for (const food of foods) {
-        const required = requiredMinutes > 0 ? Math.ceil(requiredMinutes / number(food.travelMinutes)) : 1;
-        if (!Number.isSafeInteger(required) || required < 1 || required > 99) continue;
-        const candidate = { ...food, tripFoodCount: required };
-        if (number(food.owned) >= required) return candidate;
-        if (automation?.travel_auto_buy_food !== true) continue;
-        if (!food.shop?.goodsId) continue;
-        const switchKey = CURRENCY_SWITCH[String(food.shop?.currencyId || food.shop?.currency_id || '')]
-            || CURRENCY_NAME_SWITCH[String(food.currency || food.shop?.currency || '')];
-        if (required - number(food.owned) > number(food.shop?.oneBuyCount || 99)) continue;
-        if (switchKey && automation[switchKey] === true) {
-            const cost = travelFoodCost(food, required - number(food.owned));
-            const balance = cost && travelWallet(state.wallet)[cost.id];
-            if (!cost || balance === undefined || balance - number(automation.travel_auto_reserves?.[cost.id]) < cost.amount) continue;
-            if (automation.travel_auto_budget_enabled && cost.amount > number(automation.travel_auto_limits?.[cost.id])) continue;
-            return candidate;
-        }
-    }
-    return null;
+export interface TravelSmartProgress {
+    visits?: Record<string, number>;
+    ownedCardIds?: Set<string> | string[];
+    ownedCollectionIds?: Set<string> | string[];
+    collectionsKnown?: boolean;
 }
 
-export function pickTravelToy(state: any): any | null {
-    return (state?.toys || [])
-        .filter((toy: any) => toy && number(toy.count) > 0)
+function toStringSet(input: Set<string> | string[] | undefined): Set<string> {
+    if (!input) return new Set();
+    return input instanceof Set ? input : new Set(input.map(x => String(x)));
+}
+
+export function extractTravelSmartProgress(memoryState: any, mapState?: any): TravelSmartProgress {
+    const visits: Record<string, number> = {};
+    for (const city of (memoryState?.cities || [])) {
+        const id = String(city?.id || city?.city_id || '');
+        if (!id) continue;
+        const v = number(city?.visits) || (city?.visited ? 1 : 0);
+        if (v > 0) visits[id] = Math.max(visits[id] || 0, v);
+    }
+    for (const city of (mapState?.cities || [])) {
+        const id = String(city?.id || city?.city_id || '');
+        if (!id) continue;
+        const v = number(city?.visits) || (number(city?.arriveAt) > 0 ? 1 : 0);
+        if (v > 0) visits[id] = Math.max(visits[id] || 0, v);
+    }
+    const ownedCardIds = new Set<string>();
+    for (const card of (memoryState?.collection?.cards || [])) {
+        if (card?.owned === true || number(card?.count) > 0) {
+            const id = String(card?.id || '');
+            if (id) ownedCardIds.add(id);
+        }
+    }
+    for (const city of (mapState?.cities || [])) {
+        for (const cid of (city?.cards || [])) {
+            const id = String(cid || '');
+            if (id) ownedCardIds.add(id);
+        }
+    }
+    const collections = Array.isArray(memoryState?.collections) ? memoryState.collections : [];
+    const ownedCollectionIds = new Set<string>();
+    for (const item of collections) {
+        if (item?.owned === true || number(item?.count) > 0) {
+            const id = String(item?.id || '');
+            if (id) ownedCollectionIds.add(id);
+        }
+    }
+    return {
+        visits,
+        ownedCardIds,
+        ownedCollectionIds,
+        collectionsKnown: collections.length > 0,
+    };
+}
+
+function canBuyTravelFood(food: any, missing: number, state: any, automation: any): boolean {
+    if (automation?.travel_auto_buy_food !== true) return false;
+    if (!food?.shop?.goodsId) return false;
+    const switchKey = CURRENCY_SWITCH[String(food.shop?.currencyId || food.shop?.currency_id || '')]
+        || CURRENCY_NAME_SWITCH[String(food.currency || food.shop?.currency || '')];
+    if (!switchKey || automation[switchKey] !== true) return false;
+    if (missing > number(food.shop?.oneBuyCount || 99)) return false;
+    const cost = travelFoodCost(food, missing);
+    const balance = cost && travelWallet(state?.wallet)[cost.id];
+    if (!cost || balance === undefined || balance - number(automation.travel_auto_reserves?.[cost.id]) < cost.amount) return false;
+    if (automation.travel_auto_budget_enabled && cost.amount > number(automation.travel_auto_limits?.[cost.id])) return false;
+    return true;
+}
+
+function sortFoodsByHighestLevel(list: any[]): any[] {
+    return list.slice().sort((a: any, b: any) =>
+        number(b.level) - number(a.level)
+        || number(b.unlockLevel) - number(a.unlockLevel)
+        || number(b.rarity) - number(a.rarity)
+        || number(b.id) - number(a.id));
+}
+
+function isGoldTravelFood(food: any): boolean {
+    const cid = String(food?.shop?.currencyId || food?.shop?.currency_id || food?.currencyId || '');
+    const cur = String(food?.currency || food?.shop?.currency || '');
+    return cid === '1001' || cur === '金币';
+}
+
+export function pickTravelFood(state: any, automation: any = {}, requiredMinutes = 0, progress?: TravelSmartProgress): any | null {
+    const strategy = normalizeTravelFoodStrategy(automation?.travel_auto_food_strategy);
+    const configuredCount = normalizeTravelFoodCount(automation?.travel_auto_food_count);
+    const shortage = normalizeTravelFoodShortage(automation?.travel_auto_food_shortage);
+    const priorityIds = normalizeTravelFoodPriority(automation?.travel_auto_food_priority);
+
+    const unlocked = (state?.foods || []).filter((food: any) => food && food.unlocked === true);
+    const candidates: any[] = [];
+    for (const food of unlocked) {
+        const travelMinutes = Math.max(1, number(food.travelMinutes) || number(food.food_traveltime_min) || 240);
+        const placeMax = Math.max(1, number(food.placeMax) || number(food.place_max) || 9);
+        const companionReq = requiredMinutes > 0 ? Math.ceil(requiredMinutes / travelMinutes) : 0;
+        if (companionReq > placeMax) continue;
+        const targetCount = Math.min(placeMax, Math.max(configuredCount, companionReq));
+        if (!Number.isSafeInteger(targetCount) || targetCount < 1 || targetCount > 99) continue;
+        const owned = Math.max(0, number(food.owned));
+
+        if (owned >= targetCount) {
+            candidates.push({ ...food, tripFoodCount: targetCount });
+        } else if (canBuyTravelFood(food, targetCount - owned, state, automation)) {
+            candidates.push({ ...food, tripFoodCount: targetCount });
+        } else if (companionReq === 0 && shortage === 'downgrade' && owned >= 1) {
+            candidates.push({ ...food, tripFoodCount: Math.min(owned, targetCount) });
+        }
+    }
+    if (!candidates.length) return null;
+
+    if (strategy === 'gold_first') {
+        const goldOnly = sortFoodsByHighestLevel(candidates.filter(isGoldTravelFood));
+        return goldOnly[0] || null;
+    }
+
+    if (strategy === 'priority' && priorityIds.length > 0) {
+        const byId = new Map(candidates.map(item => [String(item.id), item]));
+        for (const id of priorityIds) {
+            const hit = byId.get(id);
+            if (hit) return hit;
+        }
+        return null;
+    }
+
+    if (strategy === 'smart') {
+        const catalog = getTravelCatalog();
+        const visits = progress?.visits || {};
+        const ownedCards = toStringSet(progress?.ownedCardIds);
+        const cityDemand = new Map<string, number>();
+        let totalUnvisited = 0;
+        let totalMissingCards = 0;
+        for (const city of catalog.cities) {
+            if (city.isHidden) continue;
+            const visitedCount = number(visits[city.id]);
+            const missingCards = city.cardIds.filter((cid: string) => !ownedCards.has(cid)).length;
+            if (visitedCount === 0) totalUnvisited++;
+            totalMissingCards += missingCards;
+            const demand = (visitedCount === 0 ? 100 : 0) + missingCards * 12 + (visitedCount > 0 ? 6 / (1 + visitedCount) : 0);
+            cityDemand.set(city.id, demand);
+        }
+        if (totalUnvisited === 0 && totalMissingCards === 0) {
+            return sortFoodsByHighestLevel(candidates)[0] || null;
+        }
+        const foodCatalogMap = new Map<string, any>(catalog.foods.map((f: any) => [String(f.id), f]));
+        return candidates.slice().sort((a: any, b: any) => {
+            const scoreOf = (item: any) => {
+                const cat = foodCatalogMap.get(String(item.id));
+                const weights = cat?.cityWeights || [];
+                const weighted = weights.reduce((acc: number, cw: any) => acc + cw.weight * (cityDemand.get(cw.cityId) || 0), 0);
+                const stockBonus = number(item.owned) >= number(item.tripFoodCount) ? 5 : 0;
+                return weighted + stockBonus;
+            };
+            return scoreOf(b) - scoreOf(a)
+                || number(b.level) - number(a.level)
+                || number(a.id) - number(b.id);
+        })[0] || null;
+    }
+
+    return sortFoodsByHighestLevel(candidates)[0] || null;
+}
+
+export function pickTravelToy(state: any, automation: any = {}, chosenFood: any = null, progress?: TravelSmartProgress): any | null {
+    const strategy = normalizeTravelToyStrategy(automation?.travel_auto_toy_strategy);
+    if (strategy === 'none') return null;
+    const reserve = normalizeTravelToyReserve(automation?.travel_auto_toy_reserve);
+    const eligible = (state?.toys || []).filter((toy: any) => toy && number(toy.count) > reserve);
+    if (!eligible.length) return null;
+
+    const byHighestRarity = () => eligible
         .slice()
         .sort((a: any, b: any) => number(b.rarity) - number(a.rarity) || number(b.id) - number(a.id))[0] || null;
+
+    if (strategy === 'priority') {
+        const priorityIds = normalizeTravelToyPriority(automation?.travel_auto_toy_priority);
+        if (!priorityIds.length) return byHighestRarity();
+        const byId = new Map(eligible.map((toy: any) => [String(toy.id), toy]));
+        for (const id of priorityIds) {
+            const hit = byId.get(id);
+            if (hit) return hit;
+        }
+        return null;
+    }
+
+    if (strategy === 'smart') {
+        const catalog = getTravelCatalog();
+        const ownedCards = toStringSet(progress?.ownedCardIds);
+        const ownedCollections = toStringSet(progress?.ownedCollectionIds);
+        const toyCatMap = new Map<string, any>(catalog.toys.map((t: any) => [String(t.id), t]));
+        const cityMap = new Map<string, any>(catalog.cities.map((c: any) => [String(c.id), c]));
+        const foodCat = chosenFood ? catalog.foods.find((f: any) => String(f.id) === String(chosenFood.id)) : null;
+        const targetCityWeights = foodCat?.cityWeights?.length
+            ? foodCat.cityWeights
+            : catalog.cities.filter((c: any) => !c.isHidden).map((c: any) => ({ cityId: c.id, weight: 10 }));
+
+        let bestNormal: { toy: any; score: number } | null = null;
+        for (const toy of eligible) {
+            const cat = toyCatMap.get(String(toy.id));
+            if (!cat || cat.isCollectionBoost) continue;
+            const evWeights = cat.eventWeights || {};
+            let score = 0;
+            for (const cw of targetCityWeights) {
+                const city = cityMap.get(cw.cityId);
+                if (!city) continue;
+                for (const cardId of city.cardIds) {
+                    if (ownedCards.has(cardId)) continue;
+                    const cidNum = Number(cardId);
+                    if (cidNum >= 1700001 && cidNum <= 1700020) {
+                        const evId = String(cidNum - 1000000);
+                        const w = number(evWeights[evId]);
+                        if (w > 0) score += cw.weight * w;
+                    }
+                }
+            }
+            if (score > 0 && (!bestNormal || score > bestNormal.score || (score === bestNormal.score && number(toy.id) < number(bestNormal.toy.id)))) {
+                bestNormal = { toy, score };
+            }
+        }
+        if (bestNormal) return bestNormal.toy;
+
+        const hasMissingCollection = progress?.collectionsKnown === true
+            ? catalog.collections.some((c: any) => !ownedCollections.has(String(c.id)))
+            : catalog.collections.length > 0 && ownedCollections.size < catalog.collections.length;
+        if (hasMissingCollection) {
+            const special = eligible.find((toy: any) => toyCatMap.get(String(toy.id))?.isCollectionBoost === true);
+            if (special) return special;
+        }
+        return null;
+    }
+
+    return byHighestRarity();
 }
 
 const skipLogged = new Map<string, string>();
@@ -241,7 +457,25 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
         return `${name} 状态 ${number(row?.state)}`;
     };
 
-    let pick = pickTripDog(effectiveDogs(state), allowGuardSwap, automation.travel_auto_dog_priority, automation.travel_auto_dog_strategy);
+    const strictDogPriority = automation.travel_auto_dog_strict === true;
+    const protectMin = normalizeTravelGuardProtectMin(automation.travel_auto_guard_protect_min);
+    let pick = pickTripDog(effectiveDogs(state), allowGuardSwap, automation.travel_auto_dog_priority, automation.travel_auto_dog_strategy, undefined, strictDogPriority);
+    if (pick?.needWithdraw && protectMin > 0 && automation.pet_maturity_guard === true) {
+        const hasReplacementGuard = effectiveDogs(state).some((row: any) => canGuard(row, pick!.dog.id));
+        if (!hasReplacementGuard) {
+            const nextMatureSec = typeof deps.getNextPetGuardMaturitySec === 'function' ? deps.getNextPetGuardMaturitySec() : null;
+            if (typeof nextMatureSec === 'number' && Number.isFinite(nextMatureSec) && nextMatureSec <= protectMin * 60) {
+                const fallbackIdle = pickTripDog(effectiveDogs(state), false, automation.travel_auto_dog_priority, automation.travel_auto_dog_strategy, undefined, strictDogPriority);
+                if (fallbackIdle) {
+                    pick = fallbackIdle;
+                } else {
+                    const minsLeft = Math.max(0, Math.ceil(nextMatureSec / 60));
+                    skip('guard-protect-maturity', `作物预计 ${minsLeft} 分钟内成熟且无替补看护犬，保护看护犬暂不出发`);
+                    return;
+                }
+            }
+        }
+    }
     if (pick?.needWithdraw) {
         const target = pick.dog;
         const result = await run('收回守护中的宠物犬', 'withdraw-guard', () => deps.withdrawTravelDog());
@@ -258,7 +492,7 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
         const withdrawnId = String(result.dogId || target.id);
         withdrawnDogId = withdrawnId;
         if (guardDogIdOf(state) === withdrawnId) clearedGuardId = withdrawnId;
-        pick = pickTripDog(effectiveDogs(state), false, automation.travel_auto_dog_priority, automation.travel_auto_dog_strategy);
+        pick = pickTripDog(effectiveDogs(state), false, automation.travel_auto_dog_priority, automation.travel_auto_dog_strategy, undefined, strictDogPriority);
     }
 
     if (!pick) {
@@ -280,7 +514,7 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
     const remainingLimits = automation.travel_auto_budget_enabled && deps.spendingUsage
         ? Object.fromEntries(['1001', '1002', '1004'].map(id => [id, Math.max(0, number(automation.travel_auto_limits?.[id]) - Number(deps.spendingUsage('travel', id)))]))
         : automation.travel_auto_limits;
-    let food = pickTravelFood(state, { ...automation, travel_auto_limits: remainingLimits }, duration);
+    let food = pickTravelFood(state, { ...automation, travel_auto_limits: remainingLimits }, duration, ctx.progress);
     if (!food) {
         await restoreWithdrawnGuard('没有可用行囊食物');
         skip('no-food', '没有已解锁且可用的行囊食物，跳过出发');
@@ -336,7 +570,7 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
         }
     }
 
-    const toy = pickTravelToy(state);
+    const toy = pickTravelToy(state, automation, food, ctx.progress);
     const trip = await run('自动出发', 'place-item', () => deps.placeTravelItem({
         foodId: food.id,
         toyId: toy ? toy.id : '',
@@ -645,7 +879,9 @@ export async function runTravelAutomation(automation: any, deps: any): Promise<a
 
     // 6) 自动出发旅行
     if (petTravelEnabled && state) {
-        if (isTraveling(state)) {
+        if (!isTravelDepartEnabled(automation)) {
+            skip('depart-disabled', '已关闭自动派遣宠物出发，本轮仅执行领奖与巡查');
+        } else if (isTraveling(state)) {
             const left = number(state?.trip?.remainingSec);
             skip('traveling', `已有宠物犬在旅行中${left > 0 ? `（剩余 ${Math.ceil(left / 60)} 分钟）` : ''}，跳过出发`);
         } else if (!settleClearedThisTick && (state?.settlePending === true || state?.trip?.settlePending === true)) {
@@ -661,8 +897,18 @@ export async function runTravelAutomation(automation: any, deps: any): Promise<a
                         .sort((a: any, b: any) => Number(isOnlineTravelPeer(b.uid)) - Number(isOnlineTravelPeer(a.uid)))[0] || null;
                 }
             }
+            let progress: TravelSmartProgress | undefined;
+            const needSmartProgress = normalizeTravelFoodStrategy(automation.travel_auto_food_strategy) === 'smart'
+                || normalizeTravelToyStrategy(automation.travel_auto_toy_strategy) === 'smart';
+            if (needSmartProgress) {
+                const memReader = getTravelMemory || getTravelActivity;
+                const memState = memReader ? await run('读取旅行图鉴进度', 'read-smart-progress', () => memReader()) : state;
+                const mapState = deps.getTravelMap ? await run('读取游历地图进度', 'read-map-progress', () => deps.getTravelMap()) : undefined;
+                progress = extractTravelSmartProgress(memState || state, mapState);
+            }
             await startTrip(automation, deps, state, {
                 companion,
+                progress,
                 summary,
                 tlog,
                 skip,
@@ -756,7 +1002,9 @@ async function runTravelTick(scheduler: any, isReady: () => boolean): Promise<vo
         travelAutomationRunner = (config: any) => runTravelAutomation(config, {
             getTravelTrip: () => service.getTravelTrip(),
             getTravelMemory: () => service.getTravelMemory(),
+            getTravelMap: () => service.getTravelMap(),
             getTravelActivity: () => service.getTravelActivity(),
+            getNextPetGuardMaturitySec: () => require('./farm/scheduler').getNextPetGuardMaturitySec(),
             getTravelPass: () => service.getTravelPass(),
             claimTravelInitialItem: () => service.claimTravelInitialItem(),
             initialClaimState,
@@ -843,7 +1091,9 @@ module.exports = {
     stopTravelTimer,
     isTravelAutomationEnabled,
     isPetTravelAutoEnabled,
+    isTravelDepartEnabled,
     isJourneyPassAutoEnabled,
+    extractTravelSmartProgress,
     rankTravelDogs,
     canTravel,
     canGuard,

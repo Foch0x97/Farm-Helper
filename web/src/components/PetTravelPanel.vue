@@ -451,6 +451,9 @@ async function execute() {
         <h2>宠物旅行</h2>
       </div>
       <div class="feature-actions">
+        <BaseButton variant="secondary" to="/farm/config?tab=automation&section=travel">
+          自动旅行设置
+        </BaseButton>
         <BaseButton variant="secondary" to="/activity?activity=pet-journey">
           川蜀纪行
         </BaseButton>
