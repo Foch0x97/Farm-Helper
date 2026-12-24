@@ -2,7 +2,7 @@
   "name": "@qq-farm-bot/session-contract",
   "version": "1.0.0",
   "description": "Shared IPC protocol, runtime paths, and process locks for qq-farm-bot session-host and backend",
-  "license": "ISC",
+  "license": "SEE LICENSE IN ../../LICENSE",
   "private": true,
   "type": "commonjs",
   "main": "dist/index.js",
