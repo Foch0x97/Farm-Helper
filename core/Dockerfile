@@ -72,7 +72,6 @@ RUN apk add --no-cache tzdata && \
 
 COPY --from=prod-deps /app/node_modules ../node_modules/
 COPY --from=prod-deps /app/core/node_modules ./node_modules/
-COPY LICENSE /app/LICENSE
 COPY --from=prod-deps /app/package.json ../package.json
 COPY --from=prod-deps /app/core/package.json ./package.json
 

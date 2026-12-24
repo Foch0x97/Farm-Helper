@@ -2,7 +2,7 @@
   "name": "qq-farm-bot",
   "version": "20261224b",
   "description": "",
-  "license": "SEE LICENSE IN ../LICENSE",
+  "license": "ISC",
   "author": "",
   "type": "commonjs",
   "main": "client.js",

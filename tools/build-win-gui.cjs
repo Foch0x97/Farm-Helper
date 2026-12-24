@@ -248,7 +248,6 @@ function main() {
     // 3. Stage core compiled output & runtime assets
     const dstCore = path.join(appDir, 'core')
     fs.mkdirSync(dstCore, { recursive: true })
-    fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(appDir, 'LICENSE'))
     fs.copyFileSync(path.join(CORE_DIR, 'client.js'), path.join(dstCore, 'client.js'))
     fs.copyFileSync(path.join(CORE_DIR, 'package.json'), path.join(dstCore, 'package.json'))
     copyDirDereference(path.join(CORE_DIR, 'dist'), path.join(dstCore, 'dist'), (_p, name) => name !== 'bin')
@@ -266,7 +265,6 @@ function main() {
     // 4. Stage production node_modules + @qq-farm-bot/session-contract
     const dstModules = path.join(dstCore, 'node_modules')
     copyProdDependencies(CORE_DIR, dstModules)
-    fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(dstModules, 'LICENSE'))
 
     // 5. Stage web/dist
     copyDirDereference(WEB_DIST, path.join(appDir, 'web', 'dist'))
@@ -282,7 +280,6 @@ function main() {
 
     // 7. Assemble final single-file standalone Farm-Helper.exe
     assembleSingleFileExe(stubExe, payloadZip, outExe)
-    fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(RELEASES_DIR, 'LICENSE.txt'))
     const finalSha = sha256Buffer(outExe).toString('hex')
     fs.writeFileSync(shaPath, `${finalSha}  Farm-Helper.exe\n`, 'utf8')
 

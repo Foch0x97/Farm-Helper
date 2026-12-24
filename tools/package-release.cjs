@@ -1,5 +1,4 @@
 const { execFileSync } = require('node:child_process');
-const { copyFileSync } = require('node:fs');
 const { createRequire } = require('node:module');
 const { dirname, join, resolve } = require('node:path');
 
@@ -30,7 +29,6 @@ async function main() {
     const output = join(core, 'dist', 'bin', targets[target]);
     packageTarget(target, output);
   }
-  copyFileSync(resolve(core, '../LICENSE'), join(core, 'dist', 'bin', 'LICENSE.txt'));
 }
 
 main().catch((error) => {
