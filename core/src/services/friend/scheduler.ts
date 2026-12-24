@@ -342,6 +342,9 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
         }
 
         const blacklist: Set<number> = new Set(getFriendBlacklist(accountId));
+        try {
+            for (const gid of require('../linked-harvest').getProtectedGids()) blacklist.add(gid);
+        } catch { /* 联动模块不可用时不拦截 */ }
 
         // 经验满不帮时，本轮只帮当天缓存已确认是护主犬的好友；缓存没结论的交给每日宠物同步补齐。
         const stopWhenExpLimit: boolean = !protectDogOnly && !!isAutomationOn('friend_help_exp_limit') && !ignoreExpLimit;

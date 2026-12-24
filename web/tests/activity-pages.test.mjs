@@ -120,7 +120,7 @@ test('activity directory sorts events and preserves a verified undated detail en
   const scope = effectScope()
   try {
     const state = scope.run(() => page.setup({ space: 'farm' }, { emit() {}, expose() {} }))
-    assert.deepEqual(state.currentActivities.value.map(activity => activity.id), ['new', 'old', 'soon', 'later'])
+    assert.deepEqual(state.currentActivities.value.map(activity => activity.id), ['new', 'old', 'later', 'soon'])
     assert.equal(state.pastActivities.value[0].activity.id, 'past')
     assert.equal(state.pastActivities.value.filter(row => row.name === '奶茶热销中').length, 1)
     assert.equal(state.pastActivities.value.find(row => row.name === '奶茶热销中').activity.gameplayKey, null)
@@ -137,7 +137,7 @@ test('activity directory sorts events and preserves a verified undated detail en
     assert.match(state.pickerSummary.value, /2 个进行中.*2 个未开始.*1 项开放时间待定/)
 
     serverNow.value = now + 1000
-    assert.deepEqual(state.currentActivities.value.map(activity => activity.id), ['new', 'soon', 'later'])
+    assert.deepEqual(state.currentActivities.value.map(activity => activity.id), ['new', 'later', 'soon'])
     assert.deepEqual(state.pastActivities.value.slice(0, 2).map(row => row.activity.id), ['old', 'past'])
     const ranch = scope.run(() => page.setup({ space: 'ranch' }, { emit() {}, expose() {} }))
     assert.deepEqual(ranch.pastActivities.value.map(row => row.name), ['牧歌初启'])

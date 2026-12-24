@@ -108,6 +108,48 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
+    // API: 读取收获关联（大小号，严格限制为当前面板用户归属账号）
+    app.get('/api/accounts/:id/harvest-link', (req: Request, res: Response) => {
+        try {
+            const accountId = resolveAccId(ctx, req.params.id) || String(req.params.id || '');
+            if (!accountId) return res.status(400).json({ ok: false, error: 'Missing account id' });
+            if (!userOwnsAccount(ctx, panelActorId(req), accountId)) {
+                return res.status(403).json({ ok: false, error: '无权访问此账号' });
+            }
+            const data = store.getHarvestLinkSettings(accountId);
+            if (!data) return res.status(404).json({ ok: false, error: '账号不存在' });
+            res.json({ ok: true, data });
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
+
+    // API: 设置 / 解除收获关联（大小号，禁止跨面板用户关联）
+    app.put('/api/accounts/:id/harvest-link', (req: Request, res: Response) => {
+        try {
+            const actor = panelActorId(req);
+            const accountId = resolveAccId(ctx, req.params.id) || String(req.params.id || '');
+            if (!accountId) return res.status(400).json({ ok: false, error: 'Missing account id' });
+            if (!userOwnsAccount(ctx, actor, accountId)) {
+                return res.status(403).json({ ok: false, error: '无权操作此账号' });
+            }
+            const rawMain = req.body?.mainAccountId;
+            const mainId = rawMain === null || rawMain === undefined || String(rawMain).trim() === ''
+                ? null
+                : (resolveAccId(ctx, rawMain) || String(rawMain).trim());
+            if (mainId && !userOwnsAccount(ctx, actor, mainId)) {
+                return res.status(403).json({ ok: false, error: '只能关联当前用户归属的大号' });
+            }
+            const result = store.setHarvestLink(accountId, mainId);
+            if (result?.status) {
+                return res.status(result.status).json({ ok: false, error: result.error || '操作失败' });
+            }
+            res.json({ ok: true, data: result?.data ?? null });
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
+
     // API: 更新账号备注（兼容旧接口）
     app.post('/api/account/remark', (req: Request, res: Response) => {
         try {

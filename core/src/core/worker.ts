@@ -446,6 +446,9 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
     }
     const wasPaused = automationPausedUntil !== 0 && !patrols.isRunning();
     const appliedSnapshot = applyConfigSnapshot(snapshot || {}, { persist: false, accountId });
+    if (snapshot && snapshot.protectedFriendGids !== undefined) {
+        try { require('../services/linked-harvest').setProtectedGids(snapshot.protectedFriendGids); } catch { /* noop */ }
+    }
     automationPausedUntil = appliedSnapshot.automationPausedUntil ?? 0;
     if (loginReady && businessLoopsReady) {
         if (automationIsPaused()) {
@@ -560,6 +563,7 @@ function verifyWxIdentity(): Promise<boolean> {
 onMasterMessage(async (msg: any) => {
     try {
         if (msg.type === 'start') {
+            process.env.FARM_SESSION_EPOCH = String(msg.sessionEpoch || '');
             await startBot(msg.config);
         } else if (msg.type === 'stop' || msg.type === 'detach') {
             await stopBot(msg.type === 'detach');
@@ -567,6 +571,42 @@ onMasterMessage(async (msg: any) => {
             wxIdentityReply?.(msg.accepted === true);
         } else if (msg.type === 'api_call') {
             handleApiCall(msg);
+        } else if (msg.type === 'linked_harvest_ready') {
+            const { onLinkedHarvestReady } = require('../services/linked-steal-runner');
+            const friendApi = require('../services/friend/api');
+            await onLinkedHarvestReady(msg, {
+                accountId: String(process.env.FARM_ACCOUNT_ID || ''),
+                getGid: () => Number(getUserState()?.gid) || 0,
+                isAlive: () => Boolean(loginReady && isRunning),
+                getAutomation,
+                enterFriendFarm: (gid: number) => friendApi.enterFriendFarm(gid),
+                leaveFriendFarm: (gid: number) => friendApi.leaveFriendFarm(gid),
+                stealHarvest: (gid: number, landIds: number[]) => friendApi.stealHarvest(gid, landIds),
+                log,
+                logWarn,
+                sendToMaster,
+            });
+        } else if (msg.type === 'linked_harvest_actor') {
+            const linked = require('../services/linked-harvest');
+            linked.rememberProtectedGid(msg?.mainGid);
+            const accepted = linked.linkedHarvest.acceptActor(
+                String(process.env.FARM_ACCOUNT_ID || ''),
+                Number(getUserState()?.gid) || 0,
+                msg,
+                (reason: string) => log('账号联动', `大号偷取回执未采纳：${reason}`, {
+                    module: 'friend', event: '联动回执', result: 'rejected',
+                    accountId: String(process.env.FARM_ACCOUNT_ID || ''),
+                    linkId: String(msg?.linkId || ''),
+                    landIds: Array.isArray(msg?.landIds) ? msg.landIds : [],
+                }),
+            );
+            if (accepted) {
+                log('账号联动', `已采纳大号偷取回执（${Array.isArray(msg?.landIds) ? msg.landIds.length : 0} 块）`, {
+                    module: 'friend', event: '联动回执', result: 'ok',
+                    accountId: String(process.env.FARM_ACCOUNT_ID || ''),
+                    landIds: Array.isArray(msg?.landIds) ? msg.landIds : [],
+                });
+            }
         } else if (msg.type === 'config_sync') {
             applyRuntimeConfig(msg.config || {}, true);
         } else if (msg.type === 'travel_online_peers') {

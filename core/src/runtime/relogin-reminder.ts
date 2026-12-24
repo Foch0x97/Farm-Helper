@@ -139,10 +139,11 @@ function createReloginReminderService(options: ReloginReminderOptions) {
             if (!account) return;
             const accountName = String(payload.accountName || account.name || '').trim();
             const ownerId = account.ownerId || ADMIN_OWNER_ID;
-            const renewal = reason === 'wx_authorization_expired' || reason === 'wx_reconnect_exhausted';
+            const renewal = reason === 'wx_authorization_expired' || reason === 'wx_reconnect_exhausted' || reason === 'wx_renewal_degraded';
             const text = reason === 'wx_authorization_expired' ? '微信授权已失效，请在面板重新扫码。'
-                : reason === 'wx_reconnect_exhausted' ? '微信自动重连次数已用完，请在面板检查账号状态。'
-                    : '游戏账号已断开连接，请在面板查看状态。';
+                : reason === 'wx_renewal_degraded' ? '微信渠道连续刷新异常，请检查授权状态或在面板重新扫码。'
+                    : reason === 'wx_reconnect_exhausted' ? '微信自动重连次数已用完，请在面板检查账号状态。'
+                        : '游戏账号已断开连接，请在面板查看状态。';
             const title = `${accountName || `账号 ${accountId}`} · ${renewal ? '微信重新授权' : '下线提醒'}`;
             const adminConfig = ownerId === ADMIN_OWNER_ID && store.getOfflineReminder ? store.getOfflineReminder() : null;
             if (adminConfig?.notificationTypes?.offline === false) return;

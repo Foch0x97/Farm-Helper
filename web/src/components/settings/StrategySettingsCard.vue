@@ -28,7 +28,7 @@ withDefaults(defineProps<{
         {{ summary }}
       </span>
     </component>
-    <div class="space-y-4">
+    <div class="min-w-0 space-y-4">
       <slot />
     </div>
   </component>
@@ -38,6 +38,9 @@ withDefaults(defineProps<{
 .strategy-card {
   --strategy-accent: #34845c;
   --strategy-icon: #246a47;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   border-color: var(--ui-border) !important;
   padding: 24px;
 }

@@ -11,6 +11,7 @@ import { useActivityCenterStore } from '@/stores/activity-center'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 import ActivityDirectoryPage from './activity-center/ActivityDirectoryPage.vue'
+import ActivityGroupDetailPage from './activity-center/ActivityGroupDetailPage.vue'
 import CurrentActivityPage from './activity-center/CurrentActivityPage.vue'
 import StellarActivityPage from './activity-center/StellarActivityPage.vue'
 
@@ -28,6 +29,7 @@ const activityStore = useActivityCenterStore()
 const { currentAccountId } = storeToRefs(accountStore)
 const { season, shop, solarTerms, constellation, notice, actionError } = storeToRefs(activityStore)
 const selectedActivity = ref<ActivityGameplayKey | null>(null)
+const selectedGroupActivity = ref<{ activity: ActivityDirectoryItemDto, icon: string } | null>(null)
 const appStore = useAppStore()
 watch(selectedActivity, (value) => {
   appStore.activityDetailOpen = value === 'stellar'
@@ -39,10 +41,14 @@ function accountId() {
   return String(currentAccountId.value || '')
 }
 
-async function openActivity(activity: ActivityDirectoryItemDto) {
+async function openActivity(activity: ActivityDirectoryItemDto, icon = '') {
   const gameplay = resolveActivityGameplay(activity)
-  if (!gameplay)
+  if (!gameplay) {
+    selectedActivity.value = null
+    selectedGroupActivity.value = { activity, icon }
     return
+  }
+  selectedGroupActivity.value = null
   if (gameplay.module.key === 'stellar')
     stellarEntryTab.value = gameplay.entryTab as ActivityTab
 
@@ -52,6 +58,10 @@ async function openActivity(activity: ActivityDirectoryItemDto) {
 }
 
 function goBack() {
+  if (selectedGroupActivity.value) {
+    selectedGroupActivity.value = null
+    return
+  }
   if (selectedActivity.value) {
     selectedActivity.value = null
     return
@@ -61,6 +71,7 @@ function goBack() {
 
 watch(currentAccountId, () => {
   selectedActivity.value = null
+  selectedGroupActivity.value = null
   if (props.space === 'farm')
     activityStore.refresh(accountId())
 }, { flush: 'post' })
@@ -95,6 +106,13 @@ onUnmounted(() => {
 
 <template>
   <PetJourneyPanel v-if="journeyOpen" @back="closeJourney" />
+  <ActivityGroupDetailPage
+    v-else-if="selectedGroupActivity"
+    :activity="selectedGroupActivity.activity"
+    :icon="selectedGroupActivity.icon"
+    :space="space"
+    @back="goBack"
+  />
   <ActivityDirectoryPage
     v-else-if="!selectedActivity"
     :space="space"

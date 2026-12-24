@@ -52,7 +52,16 @@ let qrNameSubmitTimer: ReturnType<typeof setTimeout> | undefined
 
 const wechatQrLoginEnabled = computed(() => loginSettingsLoaded.value && loginSettings.value.wechatQrLogin && (!props.editData || props.editData.platform === 'wx'))
 const qqCodeLoginEnabled = computed(() => loginSettingsLoaded.value && loginSettings.value.qqCodeLogin)
+const qqQrTabVisible = computed(() => qqCodeLoginEnabled.value && (!props.editData || props.editData.platform === 'qq'))
 const qqQrLoginEnabled = computed(() => loginSettingsLoaded.value && loginSettings.value.qqQrLogin && (!props.editData || props.editData.platform === 'qq'))
+
+function resolveDefaultLoginTab(): 'wx_qr' | 'qq_qr' | 'code' {
+  if (wechatQrLoginEnabled.value)
+    return 'wx_qr'
+  if (qqQrTabVisible.value)
+    return 'qq_qr'
+  return 'code'
+}
 
 const isQqTab = computed(() => activeLoginTab.value === 'qq_qr')
 
@@ -156,8 +165,7 @@ async function loadLoginSettings() {
   finally {
     if (requestVersion === loginSettingsRequestVersion) {
       loginSettingsLoaded.value = true
-      if (activeLoginTab.value === 'wx_qr' && !loginSettings.value.wechatQrLogin)
-        activeLoginTab.value = 'code'
+      activeLoginTab.value = resolveDefaultLoginTab()
       if (!props.editData && !loginSettings.value.qqCodeLogin && loginSettings.value.wechatQrLogin)
         form.platform = 'wx'
       if (isQqTab.value && qqQrLoginEnabled.value && !qqTaskId.value)
@@ -469,18 +477,18 @@ onBeforeUnmount(() => {
         </div>
 
         <NTabs v-if="loginSettingsLoaded" v-model:value="activeLoginTab" class="mb-4" type="line">
-          <NTab name="code">
-            输入 Code 登录
-          </NTab>
           <NTab v-if="wechatQrLoginEnabled" name="wx_qr">
             微信登录
           </NTab>
-          <NTab v-if="qqCodeLoginEnabled && (!props.editData || props.editData.platform === 'qq')" name="qq_qr">
+          <NTab v-if="qqQrTabVisible" name="qq_qr">
             QQ 扫码登录
+          </NTab>
+          <NTab name="code">
+            输入 Code 登录
           </NTab>
         </NTabs>
 
-        <div v-if="activeLoginTab === 'code'" class="space-y-4">
+        <div v-if="loginSettingsLoaded && activeLoginTab === 'code'" class="space-y-4">
           <BaseInput
             v-if="!editData"
             v-model="form.name"

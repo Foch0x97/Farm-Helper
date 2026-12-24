@@ -1035,6 +1035,8 @@ function createTravelService(deps: any) {
         // 注意 str(undefined) 会给出 '0'，这里必须显式判空，否则单人出发会被当成 uid 非法。
         const rawCompanion = input?.companionUid == null ? '' : String(input.companionUid).trim();
         const companionUid = rawCompanion === '0' ? '' : rawCompanion;
+        const rawFlag = Number(input?.companionFlag);
+        const companionFlag = companionUid ? (Number.isFinite(rawFlag) && rawFlag > 0 ? Math.floor(rawFlag) : 1) : 0;
         const inviteCode = companionUid ? String(input?.inviteCode || '') : '';
         if (companionUid && !/^[1-9]\d{4,19}$/.test(companionUid))
             fail('同游好友 uid 无效', 'TRAVEL_INPUT_INVALID');
@@ -1046,7 +1048,7 @@ function createTravelService(deps: any) {
             toy: picking.toyId ? { id: picking.toyId, count: picking.toyCount } : undefined,
             dog_id: picking.dogId,
             companion_uid: companionUid || 0,
-            companion_flag: companionUid ? 1 : 0,
+            companion_flag: companionFlag,
             invite_code: companionUid ? inviteCode : '',
         });
         return serializeMutation(async () => {
@@ -1699,7 +1701,9 @@ function createTravelService(deps: any) {
             .reduce((best: number, condition: any) => Math.max(best, condition.current), 0);
         return {
             activityId: ACTIVITY_ID,
+            groupId: ACTIVITY_GROUP_ID,
             title: String(entry?.activity?.name || '川蜀纪行'),
+            beginTime: Number(str(entry?.activity?.begin_time) || 0),
             endTime: Number(str(entry?.activity?.end_time) || 0),
             unlocked: !!fund.unlocked,
             costs: (fund.unlock_cost || []).map(itemDto),

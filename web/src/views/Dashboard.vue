@@ -404,7 +404,7 @@ useIntervalFn(updateCountdowns, 1000)
     <OverviewCareerPanel v-if="career && careerOwner === currentAccountId" :career="career" title="农场生涯" />
 
     <section class="overview-log" aria-label="运行日志">
-      <RunLogPanel default-module="farm" :max-logs="200" list-class="max-h-[45vh] min-h-[220px] flex-1" />
+      <RunLogPanel default-module="farm" :max-logs="200" />
     </section>
     <AccountModal :show="showAccountModal" @close="showAccountModal = false" @saved="handleAccountSaved" />
   </div>

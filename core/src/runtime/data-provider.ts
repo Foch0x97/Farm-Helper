@@ -191,6 +191,7 @@ function createDataProvider(options: DataProviderOptions) {
         getDailyGifts: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getDailyGiftOverview', true),
         getActivityDirectorySnapshot: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getActivityDirectorySnapshot'),
         getRanchActivityDirectorySnapshot: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRanchActivityDirectorySnapshot'),
+        getActivityGroupDetail: (accountRef: string, groupId: string, sceneId = 1) => callWorkerApi(resolveAccountRefId(accountRef), 'getActivityGroupDetail', groupId, sceneId),
         redeemGiftCode: (accountRef: string, code: string) => callWorkerApi(resolveAccountRefId(accountRef), 'redeemGiftCode', code),
         getActivityCenterSnapshot: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getActivityCenterSnapshot'),
         getCurrentSeasonEvent: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getCurrentSeasonEvent'),

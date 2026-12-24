@@ -154,14 +154,12 @@ async function execute() {
       icon="/activity-assets/chuanshu/journey-icon.png"
       title="川蜀纪行"
       :subtitle="journeySubtitle"
+      show-refresh
+      :loading="loading"
+      :refresh-disabled="busy"
+      @refresh="load"
       @back="emit('back')"
-    >
-      <template #actions>
-        <BaseButton variant="secondary" size="sm" :loading="loading" :disabled="busy" @click="load">
-          刷新
-        </BaseButton>
-      </template>
-    </ActivityBackBar>
+    />
 
     <section class="feature-surface" aria-label="川蜀纪行">
       <p v-if="error" role="alert" class="feature-error">

@@ -282,6 +282,7 @@ function getStats(statusData: any, userState: any, connected: boolean, limits: a
             exp: currentExp,
             platform: statusObj.platform || userObj.platform || 'qq',
             avatarUrl: String(userObj.avatarUrl || statusObj.avatarUrl || '').trim(),
+            gid: Number(userObj.gid) || 0,
         },
         uptime: process.uptime(),
         sessionElapsedSeconds: Math.max(0, (Date.now() - sessionStartedAt) / 1000),

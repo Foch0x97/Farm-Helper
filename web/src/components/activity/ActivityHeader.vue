@@ -60,17 +60,6 @@ const meta = computed(() => {
 <template>
   <NConfigProvider :theme="null" :theme-overrides="lightOverrides" abstract>
     <header class="activity-header">
-      <button
-        type="button"
-        class="activity-header__back"
-        title="返回农场活动"
-        aria-label="返回农场活动"
-        @click="$emit('back')"
-      >
-        <span class="activity-header__back-icon i-carbon-arrow-left" aria-hidden="true" />
-        <span class="activity-header__back-text">返回农场活动</span>
-      </button>
-
       <div class="activity-header__title">
         <h1>{{ title || '活动详情' }}</h1>
         <p v-if="meta.text" class="activity-header__meta">
@@ -90,6 +79,16 @@ const meta = computed(() => {
             <span class="i-carbon-renew" />
           </template>
         </NButton>
+        <button
+          type="button"
+          class="activity-header__back"
+          title="返回农场活动"
+          aria-label="返回农场活动"
+          @click="$emit('back')"
+        >
+          <span class="activity-header__back-icon i-carbon-arrow-left" aria-hidden="true" />
+          <span class="activity-header__back-text">返回农场活动</span>
+        </button>
       </div>
     </header>
   </NConfigProvider>

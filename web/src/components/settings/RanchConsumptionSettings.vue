@@ -123,6 +123,21 @@ function setNumber(key: string, value: string | number | undefined) {
   grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: 10px 16px;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ranch-consume-grid :deep(.base-switch) {
+  min-width: 0;
+}
+
+.ranch-consume-grid :deep(.base-switch__label) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ranch-consume-grid :deep(.n-switch) {
+  flex-shrink: 0;
 }
 
 .ranch-inline-cap {
@@ -134,11 +149,15 @@ function setNumber(key: string, value: string | number | undefined) {
   flex-direction: column;
   gap: 12px;
   width: 100%;
+  min-width: 0;
 }
 
 .ranch-can-toggle {
   display: flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 10px 14px;
   border: 1px solid var(--ui-border);
   border-radius: 12px;
@@ -147,13 +166,20 @@ function setNumber(key: string, value: string | number | undefined) {
 
 .ranch-can-toggle :deep(.base-switch) {
   width: 100%;
+  min-width: 0;
   flex-direction: row-reverse;
   justify-content: space-between;
   gap: 12px;
 }
 
 .ranch-can-toggle :deep(.base-switch__label) {
+  min-width: 0;
   text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.ranch-can-toggle :deep(.n-switch) {
+  flex-shrink: 0;
 }
 
 .ranch-can-cards {

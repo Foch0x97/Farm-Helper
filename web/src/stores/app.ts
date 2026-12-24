@@ -16,12 +16,25 @@ export const useAppStore = defineStore('app', () => {
   // 首次使用默认浅色；已保存的选择继续生效。首屏脚本读取同一个键，避免闪烁。
   const themeMode = useStorage<ThemeMode>('theme_mode', 'light')
   const storedAccent = useStorage('theme_accent', 'green')
-  const themeAccent = computed(() => resolveThemeAccent(storedAccent.value))
-  function setThemeAccent(value: unknown) {
-    storedAccent.value = resolveThemeAccent(value)
-  }
+  const storedLightAccent = useStorage('theme_accent_light', storedAccent.value)
+  const storedDarkAccent = useStorage('theme_accent_dark', storedAccent.value)
   const preferredDark = usePreferredDark()
   const isDark = computed(() => themeMode.value === 'dark' || (themeMode.value === 'system' && preferredDark.value))
+  const themeAccent = computed(() => resolveThemeAccent(isDark.value ? storedDarkAccent.value : storedLightAccent.value))
+  function setThemeAccent(value: unknown) {
+    const resolved = resolveThemeAccent(value)
+    storedAccent.value = resolved
+    if (isDark.value)
+      storedDarkAccent.value = resolved
+    else
+      storedLightAccent.value = resolved
+  }
+  function resetTheme() {
+    themeMode.value = 'light'
+    storedAccent.value = 'green'
+    storedLightAccent.value = 'green'
+    storedDarkAccent.value = 'green'
+  }
 
   watch(isDark, (dark) => {
     const root = document.documentElement
@@ -60,6 +73,7 @@ export const useAppStore = defineStore('app', () => {
     themeMode,
     themeAccent,
     setThemeAccent,
+    resetTheme,
     isDark,
     setThemeMode,
     sidebarOpen,

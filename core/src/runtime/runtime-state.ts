@@ -64,8 +64,19 @@ function createRuntimeState(options: RuntimeStateOptions) {
         const account = store.getAccounts?.()?.accounts?.find((entry: { id: string }) => entry.id === accountId);
         const runtime = runtimeForOwner(account?.ownerId || ADMIN_OWNER_ID, accountConfig.runtimeOverrides);
         const memberAccount = account?.ownerId && account.ownerId !== ADMIN_OWNER_ID;
+        let protectedFriendGids: number[] = [];
+        try {
+            const link = store.getHarvestLink?.(accountId);
+            const mainId = String(link?.mainAccountId || '');
+            if (mainId && mainId !== String(accountId)) {
+                const mainWorker = workers[mainId];
+                const gid = mainWorker?.status?.status?.gid ?? mainWorker?.status?.userState?.gid;
+                if (Number.isFinite(Number(gid)) && Number(gid) > 0) protectedFriendGids = [Number(gid)];
+            }
+        } catch { /* 关联信息不可用时不拦截 */ }
         return {
             ...accountConfig,
+            protectedFriendGids,
             travelOnlinePeerGids: require('./account-peers').onlineTravelPeerGids(accountId, store.getAccounts?.()?.accounts || [], workers),
             systemTimeZone: runtime.timeZone,
             // Panel-wide custom gateways must never receive another user's game login Code.

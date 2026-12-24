@@ -82,11 +82,17 @@ function currencyStatus(id: string) {
   flex-direction: column;
   gap: 12px;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .spending-panel__toggle {
   display: flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 10px 14px;
   border: 1px solid var(--ui-border);
   border-radius: 12px;
@@ -95,20 +101,28 @@ function currencyStatus(id: string) {
 
 .spending-panel .spending-panel__toggle :deep(.base-switch) {
   width: 100%;
+  min-width: 0;
   flex-direction: row-reverse;
   justify-content: space-between;
   gap: 12px;
 }
 
 .spending-panel .spending-panel__toggle :deep(.base-switch__label) {
+  min-width: 0;
   margin-right: auto;
   text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.spending-panel .spending-panel__toggle :deep(.n-switch) {
+  flex-shrink: 0;
 }
 
 .spending-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
   gap: 12px;
+  min-width: 0;
 }
 
 .spending-card {

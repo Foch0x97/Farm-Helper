@@ -394,5 +394,27 @@
     "effect_res": null,
     "lod_animateRes": null,
     "animateRes_scale": null
+  },
+  {
+    "id": 19,
+    "effect_name": "雪乡",
+    "actions": "2:40000",
+    "activity_id": 0,
+    "hide_ui": false,
+    "ignore_land_bonus": false,
+    "ignore_land_yield_bonus": false,
+    "ignore_level_bonus": false,
+    "ignore_buff_bonus": null,
+    "tag": "雪乡",
+    "name": "雪乡",
+    "fruit_name": null,
+    "icon": "extraRes/gui/texture/mutant/icon/snowSkin/spriteFrame",
+    "sort": 19,
+    "tips": "「雪乡围炉」活动期间概率触发（4%），仅对 4 品及以上作物生效，产量 ×4 且收获额外获得祈愿券 ×1",
+    "desc": "「雪乡围炉」活动期间概率触发（4%），仅对 4 品及以上作物生效。作物变为冰雕小仓鼠造型，收获数量 ×4，收获时额外获得祈愿券 ×1。",
+    "effect_res_type": 2,
+    "effect_res": null,
+    "lod_animateRes": null,
+    "animateRes_scale": null
   }
 ]

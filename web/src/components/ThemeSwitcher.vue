@@ -15,8 +15,7 @@ const modes: Array<{ key: ThemeMode, label: string, icon: string }> = [
   { key: 'system', label: '跟随系统', icon: 'i-carbon-screen' },
 ]
 function reset() {
-  app.setThemeMode('light')
-  app.setThemeAccent('green')
+  app.resetTheme()
 }
 </script>
 
@@ -45,7 +44,7 @@ function reset() {
         </div>
       </section>
       <footer class="theme-settings__footer">
-        <p>选择后立即生效，仅保存在当前浏览器。</p><BaseButton size="sm" variant="text" @click="reset">
+        <p>浅色与深色分别记住主题色，跟随系统切换时自动匹配。</p><BaseButton size="sm" variant="text" @click="reset">
           恢复默认
         </BaseButton>
       </footer>

@@ -436,6 +436,151 @@ async function getRanchActivityDirectorySnapshot() {
     return { serverTime: getServerTimeSec(), activities: buildActivityDirectory(windows, null, null, null, null) };
 }
 
+const SNOW_HEARTH_ITEM_IDS = [
+    1055, 1056, 1059, 10024, 10025, 101628,
+    200000, 2170, 401014, 501001, 610314,
+    201014, 202014, 203014, 204014, 205014, 206014, 207014, 208014, 209003,
+];
+
+function serializeActivityNode(entry: any) {
+    const activity = entry?.activity || {};
+    const id = int64String(activity.activity_id);
+    const groupId = int64String(activity.group_id);
+    const catalogGoods = Array.isArray(entry?.catalog?.goods) ? entry.catalog.goods : [];
+    const growthFund = entry?.growth_fund || null;
+    const growthTiers = Array.isArray(growthFund?.tiers) ? growthFund.tiers : [];
+    return {
+        id,
+        groupId: groupId !== '0' ? groupId : id,
+        typeCode: int64String(activity.type),
+        name: bytesToText(activity.name) || `活动 ${id}`,
+        startTime: int64Number(activity.begin_time),
+        endTime: int64Number(activity.end_time),
+        settleStartTime: int64Number(activity.settle_start_time),
+        rules: textContent(activity.extra),
+        goods: catalogGoods.map((goods: any) => ({
+            goodsId: int64String(goods.goods_id),
+            name: bytesToText(goods.name) || itemDto(goods.item).name,
+            item: itemDto(goods.item),
+            cost: itemDto(goods.cost),
+            owned: !!goods.owned,
+            status: int64String(goods.status),
+        })),
+        tiers: growthTiers.map((tier: any) => ({
+            id: int64Number(tier.tier_id),
+            state: int64Number(tier.state),
+            freeClaimed: !!tier.free_claimed,
+            premiumClaimed: !!tier.premium_claimed,
+            freeRewards: (Array.isArray(tier.free_rewards) ? tier.free_rewards : []).map(itemDto),
+            premiumRewards: (Array.isArray(tier.reward) ? tier.reward : []).map(itemDto),
+        })),
+        children: (Array.isArray(entry?.children) ? entry.children : []).map(serializeActivityNode),
+    };
+}
+
+function findMatchingActivityGroup(activities: any[], targetId: string): any | null {
+    const prefix = targetId.length >= 8 ? targetId.slice(0, 8) : targetId;
+    for (const group of activities || []) {
+        const gid = int64String(group?.activity?.activity_id);
+        const parentGroupId = int64String(group?.activity?.group_id);
+        if (gid === targetId || parentGroupId === targetId) return group;
+        const children = Array.isArray(group?.children) ? group.children : [];
+        if (children.some((child: any) => int64String(child?.activity?.activity_id) === targetId || int64String(child?.activity?.group_id) === targetId)) {
+            return group;
+        }
+    }
+    for (const group of activities || []) {
+        const gid = int64String(group?.activity?.activity_id);
+        if (gid && prefix.length >= 8 && gid.startsWith(prefix)) return group;
+    }
+    return null;
+}
+
+async function getActivityGroupDetail(groupIdInput: string, gameSceneIdInput = 1) {
+    const groupId = positiveDecimal(String(groupIdInput || '').trim(), 'ACTIVITY_INVALID_ID', '活动 ID');
+    const gameSceneId = Number(gameSceneIdInput) === 2 ? 2 : 1;
+    const listBody = types.ActivityListRequest.encode({ game_scene_id: gameSceneId }).finish();
+    const listResponse = await sendMsgAsync('gamepb.activitypb.ActivityService', 'List', listBody);
+    const listReply = types.ActivityListReply.decode(listResponse.body);
+    const activities = Array.isArray(listReply?.activities) ? listReply.activities : [];
+    const windows = Array.isArray(listReply?.activity_windows) ? listReply.activity_windows : [];
+
+    let matched = findMatchingActivityGroup(activities, groupId);
+    if (!matched) {
+        try {
+            const groupBody = types.GetGroupRequest.encode({ group_id: groupId }).finish();
+            const groupResponse = await sendMsgAsync('gamepb.activitypb.ActivityService', 'GetGroup', groupBody);
+            const groupReply = types.GetGroupReply.decode(groupResponse.body);
+            if (groupReply?.group?.activity) matched = groupReply.group;
+        } catch {
+            // GetGroup 不可用时继续使用 ActivityList 的时间窗口与静态物品目录。
+        }
+    }
+
+    const prefix = groupId.length >= 8 ? groupId.slice(0, 8) : groupId;
+    const relatedWindows = windows
+        .map((row: any) => ({
+            id: int64String(row?.id),
+            name: String(row?.name || '').trim(),
+            startTime: int64Number(row?.begin_time),
+            endTime: int64Number(row?.end_time),
+        }))
+        .filter((row: any) => row.id === groupId || (prefix.length >= 8 && row.id.startsWith(prefix)));
+
+    const serialized = matched ? serializeActivityNode(matched) : null;
+    const primaryWindow = relatedWindows.find((row: any) => row.id === groupId) || relatedWindows[0] || null;
+    const title = serialized?.name || primaryWindow?.name || `活动 ${groupId}`;
+    const startTime = serialized?.startTime || primaryWindow?.startTime || 0;
+    const endTime = serialized?.endTime || primaryWindow?.endTime || 0;
+
+    const isSnowHearth = groupId.startsWith('20261222') || title.includes('雪乡');
+    let showcaseItems: any[] = [];
+    if (isSnowHearth) {
+        let bagCounts = new Map<string, string>();
+        try {
+            const bagReply = await getBag();
+            bagCounts = readBagBalances(bagReply, SNOW_HEARTH_ITEM_IDS.map(String));
+        } catch {
+            // 背包读取失败时仍展示物品清单，持有量记为未知
+        }
+        showcaseItems = SNOW_HEARTH_ITEM_IDS
+            .map((itemId) => {
+                const meta = getItemById(itemId);
+                if (!meta) return null;
+                const count = bagCounts.get(String(itemId)) ?? null;
+                return {
+                    id: String(itemId),
+                    name: String(meta.name || `物品 ${itemId}`),
+                    type: Number(meta.type) || 0,
+                    rarity: Number(meta.rarity) || 0,
+                    desc: String(meta.desc || ''),
+                    image: getItemImageById(itemId) || '',
+                    count,
+                    owned: count !== null && BigInt(count) > 0n,
+                };
+            })
+            .filter(Boolean);
+    }
+
+    return {
+        id: serialized?.id || groupId,
+        groupId,
+        sceneId: gameSceneId,
+        name: title,
+        startTime,
+        endTime,
+        settleStartTime: serialized?.settleStartTime || 0,
+        serverTime: getServerTimeSec(),
+        rules: serialized?.rules || { title: '', paragraphs: [] },
+        goods: serialized?.goods || [],
+        tiers: serialized?.tiers || [],
+        children: serialized?.children || [],
+        windows: relatedWindows,
+        showcaseItems,
+        readOnly: true,
+    };
+}
+
 async function getActivityDirectorySnapshot() {
     const activityWindows = await getActivityWindows();
     return {
@@ -462,6 +607,7 @@ module.exports = {
     buildActivityDirectory,
     getActivityDirectorySnapshot,
     getRanchActivityDirectorySnapshot,
+    getActivityGroupDetail,
     getActivityCenterSnapshot,
     getCurrentSeasonEvent,
     getCurrentStellarActivity,

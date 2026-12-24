@@ -139,14 +139,12 @@ async function perform(path: string, body: any = {}) {
       icon="/activity-assets/archive/liqueur.png"
       title="琼酿换万金"
       :subtitle="subtitleText"
+      show-refresh
+      :loading="loading"
+      :refresh-disabled="busy || !accountId"
+      @refresh="load"
       @back="$emit('back')"
-    >
-      <template #actions>
-        <BaseButton variant="secondary" size="sm" :loading="loading" :disabled="busy || !accountId" @click="load">
-          刷新
-        </BaseButton>
-      </template>
-    </ActivityBackBar>
+    />
 
     <p v-if="error" role="alert" class="feature-error">
       {{ error }}

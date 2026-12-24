@@ -594,9 +594,12 @@ function formatLogTime(timeStr: string, timestamp?: number) {
   color: var(--ui-primary);
 }
 .run-log-scroll {
-  min-height: 0;
+  flex: 1 1 0%;
   height: 100%;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: 6px;
   border-radius: var(--ui-radius-control);
   background: var(--ui-surface-soft);
@@ -605,7 +608,20 @@ function formatLogTime(timeStr: string, timestamp?: number) {
 }
 .run-log-list {
   position: relative;
-  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  height: 360px;
+  min-height: 360px;
+  max-height: 360px;
+  overflow: hidden;
+}
+@media (max-width: 639px) {
+  .run-log-list {
+    height: 300px;
+    min-height: 300px;
+    max-height: 300px;
+  }
 }
 .run-log-date {
   padding: 6px 10px 4px;

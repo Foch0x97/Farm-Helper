@@ -56,13 +56,96 @@ async function getAllLands(): Promise<any> {
 
 async function harvest(landIds: number[], isAll = true): Promise<any> {
     const state = getUserState();
+    const accountId = process.env.FARM_ACCOUNT_ID || '';
+    let selection: any = { ids: landIds, linked: false, crops: {} as Record<number, string> };
+    if (accountId) {
+        const linkedHarvest = require('../linked-harvest').linkedHarvest;
+        const { getCurrentPhase } = require('./land-analysis');
+        const { PlantPhase } = require('../../config/config');
+        const { log } = require('../../utils/utils');
+        selection = await linkedHarvest.select(
+            accountId,
+            state.gid,
+            landIds,
+            getAllLands,
+            (plant: any) => getCurrentPhase(plant?.phases, false, '', Number(plant?.id) || 0)?.phase === PlantPhase.MATURE,
+            log,
+            (reason: string, waitingIds: number[]) => log('收获', `关联收获等待被拦截：${reason}`, {
+                module: 'farm', event: '关联收获', result: 'blocked', landIds: waitingIds,
+            }),
+        );
+    }
+    const ids = Array.isArray(selection?.ids) ? selection.ids : [];
+    if (!ids.length) {
+        if (selection?.linked && Array.isArray(selection.waitingIds) && selection.waitingIds.length) {
+            const { log } = require('../../utils/utils');
+            log('收获', `关联收获等待大号偷取确认，本次不收获（${selection.waitingIds.length} 块）`, {
+                module: 'farm', event: '关联收获', result: 'waiting', landIds: selection.waitingIds,
+            });
+        }
+        return { land: [], items: [] };
+    }
+    const useIsAll = selection?.linked ? false : isAll;
     const body = types.HarvestRequest.encode(types.HarvestRequest.create({
-        land_ids: landIds,
+        land_ids: ids,
         host_gid: toLong(state.gid),
-        is_all: isAll,
+        is_all: useIsAll,
     })).finish();
     const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Harvest', body);
-    return decodeChangedLands(types.HarvestReply, replyBody);
+    const reply = decodeChangedLands(types.HarvestReply, replyBody);
+    if (!selection?.linked) return reply;
+    const confirmed = await verifyLinkedHarvest(reply, selection);
+    reply.linkedHarvestLandIds = confirmed;
+    try {
+        require('../linked-harvest').linkedHarvest.clearConfirmed(confirmed);
+    } catch { /* noop */ }
+    return reply;
+}
+
+async function verifyLinkedHarvest(reply: any, selection: any, readLands?: () => Promise<any>): Promise<number[]> {
+    const wanted = new Set((selection.ids || []).map(Number));
+    const crops: Record<string, string> = selection.crops || {};
+    const confirmed = new Set<number>();
+    const { cropStamp } = require('../linked-harvest');
+    const { getCurrentPhase } = require('./land-analysis');
+    const { PlantPhase } = require('../../config/config');
+
+    const check = (lands: any[], full: boolean): void => {
+        for (const land of lands || []) {
+            const id = Number(land?.id);
+            if (!wanted.has(id) || confirmed.has(id)) continue;
+            const stamp = String(crops[id] ?? crops[String(id)] ?? '');
+            if (!stamp) continue;
+            const plant = land?.plant;
+            if (!plant) {
+                if (full && land?.unlocked && !Number(land?.master_land_id)) confirmed.add(id);
+                continue;
+            }
+            const phase = getCurrentPhase(plant.phases, false, '', Number(plant.id) || 0)?.phase;
+            if (phase === PlantPhase.DEAD) {
+                confirmed.add(id);
+                continue;
+            }
+            if (!cropStamp(plant)) continue;
+            if (!(phase >= PlantPhase.SEED && phase <= PlantPhase.MATURE)) continue;
+            const [previousPlant, previousSeason, previousStart] = stamp.split('/');
+            const changedCrop = String(plant.id) !== previousPlant;
+            const changedSeason = Number(plant.season) > 0 && Number(previousSeason) > 0
+                && String(plant.season) !== previousSeason;
+            const startedGrowing = phase < PlantPhase.MATURE
+                && String(plant.phases?.[0]?.begin_time) !== previousStart;
+            if (changedCrop || changedSeason || startedGrowing) confirmed.add(id);
+        }
+    };
+
+    check(reply?.land, false);
+    if (confirmed.size < wanted.size) {
+        try {
+            const snapshot = readLands ? await readLands() : await getAllLands();
+            check(snapshot?.lands, true);
+        } catch { /* noop */ }
+    }
+    return [...confirmed];
 }
 
 async function waterLand(landIds: number[]): Promise<any> {

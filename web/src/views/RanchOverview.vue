@@ -248,7 +248,7 @@ function facilityMeter(f: any) {
       </section>
 
       <section class="overview-log" aria-label="运行日志">
-        <RunLogPanel default-module="ranch" :max-logs="200" list-class="max-h-[45vh] min-h-[220px] flex-1" />
+        <RunLogPanel default-module="ranch" :max-logs="200" />
       </section>
     </RanchGate>
   </div>

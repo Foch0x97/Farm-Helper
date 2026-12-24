@@ -179,6 +179,7 @@ const commerceHandlers: Record<string, RpcHandler> = {
 const activityHandlers: Record<string, RpcHandler> = {
     getRanchActivityDirectorySnapshot: () => require('../services/activity-center').getRanchActivityDirectorySnapshot(),
     getActivityDirectorySnapshot: () => require('../services/activity-center').getActivityDirectorySnapshot(),
+    getActivityGroupDetail: args => require('../services/activity-center').getActivityGroupDetail(String(args[0] || ''), Number(args[1] || 1)),
     getActivityCenterSnapshot: () => require('../services/activity-center').getActivityCenterSnapshot(),
     getCurrentSeasonEvent: () => require('../services/activity-center').getCurrentSeasonEvent(),
     getCurrentStellarActivity: () => require('../services/activity-center').getCurrentStellarActivity(),

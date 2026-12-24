@@ -3,8 +3,11 @@ import { getNativeWxLoginCode } from '../services/wx-login/native-protocol';
 import { scanStore, ScanStore } from '../services/yyb-scan-store';
 
 type Phase = 'waiting' | 'refreshing' | 'connecting' | 'online' | 'stopped' | 'failed' | 'restricted';
+type ChannelHealth = 'healthy' | 'warning' | 'expired' | 'restricted';
 const RECOVERY_SCAN_MS = 30_000;
+const DEGRADED_ALERT_THRESHOLD = 2;
 interface Recovery { phase: Phase; attempts: number; offlineSince: number; transient: boolean; manual: boolean; }
+interface RenewalHealth { consecutiveFailures: number; lastError: string; lastStage: string; lastErrorAt: number; degradedAlerted: boolean; }
 export interface ReconnectConfig { enabled?: boolean; reconnectDelayMin?: number; reconnectMaxAttempts?: number; }
 interface Options {
     getAccount: (id: string) => any;
@@ -32,6 +35,7 @@ interface Options {
  */
 export class YybScanReconnect {
     private states = new Map<string, Recovery>();
+    private healthMap = new Map<string, RenewalHealth>();
     private stopped = new Set<string>();
     private busy = new Set<string>();
     private closed = false;
@@ -71,13 +75,24 @@ export class YybScanReconnect {
                     : (state.offlineSince || this.nextScanAt) + config.reconnectDelayMin * 60000;
                 nextAt = this.nextScanAt + Math.max(0, Math.ceil((eligibleAt - this.nextScanAt) / RECOVERY_SCAN_MS)) * RECOVERY_SCAN_MS;
             }
+            const healthState = this.healthMap.get(id);
+            const phase: Phase = state?.phase || (this.options.isOnline?.(id) ? 'online' : this.options.isConnecting?.(id) ? 'connecting' : 'stopped');
+            const health: ChannelHealth = phase === 'restricted' ? 'restricted'
+                : auth?.needsScan ? 'expired'
+                    : (healthState?.consecutiveFailures || 0) > 0 ? 'warning'
+                        : 'healthy';
             return {
                 ...config, available: this.owns(id), enabled: !!auth?.enabled,
-                phase: state?.phase || (this.options.isOnline?.(id) ? 'online' : this.options.isConnecting?.(id) ? 'connecting' : 'stopped'),
+                phase,
+                health,
                 provider: 'yyb-scan', needsScan: !!auth?.needsScan,
                 authorizationChannel: auth?.credentials?.provider || 'yyb',
                 updatedAt: auth?.updatedAt || 0,
                 attempts: state?.attempts || 0, transient: state?.transient || false, offlineSince: state?.offlineSince || 0,
+                consecutiveRefreshFailures: healthState?.consecutiveFailures || 0,
+                lastRefreshError: healthState?.lastError || '',
+                lastRefreshErrorStage: healthState?.lastStage || '',
+                lastRefreshErrorAt: healthState?.lastErrorAt || 0,
                 nextAt,
                 pending: !!state && ['waiting', 'refreshing', 'connecting'].includes(state.phase),
             };
@@ -85,7 +100,22 @@ export class YybScanReconnect {
     }
     cancel(id: string): void { this.states.delete(id); this.stopped.add(id); }
     resume(id: string): void { this.cancel(id); this.stopped.delete(id); }
-    close(): void { this.closed = true; if (this.timer) this.clearTimer(this.timer); this.states.clear(); }
+    close(): void { this.closed = true; if (this.timer) this.clearTimer(this.timer); this.states.clear(); this.healthMap.clear(); }
+    private clearRenewalHealth(id: string): void {
+        this.healthMap.delete(id);
+    }
+    private recordRenewalFailure(id: string, stage: string, message: string, shouldAlert = true): void {
+        const entry = this.healthMap.get(id) || { consecutiveFailures: 0, lastError: '', lastStage: '', lastErrorAt: 0, degradedAlerted: false };
+        entry.consecutiveFailures += 1;
+        entry.lastStage = stage;
+        entry.lastError = String(message || `${stage}失败`).replace(/[\r\n]+/g, ' ').slice(0, 120);
+        entry.lastErrorAt = this.now();
+        this.healthMap.set(id, entry);
+        if (shouldAlert && entry.consecutiveFailures >= DEGRADED_ALERT_THRESHOLD && !entry.degradedAlerted) {
+            entry.degradedAlerted = true;
+            this.options.notify(id, 'wx_renewal_degraded');
+        }
+    }
     configure(id: string, changes: ReconnectConfig): void {
         const auth = this.vault.get(id);
         if (!auth || !this.owns(id)) throw new Error('请先在微信登录中扫码授权');
@@ -125,9 +155,15 @@ export class YybScanReconnect {
                 await (this.options.loginBuffer || fetchWxLoginBuffer)(credentials);
             }
             this.vault.update(id, auth.session, { needsScan: false });
+            this.clearRenewalHealth(id);
             this.options.log(id, '微信授权刷新成功');
-        } catch (error) {
-            if (error instanceof WxAuthorizationExpired) this.vault.update(id, auth.session, { needsScan: true });
+        } catch (error: any) {
+            if (error instanceof WxAuthorizationExpired) {
+                this.vault.update(id, auth.session, { needsScan: true });
+                this.clearRenewalHealth(id);
+            } else {
+                this.recordRenewalFailure(id, '刷新授权', error?.message || '刷新授权失败', false);
+            }
             throw error;
         } finally { this.busy.delete(id); }
     }
@@ -151,6 +187,7 @@ export class YybScanReconnect {
         this.states.set(id, state); void this.run(id, state);
     }
     online(id: string): void {
+        this.clearRenewalHealth(id);
         const state = this.states.get(id);
         if (!state || this.stopped.has(id)) return;
         if (state.phase !== 'online') {
@@ -235,15 +272,19 @@ export class YybScanReconnect {
                     if (!current()) return;
                     stage = '换取游戏 Code';
                     code = await (this.options.issueCode || getNativeWxLoginCode)(buffer, 'wx5306c5978fdb76e4');
+                    this.clearRenewalHealth(id);
                 }
-            } catch (error) {
+            } catch (error: any) {
                 if (!current()) return;
+                const channel = auth.credentials?.provider === 'pcmgr' ? 'PCMgr' : auth.credentials?.provider === 'gameassist' ? '手游助手' : '应用宝';
                 if (error instanceof WxAuthorizationExpired) {
                     const wasExpired = !!this.vault.get(id)?.needsScan;
                     this.vault.update(id, sessionId, { needsScan: true });
+                    this.clearRenewalHealth(id);
                     if (!wasExpired) this.options.notify(id, 'wx_authorization_expired');
+                } else {
+                    this.recordRenewalFailure(id, stage, `${channel} ${stage}失败`, true);
                 }
-                const channel = auth.credentials?.provider === 'pcmgr' ? 'PCMgr' : auth.credentials?.provider === 'gameassist' ? '手游助手' : '应用宝';
                 const reason = error instanceof WxAuthorizationExpired ? '授权已失效' : `${stage}失败`;
                 this.options.log(id, `${channel} ${reason}，尝试已保存的 Code`);
             }

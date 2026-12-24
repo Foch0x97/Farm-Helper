@@ -5,13 +5,14 @@ import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '@/api'
+import FarmCalculators from '@/components/FarmCalculators.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import { useAccountStore } from '@/stores/account'
 import { usePlantBlacklistStore } from '@/stores/plant-blacklist'
 import { useSettingStore } from '@/stores/setting'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
-import FarmCalculators from '@/components/FarmCalculators.vue'
+import { getPlantingStrategyLabel } from '@/utils/planting-strategy'
 import ConfigManage from '@/views/ConfigManage.vue'
 
 const accountStore = useAccountStore()
@@ -26,6 +27,7 @@ const { status } = storeToRefs(statusStore)
 
 const loading = ref(false)
 const list = ref<any[]>([])
+const catalogSeeds = ref<any[]>([])
 const sortKey = ref('exp')
 const imageErrors = ref<Record<string | number, boolean>>({})
 const batchLoading = ref(false)
@@ -98,28 +100,34 @@ const strategies = [
   },
 ]
 
-const strategyLabelMap: Record<string, string> = {
-  preferred: '优先种植种子',
-  level: '最高等级作物',
-  max_exp: '最大经验/时',
-  max_fert_exp: '最大普通肥经验/时',
-  max_profit: '最大净利润/时',
-  max_fert_profit: '最大普通肥净利润/时',
-  bag_priority: '背包种子优先',
-}
-
 const currentStrategy = computed(() => settings.value?.plantingStrategy || 'max_exp')
-const currentStrategyLabel = computed(() => strategyLabelMap[currentStrategy.value] || currentStrategy.value)
+const currentStrategyLabel = computed(() => getPlantingStrategyLabel(currentStrategy.value))
 const preferredSeedId = computed(() => settings.value?.preferredSeedId || 0)
+const bagFallbackStrategy = computed(() => settings.value?.bagSeedFallbackStrategy || 'level')
+const bagFallbackStrategyLabel = computed(() => getPlantingStrategyLabel(bagFallbackStrategy.value))
 
 const currentStrategyBestPlant = computed(() => {
   if (currentStrategy.value === 'preferred' && preferredSeedId.value > 0) {
-    const found = list.value.find((item: any) => item.seedId === preferredSeedId.value)
+    const found = list.value.find((item: any) => Number(item.seedId) === Number(preferredSeedId.value))
     if (found)
       return found
+    const fromCatalog = catalogSeeds.value.find((item: any) => Number(item.seedId) === Number(preferredSeedId.value))
+    if (fromCatalog) {
+      return {
+        seedId: fromCatalog.seedId,
+        name: fromCatalog.name,
+        level: fromCatalog.requiredLevel,
+        seasons: fromCatalog.seasons || 1,
+        image: fromCatalog.image || '',
+        isActivity: Boolean(fromCatalog.isActivity),
+      }
+    }
   }
   if (currentStrategy.value === 'bag_priority') {
     return null
+  }
+  if (currentStrategy.value === 'bag_smart') {
+    return getStrategyBestPlant('max_exp')
   }
   return getStrategyBestPlant(currentStrategy.value)
 })
@@ -259,8 +267,22 @@ async function handleClearBlacklist() {
   }
 }
 
+async function loadCatalogSeeds() {
+  if (catalogSeeds.value.length > 0)
+    return
+  try {
+    const res = await api.get('/api/config/seeds', { skipErrorToast: true } as any)
+    if (Array.isArray(res?.data?.data))
+      catalogSeeds.value = res.data.data
+  }
+  catch {
+    // 忽略目录加载失败，保留排行数据显示
+  }
+}
+
 onMounted(() => {
   loadAnalytics()
+  loadCatalogSeeds()
   plantBlacklistStore.fetchBlacklist()
   if (currentAccountId.value) {
     settingStore.fetchSettings(currentAccountId.value)
@@ -303,7 +325,9 @@ function getSeedNameById(seedId: number) {
       <NTab v-for="tab in configTabs" :key="tab.key" :name="tab.key">
         <span class="inline-flex items-center gap-2"><span :class="tab.icon" />{{ tab.label }}</span>
       </NTab>
-      <NTab name="calculators"><span class="inline-flex items-center gap-2"><span class="i-carbon-calculator" />计算器</span></NTab>
+      <NTab name="calculators">
+        <span class="inline-flex items-center gap-2"><span class="i-carbon-calculator" />计算器</span>
+      </NTab>
     </PageTabs>
 
     <div>
@@ -326,7 +350,39 @@ function getSeedNameById(seedId: number) {
             </div>
 
             <div v-if="currentStrategy === 'bag_priority'" class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
-              背包种子优先策略：优先使用背包中的种子，按背包优先级排序，用完后回退到商店购买。具体种植内容取决于背包中实际持有的种子。
+              背包种子优先策略：优先按背包优先级种植库存种子，用完后回退至「{{ bagFallbackStrategyLabel }}」。具体种植内容取决于背包中实际持有的种子。
+            </div>
+            <div v-else-if="currentStrategy === 'bag_smart'" class="mt-3 space-y-3">
+              <div class="rounded-lg bg-blue-50/90 px-3 py-2 text-sm text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
+                背包智能比较策略：优先种植背包中的活动种子，再比较背包库存与商店最佳作物的经验/金币收益；无更优库存时自动回退至商店「最大经验/时」作物。
+              </div>
+              <div v-if="currentStrategyBestPlant" class="flex items-center gap-3">
+                <div class="h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden border border-blue-200 rounded-lg bg-white dark:border-blue-700 dark:bg-gray-800">
+                  <img
+                    v-if="currentStrategyBestPlant.image && !imageErrors[currentStrategyBestPlant.seedId]"
+                    :src="currentStrategyBestPlant.image"
+                    alt=""
+                    class="h-10 w-10 object-contain"
+                    loading="lazy"
+                    @error="imageErrors[currentStrategyBestPlant.seedId] = true"
+                  >
+                  <span v-else class="i-carbon-sprout text-2xl text-gray-400" />
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs text-gray-500 dark:text-gray-400">
+                    商店回退参考（最大经验/时）
+                  </div>
+                  <div class="text-gray-800 font-bold dark:text-gray-100">
+                    {{ currentStrategyBestPlant.name }}
+                    <span class="ml-1 text-xs text-gray-500">Lv{{ formatLv(currentStrategyBestPlant.level) }}</span>
+                    <span class="ml-1 text-xs text-gray-400">{{ currentStrategyBestPlant.seasons }}季</span>
+                  </div>
+                  <div class="mt-1 flex flex-wrap gap-3 text-xs">
+                    <span v-if="currentStrategyBestPlant.expPerHour" class="text-purple-600 dark:text-purple-400">经验/时: {{ currentStrategyBestPlant.expPerHour }}</span>
+                    <span v-if="currentStrategyBestPlant.profitPerHour" class="text-amber-600 dark:text-amber-400">利润/时: {{ currentStrategyBestPlant.profitPerHour }}</span>
+                  </div>
+                </div>
+              </div>
             </div>
             <div v-else-if="currentStrategyBestPlant" class="mt-3 flex items-center gap-3">
               <div class="h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden border border-blue-200 rounded-lg bg-white dark:border-blue-700 dark:bg-gray-800">
@@ -345,6 +401,7 @@ function getSeedNameById(seedId: number) {
                   {{ currentStrategyBestPlant.name }}
                   <span class="ml-1 text-xs text-gray-500">Lv{{ formatLv(currentStrategyBestPlant.level) }}</span>
                   <span class="ml-1 text-xs text-gray-400">{{ currentStrategyBestPlant.seasons }}季</span>
+                  <span v-if="currentStrategyBestPlant.isActivity" class="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-700 font-medium dark:bg-amber-900/40 dark:text-amber-300">活动种子</span>
                 </div>
                 <div class="mt-1 flex flex-wrap gap-3 text-xs">
                   <span v-if="currentStrategyBestPlant.expPerHour" class="text-purple-600 dark:text-purple-400">经验/时: {{ currentStrategyBestPlant.expPerHour }}</span>
@@ -389,7 +446,7 @@ function getSeedNameById(seedId: number) {
           </div>
 
           <div class="p-4">
-            <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
               <div
                 v-for="strategy in strategies"
                 :key="strategy.key"

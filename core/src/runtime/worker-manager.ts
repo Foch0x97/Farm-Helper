@@ -161,11 +161,14 @@ function createWorkerManager(options: WorkerManagerOptions) {
             autoDeleteTriggered: false,
             terminalHandled: false,
             wsError: null,
+            startedAt: Date.now(),
+            sessionEpoch: require('node:crypto').randomUUID(),
         };
 
         const initialConfigSnapshot = buildConfigSnapshotForAccount(account.id);
         child.send({
             type: 'start',
+            sessionEpoch: workers[account.id].sessionEpoch,
             config: {
                 code: sessionId ? undefined : account.code,
                 accountId: String(account.id), accountKey: accountSessionKey(account), sessionId,
@@ -352,6 +355,21 @@ function createWorkerManager(options: WorkerManagerOptions) {
                 : {};
             const accountUpdate: any = { id: accountId };
             let profileChanged = false;
+
+            const liveGid = String((profile && profile.gid) || '').trim();
+            if (liveGid && /^\d+$/.test(liveGid) && Number(liveGid) > 0) {
+                if (String(worker.gameGid || '').trim() !== liveGid) {
+                    worker.gameGid = liveGid;
+                    accountUpdate.gid = liveGid;
+                    profileChanged = true;
+                }
+                const sessionEpoch = String(worker.sessionEpoch || '');
+                if (sessionEpoch && String(worker.sessionGeneration || '') !== sessionEpoch) {
+                    worker.sessionGeneration = sessionEpoch;
+                    accountUpdate.sessionGeneration = sessionEpoch;
+                    profileChanged = true;
+                }
+            }
 
             if (profile.name) {
                 const newNick = String(profile.name).trim();
@@ -544,6 +562,15 @@ function createWorkerManager(options: WorkerManagerOptions) {
                 if (worker_process && worker_process.process) {
                     worker_process.process.send({ type: 'config_sync', config: buildConfigSnapshotForAccount(accountId) });
                 }
+            }
+        } else if (msg.type === 'linked_harvest_ready' || msg.type === 'linked_harvest_actor') {
+            try {
+                require('../services/linked-harvest').relayLinkedHarvest(String(accountId), msg, workers,
+                    (reason: string) => log('错误', `收获关联消息未转发（${msg?.type}）：${reason}`, {
+                        accountId: String(accountId), accountName: worker.name,
+                    }));
+            } catch (error: any) {
+                log('错误', `收获关联消息转发失败：${error?.message || error}`, { accountId: String(accountId), accountName: worker.name });
             }
         } else if (msg.type === 'known_friend_gids_sync') {
             const { setKnownFriendGids } = require('../models/store');

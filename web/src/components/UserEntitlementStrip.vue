@@ -38,28 +38,26 @@ const toneClass = computed(() => `is-${summary.value.overallTone}`)
     :title="`${summary.expiryFullText} · 点击兑换卡密`"
     @click="emit('redeem')"
   >
-    <span class="entitlement-sidebar__head">
-      <span class="entitlement-sidebar__title">套餐与额度</span>
+    <span class="entitlement-sidebar__rows">
+      <span class="entitlement-row">
+        <span class="entitlement-row__label">有效期</span>
+        <span class="entitlement-row__value" :class="`is-${summary.expiryTone}`">
+          {{ summary.expiryLabel }}
+        </span>
+      </span>
+      <span class="entitlement-row">
+        <span class="entitlement-row__label">账号额度</span>
+        <span class="entitlement-row__value" :class="`is-${summary.quotaTone}`">
+          {{ summary.quotaText }}
+        </span>
+      </span>
+    </span>
+    <span class="entitlement-sidebar__footer">
       <span class="entitlement-sidebar__cta">
         <span class="i-carbon-ticket" aria-hidden="true" />
         <span>兑换卡密</span>
       </span>
-    </span>
-    <span class="entitlement-sidebar__grid">
-      <span class="entitlement-cell">
-        <span class="entitlement-cell__label">有效期</span>
-        <span class="entitlement-cell__value" :class="`is-${summary.expiryTone}`">
-          {{ summary.expiryLabel }}
-        </span>
-        <span class="entitlement-cell__sub">{{ summary.expirySubtext }}</span>
-      </span>
-      <span class="entitlement-cell">
-        <span class="entitlement-cell__label">账号额度</span>
-        <span class="entitlement-cell__value" :class="`is-${summary.quotaTone}`">
-          {{ summary.quotaText }}
-        </span>
-        <span class="entitlement-cell__sub">{{ summary.quotaSubtext }}</span>
-      </span>
+      <span class="entitlement-sidebar__arrow i-carbon-chevron-right" aria-hidden="true" />
     </span>
   </button>
 
@@ -108,10 +106,10 @@ const toneClass = computed(() => `is-${summary.value.overallTone}`)
 .entitlement-sidebar {
   width: 100%;
   margin-top: 8px;
-  padding: 8px 10px 9px;
+  padding: 9px 11px 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   border: 1px solid var(--ui-border);
   border-radius: 10px;
   background: var(--ui-surface-solid);
@@ -145,74 +143,62 @@ const toneClass = computed(() => `is-${summary.value.overallTone}`)
   background: color-mix(in srgb, rgba(220, 38, 38, 0.08) 65%, var(--ui-surface-solid));
 }
 
-.entitlement-sidebar__head {
+.entitlement-sidebar__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.entitlement-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.entitlement-row__label {
+  color: var(--ui-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  flex: none;
+}
+
+.entitlement-row__value {
+  color: var(--ui-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.entitlement-sidebar__footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-.entitlement-sidebar__title {
-  color: var(--ui-muted);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.3;
+  padding-top: 7px;
+  border-top: 1px solid var(--ui-border);
 }
 
 .entitlement-sidebar__cta {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   color: var(--ui-primary);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   line-height: 1.3;
 }
 
-.entitlement-sidebar__grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-  gap: 8px;
-  align-items: start;
-}
-
-.entitlement-cell {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.entitlement-cell + .entitlement-cell {
-  padding-left: 8px;
-  border-left: 1px solid var(--ui-border);
-}
-
-.entitlement-cell__label {
-  color: var(--ui-muted);
-  font-size: 10px;
-  line-height: 1.3;
-}
-
-.entitlement-cell__value {
-  color: var(--ui-ink);
+.entitlement-sidebar__arrow {
+  color: var(--ui-subtle);
   font-size: 13px;
-  font-weight: 600;
-  line-height: 1.3;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.entitlement-cell__sub {
-  color: var(--ui-muted);
-  font-size: 10px;
-  line-height: 1.3;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: none;
 }
 
 .entitlement-pill {
@@ -325,25 +311,25 @@ const toneClass = computed(() => `is-${summary.value.overallTone}`)
   word-break: break-word;
 }
 
-.is-warning.entitlement-cell__value,
+.is-warning.entitlement-row__value,
 .is-warning.entitlement-pill__metric,
 .is-warning.entitlement-modal__value {
   color: #b45309;
 }
 
-.is-danger.entitlement-cell__value,
+.is-danger.entitlement-row__value,
 .is-danger.entitlement-pill__metric,
 .is-danger.entitlement-modal__value {
   color: #b91c1c;
 }
 
-:global(.dark) .is-warning.entitlement-cell__value,
+:global(.dark) .is-warning.entitlement-row__value,
 :global(.dark) .is-warning.entitlement-pill__metric,
 :global(.dark) .is-warning.entitlement-modal__value {
   color: #fbbf24;
 }
 
-:global(.dark) .is-danger.entitlement-cell__value,
+:global(.dark) .is-danger.entitlement-row__value,
 :global(.dark) .is-danger.entitlement-pill__metric,
 :global(.dark) .is-danger.entitlement-modal__value {
   color: #f87171;

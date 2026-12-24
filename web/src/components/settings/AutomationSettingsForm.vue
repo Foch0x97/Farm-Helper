@@ -1148,8 +1148,10 @@ const rareSummary = computed(() => {
       <details class="auto-card farm-card">
         <summary class="auto-card__aside">
           <div class="auto-card__identity">
-            <span class="auto-card__icon auto-card__icon--violet" aria-hidden="true"><span class="i-carbon-store text-xl" /></span>
-            <h4>稀有商店</h4>
+            <span class="auto-card__icon auto-card__icon--blue" aria-hidden="true"><span class="i-carbon-gem text-xl" /></span>
+            <h4 class="min-w-0">
+              稀有商店
+            </h4>
           </div>
           <div class="auto-card__stats">
             <span class="auto-pill" :class="{ 'is-active': rareSummary.active }">

@@ -21,14 +21,53 @@ export function mountGameConfigRoutes(app: Application, _ctx?: AdminContext): vo
 
     app.get('/api/config/seeds', async (_req: Request, res: Response) => {
         try {
-            const { getAllSeeds, getItemById, parseSells } = require('../../config/gameConfig');
+            const { getAllSeeds, getItemById, getItemsByType, getItemImageById, parseSells } = require('../../config/gameConfig');
             const seeds = getAllSeeds();
+            const seenIds = new Set<number>();
+            const isActivityItem = (item: any) => Boolean(
+                item && (
+                    Number(item.activity_id) > 0
+                    || (item.sell_cond && String(item.sell_cond).includes('活动'))
+                ),
+            );
             const data = seeds.map((s: any) => {
-                const item = getItemById(s.seedId);
+                const seedId = Number(s.seedId) || 0;
+                seenIds.add(seedId);
+                const item = getItemById(seedId);
                 const sellsList = item ? parseSells(item.sells) : [];
                 const priceId = sellsList.length > 0 ? sellsList[0].currencyId : 0;
-                return { ...s, priceId };
+                return {
+                    ...s,
+                    priceId,
+                    plantSize: Math.max(1, Number(s.size) || 1),
+                    isActivity: isActivityItem(item),
+                };
             });
+            for (const item of getItemsByType(5)) {
+                const seedId = Number(item?.id) || 0;
+                if (seedId <= 0 || seenIds.has(seedId)) continue;
+                seenIds.add(seedId);
+                const sellsList = parseSells(item.sells);
+                const condList = sellsList.length > 0 ? sellsList : parseSells(item.cond_sells);
+                const rawName = String(item.name || '').trim();
+                const cleanName = rawName.length > 2 && rawName.endsWith('种子') ? rawName.slice(0, -2) : (rawName || `种子${seedId}`);
+                data.push({
+                    seedId,
+                    name: cleanName,
+                    requiredLevel: Number(item.level) || 0,
+                    price: condList.length > 0 ? condList[0].price : 0,
+                    priceId: condList.length > 0 ? condList[0].currencyId : 0,
+                    image: getItemImageById(seedId) || '',
+                    seasons: 1,
+                    exp: 0,
+                    growPhases: '',
+                    growTime: 0,
+                    size: 1,
+                    plantSize: 1,
+                    harvestCount: 0,
+                    isActivity: isActivityItem(item),
+                });
+            }
             res.json({ ok: true, data });
         } catch (e: any) {
             handleApiError(res, e);

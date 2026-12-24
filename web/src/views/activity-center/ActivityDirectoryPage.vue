@@ -13,7 +13,7 @@ import { useActivityClock } from './useActivityClock'
 const props = withDefaults(defineProps<{ space?: 'farm' | 'ranch' }>(), { space: 'farm' })
 const emit = defineEmits<{
   back: []
-  open: [activity: ActivityDirectoryItemDto]
+  open: [activity: ActivityDirectoryItemDto, icon?: string]
 }>()
 
 const accountStore = useAccountStore()
@@ -131,7 +131,7 @@ const stellarDetailEntry = computed<ActivityDirectoryItemDto | null>(() => {
   if (props.space !== 'farm' || !(season.value || shop.value || constellation.value || solarTerms.value))
     return null
   const detail = season.value?.pass ? season.value : constellation.value || shop.value || season.value
-  const id = season.value?.pass?.activityId || constellation.value?.activityId || shop.value?.activityId || season.value?.id || 'stellar'
+  const id = season.value?.pass?.activityId || constellation.value?.activityId || shop.value?.activityId || season.value?.id || '2026072700'
   return {
     id,
     activityIds: [id],
@@ -172,16 +172,21 @@ const displayActivities = computed<ActivityDirectoryItemDto[]>(() => {
     const rightStatus = activityStatus(right)
     if (leftStatus !== rightStatus)
       return statusRank[leftStatus] - statusRank[rightStatus]
-    if (leftStatus === 'ended')
-      return (right.endTime ?? 0) - (left.endTime ?? 0)
-    const leftStart = validActivityTime(left.startTime) ?? 0
-    const rightStart = validActivityTime(right.startTime) ?? 0
-    return leftStatus === 'active' ? rightStart - leftStart : leftStart - rightStart
+    if (leftStatus === 'ended') {
+      const leftTime = validActivityTime(left.endTime) ?? validActivityTime(left.startTime) ?? 0
+      const rightTime = validActivityTime(right.endTime) ?? validActivityTime(right.startTime) ?? 0
+      return rightTime - leftTime
+    }
+    const leftStart = validActivityTime(left.startTime) ?? validActivityTime(left.endTime) ?? 0
+    const rightStart = validActivityTime(right.startTime) ?? validActivityTime(right.endTime) ?? 0
+    return rightStart - leftStart
   })
 })
 const journeyAvailable = ref(false)
+const journeyPeriod = ref<{ startTime: number, endTime: number }>({ startTime: 0, endTime: 0 })
 watch(currentAccountId, () => {
   journeyAvailable.value = false
+  journeyPeriod.value = { startTime: 0, endTime: 0 }
 })
 const hasActivities = computed(() => displayActivities.value.length > 0 || journeyAvailable.value)
 
@@ -270,6 +275,28 @@ const timedActivities = computed(() => displayActivities.value.filter(activity =
 const standingActivities = computed(() => displayActivities.value.filter(isStandingActivity))
 /** 进行中与即将开始的限时活动用大卡片；已结束的折叠到往期列表。 */
 const currentActivities = computed(() => timedActivities.value.filter(activity => activityStatus(activity) !== 'ended'))
+const currentCardOrders = computed(() => {
+  const items: Array<{ key: string, statusRank: number, sortTime: number }> = currentActivities.value.map((activity) => {
+    const status = activityStatus(activity)
+    return {
+      key: `activity:${activity.id}`,
+      statusRank: status === 'active' ? 0 : 1,
+      sortTime: validActivityTime(activity.startTime) ?? validActivityTime(activity.endTime) ?? 0,
+    }
+  })
+  if (journeyAvailable.value) {
+    // 服务端若未返回川蜀纪行开始时间，按其上线日期 2026-12-11 兜底参与新到旧排序
+    const journeyStart = validActivityTime(journeyPeriod.value.startTime)
+      ?? Date.parse('2026-12-11T00:00:00+08:00')
+    items.push({
+      key: 'journey',
+      statusRank: 0,
+      sortTime: journeyStart,
+    })
+  }
+  items.sort((left, right) => (left.statusRank - right.statusRank) || (right.sortTime - left.sortTime))
+  return new Map(items.map((item, index) => [item.key, index]))
+})
 interface PastActivityRow { key: string, name: string, activity: ActivityDirectoryItemDto, ids: string[] }
 /** 同名同时间的往期条目（同一活动的多个子 ID）合并成一行。顺序沿用目录排序：结束越晚越靠前。 */
 const pastActivities = computed(() => {
@@ -304,8 +331,11 @@ const pastActivities = computed(() => {
     else
       rows.set(key, { key, name, activity, ids: [...activity.activityIds] })
   }
-  return [...archivedRows, ...rows.values()].sort((left, right) =>
-    (right.activity.endTime ?? 0) - (left.activity.endTime ?? 0))
+  return [...archivedRows, ...rows.values()].sort((left, right) => {
+    const leftTime = validActivityTime(left.activity.endTime) ?? validActivityTime(left.activity.startTime) ?? 0
+    const rightTime = validActivityTime(right.activity.endTime) ?? validActivityTime(right.activity.startTime) ?? 0
+    return rightTime - leftTime
+  })
 })
 const pastGroups = computed(() => {
   const groups: Array<{ key: string, label: string, rows: PastActivityRow[] }> = []
@@ -358,21 +388,37 @@ const pickerSummary = computed(() => {
     parts.push(`${pastActivities.value.length} 个往期`)
   return parts.join(' · ')
 })
-const ACTIVITY_ICON_OVERRIDES: Array<{ ids?: string[], names?: string[], gameplayKey?: string, icon: string }> = [
-  { ids: ['2026121700', '2026121701', '2026121702'], names: ['琼酿换万金', '青酿换万金'], gameplayKey: 'qingmei', icon: '/activity-assets/archive/liqueur.png' },
-  { ids: ['2026121600', '2026121601', '2026121602', '2026121603'], names: ['邀友兑好礼'], icon: '/activity-assets/friend-recall/icon.png' },
+const ACTIVITY_ICON_OVERRIDES: Array<{ ids?: string[], names?: string[], keywords?: string[], gameplayKey?: string, icon: string }> = [
+  { ids: ['2026121700', '2026121701', '2026121702'], names: ['琼酿换万金', '青酿换万金'], keywords: ['琼酿', '青酿'], gameplayKey: 'qingmei', icon: '/activity-assets/archive/liqueur.png' },
+  { ids: ['2026121600', '2026121601', '2026121602', '2026121603'], names: ['邀友兑好礼', '故友重逢'], keywords: ['邀友', '故友'], icon: '/activity-assets/friend-recall/icon.png' },
+  { names: ['雪乡祈愿', '冬日祈愿'], keywords: ['祈愿'], icon: '/activity-assets/snow-hearth/wish-ticket.png' },
+  { names: ['有福同享'], keywords: ['有福同享', '福同享'], icon: '/activity-assets/snow-hearth/bless.png' },
+  { names: ['雪乡围炉', '梦幻雪乡', '雪乡奇遇'], keywords: ['雪乡', '围炉', '冰雪', '雪落'], icon: '/activity-assets/snow-hearth/icon.png' },
+  { names: ['千星游记'], keywords: ['千星'], gameplayKey: 'stellar', icon: '/activity-center/stellar/star-sand.png' },
+  { names: ['川蜀纪行'], keywords: ['川蜀'], icon: '/activity-assets/chuanshu/journey-icon.png' },
+  { names: ['牧歌初启'], keywords: ['牧歌'], icon: '/activity-assets/muge/icon.png' },
+  { names: ['以薯换福'], keywords: ['以薯换福', '红薯'], icon: '/activity-assets/maple-market/entry.png' },
+  { names: ['奶茶热销中'], keywords: ['奶茶'], icon: '/activity-assets/milk-tea/logo.png' },
+  { names: ['萌宠日记'], keywords: ['萌宠日记'], icon: '/activity-assets/archive/pet-diary.png' },
+  { names: ['秋祈良愿'], keywords: ['秋祈'], icon: '/activity-assets/autumn/wish.png' },
+  { names: ['快乐不独享'], keywords: ['快乐不独享'], icon: '/activity-assets/autumn/happy.png' },
+  { names: ['公益小红花'], keywords: ['小红花'], icon: '/activity-assets/archive/red-flower.png' },
+  { names: ['雨落成诗'], keywords: ['雨落成诗'], icon: '/activity-assets/archive/weather-bottle.png' },
+  { names: ['鹊桥寄情'], keywords: ['鹊桥', '七夕'], icon: '/activity-assets/archive/qixi.png' },
 ]
 
 function activityIconSrc(activity: ActivityDirectoryItemDto) {
   const allIds = [activity.id, ...(activity.activityIds || [])]
+  const name = String(activity.name || '')
   const override = ACTIVITY_ICON_OVERRIDES.find(entry => (
     (entry.gameplayKey && activity.gameplayKey === entry.gameplayKey)
     || entry.ids?.some(id => allIds.includes(id))
-    || entry.names?.includes(activity.name)
+    || entry.names?.includes(name)
+    || entry.keywords?.some(keyword => name.includes(keyword))
   ))
   if (override)
     return override.icon
-  return archivedActivities.find(entry => entry.ids.some(id => allIds.includes(id)) || entry.name === activity.name)?.icon ?? ''
+  return archivedActivities.find(entry => entry.ids.some(id => allIds.includes(id)) || entry.name === name)?.icon ?? ''
 }
 const shortDateFormatter = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit' })
 function formatShortPeriod(activity: ActivityDirectoryItemDto) {
@@ -400,7 +446,9 @@ function standingPeriod(activity: ActivityDirectoryItemDto) {
   return formatActivityPeriod(activity)
 }
 function activityCanOpen(activity: ActivityDirectoryItemDto) {
-  return activityHasGameplay(activity) && activityStatus(activity) === 'active'
+  if (isStandingActivity(activity))
+    return activityHasGameplay(activity) && activityStatus(activity) === 'active'
+  return activityStatus(activity) === 'active'
 }
 function formatActivityPeriod(activity: ActivityDirectoryItemDto) {
   const startTime = validActivityTime(activity.startTime)
@@ -417,7 +465,7 @@ function formatActivityPeriod(activity: ActivityDirectoryItemDto) {
 }
 function openActivity(activity: ActivityDirectoryItemDto) {
   if (activityCanOpen(activity))
-    emit('open', activity)
+    emit('open', activity, activityIconSrc(activity))
 }
 </script>
 
@@ -455,13 +503,19 @@ function openActivity(activity: ActivityDirectoryItemDto) {
           当前活动<small>{{ currentActivities.length + Number(journeyAvailable) }}</small>
         </h3>
         <div class="picker-list">
-          <PetJourneyEntry v-if="space === 'farm'" @available="journeyAvailable = $event" />
+          <PetJourneyEntry
+            v-if="space === 'farm'"
+            :style="{ order: currentCardOrders.get('journey') ?? 0 }"
+            @available="journeyAvailable = $event"
+            @period="journeyPeriod = $event"
+          />
           <button
             v-for="activity in currentActivities"
             :key="activity.id"
             type="button"
             class="activity-entry"
             :class="[`activity-entry--${activityStatus(activity)}`, { 'activity-entry--supported': activityCanOpen(activity) }]"
+            :style="{ order: currentCardOrders.get(`activity:${activity.id}`) ?? 0 }"
             :disabled="!activityCanOpen(activity)"
             @click="openActivity(activity)"
           >
@@ -495,7 +549,15 @@ function openActivity(activity: ActivityDirectoryItemDto) {
             :class="{ 'standing-chip--supported': activityCanOpen(activity) }"
             @click="activityCanOpen(activity) && openActivity(activity)"
           >
-            <span class="standing-chip__icon" :class="isNewbieActivity(activity) ? 'i-carbon-gift' : 'i-carbon-calendar'" aria-hidden="true" />
+            <img
+              v-if="activityIconSrc(activity)"
+              :src="activityIconSrc(activity)"
+              alt=""
+              width="20"
+              height="20"
+              class="standing-chip__img"
+            >
+            <span v-else class="standing-chip__icon" :class="isNewbieActivity(activity) ? 'i-carbon-gift' : 'i-carbon-calendar'" aria-hidden="true" />
             <strong>{{ activity.name }}</strong>
             <span class="standing-chip__desc">{{ standingDescription(activity) }}</span>
             <span class="standing-chip__meta">{{ standingPeriod(activity) }}</span>
@@ -738,6 +800,14 @@ function openActivity(activity: ActivityDirectoryItemDto) {
   height: 22px;
   object-fit: contain;
   filter: saturate(0.6);
+}
+
+.standing-chip__img {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 5px;
+  object-fit: contain;
 }
 
 .past-row__name {

@@ -115,6 +115,12 @@ function normalizeAccount(raw: any): Account {
         updatedAt: Number(source.updatedAt) || Date.now(),
     };
     if (Number.isSafeInteger(source.gameGid) && source.gameGid > 0) account.gameGid = source.gameGid;
+    if (typeof source.gid === 'string' && /^\d+$/.test(source.gid.trim()) && Number(source.gid.trim()) > 0) {
+        account.gid = source.gid.trim();
+    }
+    if (typeof source.sessionGeneration === 'string' && source.sessionGeneration.trim()) {
+        account.sessionGeneration = source.sessionGeneration.trim();
+    }
     if (source.pendingWxIdentity === true) account.pendingWxIdentity = true;
     const nick = String(source.nick || '').trim();
     if (nick) account.nick = nick;
@@ -129,13 +135,15 @@ function addOrUpdateAccount(acc: Partial<Account> & { avatarUrl?: string }, owne
     let touchedAccountId = '';
     const source: any = acc || {};
     const cleanAccount: any = {};
-    for (const key of ['id', 'name', 'code', 'platform', 'uin', 'qq', 'avatar', 'avatarUrl', 'nick', 'gameGid', 'pendingWxIdentity', 'autoName']) {
+    for (const key of ['id', 'name', 'code', 'platform', 'uin', 'qq', 'avatar', 'avatarUrl', 'nick', 'gameGid', 'gid', 'sessionGeneration', 'pendingWxIdentity', 'autoName']) {
         if (source[key] !== undefined) cleanAccount[key] = source[key];
     }
     acc = cleanAccount;
+    let previousAccount: Account | null = null;
     if (acc.id) {
         const idx = data.accounts.findIndex(a => a.id === acc.id);
         if (idx >= 0) {
+            previousAccount = { ...data.accounts[idx] };
             if (acc.name !== undefined && acc.autoName === undefined) cleanAccount.autoName = false;
             data.accounts[idx] = { ...data.accounts[idx], ...acc, name: acc.name !== undefined ? acc.name : data.accounts[idx].name, updatedAt: Date.now() };
             touchedAccountId = String(data.accounts[idx].id || '');
@@ -162,6 +170,12 @@ function addOrUpdateAccount(acc: Partial<Account> & { avatarUrl?: string }, owne
         ensureAccountConfig(touchedAccountId);
     }
     saveAccounts(data);
+    if (previousAccount && touchedAccountId) {
+        const nextAccount = data.accounts.find(a => a.id === touchedAccountId);
+        if (nextAccount) {
+            try { require('./harvest-links').clearHarvestLinkIfIdentityChanged(previousAccount, nextAccount); } catch { /* noop */ }
+        }
+    }
     return getAccounts();
 }
 
@@ -173,6 +187,7 @@ function deleteAccount(id: unknown): AccountsData {
     data.accounts = data.accounts.filter(a => a.id !== String(id));
     saveAccounts(data);
     removeAccountConfig(id);
+    try { require('./harvest-links').removeHarvestLinksForAccount(id); } catch { /* noop */ }
     return data;
 }
 

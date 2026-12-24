@@ -376,7 +376,7 @@ async function plantFromBagSeeds(landsToPlant: any[], landTypeById?: Map<number,
     }
 
     if (usableSeeds.length === 0) {
-        if (!options.taskNeeds) {
+        if (!options.taskNeeds && strategyLabel === 'bag_priority') {
             log('种植', '背包种子已用完，准备按第二优先策略补种', {
                 module: 'farm', event: '种植种子', result: 'fallback_ready', strategy: 'bag_priority'
             });
@@ -974,6 +974,43 @@ async function autoPlantEmptyLands(deadLandIds: number[], emptyLandIds: number[]
             plantedLands: [...new Set(plantedLands)],
             deferredLandIds: bagResult.deferredLandIds || [],
         };
+    }
+
+    // 优先种植策略：先消耗背包中对应的优先种子（支持活动/稀有等非商店种子），不足时再尝试商店购买或回退
+    if (accountStrategy === 'preferred') {
+        const preferredSeedId = getPreferredSeed();
+        if (preferredSeedId > 0) {
+            try {
+                const landTypeById = await resolveLandTypeMapForBagSeeds(latestLands);
+                const bagResult = await plantFromBagSeeds(landsToPlant, landTypeById, {
+                    ignoreLandTypes: true,
+                    propagateErrors: options.propagateErrors,
+                    pacing,
+                    allowedSeedIds: [preferredSeedId],
+                    strategyLabel: 'preferred',
+                });
+                taskPlanted.push(...(bagResult.plantedLandIds || []));
+                landsToPlant = bagResult.remainingLandIds;
+                if (!bagResult.fallbackAllowed || pacing.deferred || landsToPlant.length === 0) {
+                    const plantedLands = [...new Set(taskPlanted)];
+                    if (plantedLands.length > 0) {
+                        await runFertilizerByConfig(plantedLands, options);
+                    }
+                    return {
+                        plantedLands,
+                        deferredLandIds: bagResult.deferredLandIds || [],
+                    };
+                }
+            } catch (e: any) {
+                logWarn('种植', `检查背包优先种子失败，继续按商店策略种植: ${e.message}`, {
+                    module: 'farm',
+                    event: '种植种子',
+                    result: 'preferred_bag_error',
+                    seedId: preferredSeedId,
+                });
+                if (options.propagateErrors) throw e;
+            }
+        }
     }
 
     // 其他策略：从商店购买种植

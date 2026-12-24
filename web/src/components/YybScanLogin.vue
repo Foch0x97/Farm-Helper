@@ -355,6 +355,9 @@ onBeforeUnmount(() => {
             </BaseButton>
           </div>
         </div>
+        <p v-if="state?.health === 'warning' && !state?.needsScan" class="rounded-md bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-300" role="status">
+          {{ state.lastRefreshError || '微信渠道刷新异常' }}（已连续失败 {{ state.consecutiveRefreshFailures || 1 }} 次），未判定授权过期，可稍后自动重试或手动重连。
+        </p>
       </div>
     </details>
     <p v-if="error" class="text-sm text-red-500" role="alert">

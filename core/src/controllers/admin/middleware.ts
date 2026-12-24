@@ -75,7 +75,7 @@ const userAccountReads = new Set([
     '/pets', '/pets/protect-logs', '/dog/skill-gifts', '/collections', '/illustrated', '/farm/interaction-items',
     '/friends', '/friends/cache', '/interact-records', '/friend-interaction-items', '/friend-blacklist', '/friend-known-gids',
     '/ranch', '/ranch-friend-blacklist', '/solar-calendar', '/farm-shops', '/props-shop', '/game-mall', '/mystery-shop',
-    '/activity-center/activities', '/activity-center/ranch-activities', '/activity-center/snapshot',
+    '/activity-center/activities', '/activity-center/ranch-activities', '/activity-center/snapshot', '/activity-center/group',
 ]);
 const userAccountWrites = new Set([
     '/friends/rankings/careers',
@@ -178,18 +178,21 @@ function createPanelAuth(ctx: AdminContext) {
                 || (req.method === 'DELETE' && /^\/yyb-scan\/tasks\/[a-f0-9]{64}$/.test(req.path))) return next();
 
             const action = req.method === 'POST' && /^\/accounts\/([1-9]\d*)\/(?:start|stop)$/.exec(req.path);
-            const accountId = action ? action[1] : normalizeAccountRef(req.headers['x-account-id']);
+            const harvestLink = (req.method === 'GET' || req.method === 'PUT') && /^\/accounts\/([1-9]\d*)\/harvest-link$/.exec(req.path);
+            const accountId = action ? action[1] : harvestLink ? harvestLink[1] : normalizeAccountRef(req.headers['x-account-id']);
             const queryId = req.query.accountId;
             const scopedLog = req.method === 'GET' && req.path === '/logs'
                 && (queryId === undefined || queryId === accountId);
-            const read = req.method === 'GET' && (userAccountReads.has(req.path)
-                || /^\/friend\/\d+\/lands$/.test(req.path));
+            const read = (req.method === 'GET' && (userAccountReads.has(req.path)
+                || /^\/friend\/\d+\/lands$/.test(req.path)))
+                || (req.method === 'GET' && !!harvestLink);
             const ranchAction = req.method === 'POST' && /^\/ranch\/([A-Za-z-]+)(?:\/quote)?$/.exec(req.path);
-            const write = req.method === 'POST' && (userAccountWrites.has(req.path)
+            const write = (req.method === 'POST' && (userAccountWrites.has(req.path)
                 || /^\/friend\/\d+\/(?:op|delete|interaction-items\/(?:use-batch|use-farm))$/.test(req.path)
                 || (ranchAction && (ranchAction[1] === 'acknowledge' || require('../../services/ranch/contract').ACTIONS.includes(ranchAction[1])))
                 || /^\/(?:solar-calendar|collections)\/[a-z-]+$/.test(req.path)
-                || /^\/activity-center\/solar-terms\/[^/]+\/claim$/.test(req.path));
+                || /^\/activity-center\/solar-terms\/[^/]+\/claim$/.test(req.path)))
+                || (req.method === 'PUT' && !!harvestLink);
             const remove = req.method === 'DELETE'
                 && (req.path === '/plant-blacklist' || /^\/plant-blacklist\/\d+$/.test(req.path));
             if ((action || scopedLog || read || write || remove) && userOwnsAccount(ctx, user.id, accountId)) {

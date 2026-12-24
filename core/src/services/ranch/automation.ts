@@ -186,6 +186,11 @@ function ownAllowed(auto: RanchAutomationConfig): boolean {
     return auto.ranch_quiet_continue_own || quietUntil(auto, now) <= now;
 }
 
+/** 静默时段继续自家牧场时，仅执行背包/桶内纯库存操作，暂缓商城采购、集市兑换、设施升级与培育消费。 */
+function isOwnQuietInventoryOnly(auto: RanchAutomationConfig, now = Date.now()): boolean {
+    return auto.ranch_quiet_continue_own === true && quietUntil(auto, now) > now;
+}
+
 function nextPatrolTime(auto: RanchAutomationConfig, friends: boolean, now: number, dueAt = Infinity): number {
     const [min, max] = ranchPatrolBounds(auto, friends);
     const interval = min + Math.floor(Math.random() * (max - min + 1));
@@ -475,7 +480,7 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
 
                 if (isRanchMarketEnabled(auto) && marketCheckPending) completedPhases.delete('market-organic');
                 await phase('market-organic', async () => {
-                    if (!isRanchMarketEnabled(getAutomation())) return;
+                    if (!isRanchMarketEnabled(getAutomation()) || isOwnQuietInventoryOnly(getAutomation())) return;
                     const stockReady = MARKET_EXCHANGES.some(({ key, currencyId, minBalance }) => {
                         const stock = available(currencyId);
                         return enabled(key) && stock >= minBalance && stock > (lastMarketBalances.get(currencyId) ?? 0n);
@@ -540,7 +545,7 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                 }
 
                 await phase('upgrade', async () => {
-                    if (enabled('ranch_upgrade')) {
+                    if (enabled('ranch_upgrade') && !isOwnQuietInventoryOnly(getAutomation())) {
                         for (const facility of snapshot(raw).facilities) {
                             const end = facility.upgradeEndTime < 100_000_000_000 ? facility.upgradeEndTime * 1000 : facility.upgradeEndTime;
                             if (facility.active && facility.upgradeState && (facility.upgradeState === 2 || end <= getServerTimeSec() * 1000)) {
@@ -611,7 +616,7 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                         if (vacancies(quantity(pen.instance_id)) === 0) continue;
                         if ((!bagFirst || await placeCubs(pen)) && vacancies(quantity(pen.instance_id)) > 0) purchasePens.push(pen);
                     }
-                    if (purchasePens.length) await phase('buy', async () => {
+                    if (purchasePens.length && !isOwnQuietInventoryOnly(getAutomation())) await phase('buy', async () => {
                         checkpoint();
                         const rotation = rotating ? openStockingRotation(options.accountKey || '') : null;
                         const shop = await catalog(raw, 5);
@@ -643,7 +648,7 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                             let room = original.capacity - original.feed_machine.feed_count;
                             if (room <= 0 || original.feed_machine.feed_count * 100 > original.capacity * auto.ranch_grass_threshold_percent) continue;
                             let stock = Math.max(0, Number(available(7001)));
-                            if (stock < room && enabled('ranch_grass_buy')) {
+                            if (stock < room && enabled('ranch_grass_buy') && !isOwnQuietInventoryOnly(getAutomation())) {
                                 const shop = await catalog(raw, 6);
                                 const good = shop.goods.find((g: any) => g.available && g.reward.id === 7001 && g.reward.count === '1' && g.price.id === 1007 && BigInt(g.price.count) > 0n);
                                 if (good) {
@@ -697,7 +702,7 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                     await act('ranch_feed_organic', 'feed', { all: true, bucketType: 1 });
                 });
                 await phase('shine-research', async () => {
-                    if (!ownAllowed(getAutomation()) || !enabled('ranch_shine_research')) return;
+                    if (!ownAllowed(getAutomation()) || !enabled('ranch_shine_research') || isOwnQuietInventoryOnly(getAutomation())) return;
                     checkpoint();
                     try {
                         const lab = await getLab(raw);

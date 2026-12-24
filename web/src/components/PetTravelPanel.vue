@@ -44,7 +44,7 @@ const travelTab = computed({
 
 const companionTab = ref<'sent' | 'received'>('sent')
 const companionRows = computed(() => [...(data.value?.invites?.[companionTab.value] || [])].sort((a, b) => Number(!!b.panelOnline) - Number(!!a.panelOnline)))
-const selectedCompanion = ref<{ uid: string, inviteCode: string, nickname: string, durationMin: number } | null>(null)
+const selectedCompanion = ref<{ uid: string, inviteCode: string, companionFlag: number, nickname: string, durationMin: number } | null>(null)
 const dogId = ref<string | number>('')
 const foodId = ref<string | number>('')
 const toyId = ref<string | number>('0')
@@ -209,9 +209,11 @@ function canDeployDog(dog: any) {
 function joinCompanion(invite: any) {
   if (!invite?.uid || !invite?.inviteCode)
     return
+  const rawState = Number(invite.state)
   selectedCompanion.value = {
     uid: String(invite.uid),
     inviteCode: String(invite.inviteCode),
+    companionFlag: Number.isFinite(rawState) && rawState > 0 ? Math.floor(rawState) : 1,
     nickname: String(invite.nickname || invite.uid),
     durationMin: Number(invite.durationMin || 0) || Math.ceil(Number(invite.durationSec || 0) / 60),
   }
@@ -231,6 +233,7 @@ function queueDepart() {
   }
   if (selectedCompanion.value) {
     body.companionUid = selectedCompanion.value.uid
+    body.companionFlag = selectedCompanion.value.companionFlag
     body.inviteCode = selectedCompanion.value.inviteCode
   }
   if (foodSupply.value.missing) {

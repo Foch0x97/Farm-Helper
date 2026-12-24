@@ -14,6 +14,7 @@ message DecorDropState {
     int32 pending_count = 1;
     int32 cycle_count = 2;
     int64 next_drop_at_ms = 3;
+    int64 drop_cycle_ms = 4;
 }
 
 message DecorEntry {

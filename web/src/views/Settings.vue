@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ReleasesSummary, RollbackReleaseItem } from '@/components/settings/ReleaseRollbackPanel.vue'
+import type { SeedCatalogEntry } from '@/utils/planting-strategy'
 import { NButton } from 'naive-ui/es/button'
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
@@ -11,6 +12,7 @@ import ConfirmModal from '@/components/ConfirmModal.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import AutomationSettingsForm from '@/components/settings/AutomationSettingsForm.vue'
 import BagSeedPriorityItem from '@/components/settings/BagSeedPriorityItem.vue'
+import HarvestLinkSettings from '@/components/settings/HarvestLinkSettings.vue'
 import PanelUsersSettings from '@/components/settings/PanelUsersSettings.vue'
 import PlantingOverridesSettings from '@/components/settings/PlantingOverridesSettings.vue'
 import QqGatewaySettings from '@/components/settings/QqGatewaySettings.vue'
@@ -43,6 +45,12 @@ import {
   normalizeMysteryShopSeedIds,
   normalizeMysteryShopSeedTiers,
 } from '@/utils/mystery-shop'
+import {
+  BAG_FALLBACK_STRATEGY_OPTIONS,
+  buildPreferredSeedOptions,
+  mergeSeedCatalog,
+  PLANTING_STRATEGY_OPTIONS,
+} from '@/utils/planting-strategy'
 
 const fertilizerLandTypeOptions = [
   { label: '蓝晶土地', value: 'blue-crystal' },
@@ -317,11 +325,15 @@ interface SeedOptionItem {
   price: number
   locked?: boolean
   soldOut?: boolean
+  plantSize?: number
 }
 
 const seedOptions = ref<SeedOptionItem[]>([])
+const catalogSeeds = ref<SeedCatalogEntry[]>([])
 const seedOptionsRevision = ref(0)
 const strategySaving = ref(false)
+let catalogSeedsLoaded = false
+let catalogSeedsLoadingPromise: Promise<void> | null = null
 let strategyLoadRevision = 0
 let seedOptionsRequestRevision = 0
 let bagSeedsRequestRevision = 0
@@ -331,6 +343,29 @@ let bagSeedsRequestAccountId = ''
 let bagSeedsLoadedAccountId = ''
 let bagSortRequestRevision = 0
 let previewRequestRevision = 0
+
+async function ensureCatalogSeedsLoaded() {
+  if (catalogSeedsLoaded)
+    return
+  if (catalogSeedsLoadingPromise)
+    return catalogSeedsLoadingPromise
+  catalogSeedsLoadingPromise = (async () => {
+    try {
+      const { data } = await api.get('/api/config/seeds', { skipErrorToast: true } as any)
+      if (data?.ok && Array.isArray(data.data)) {
+        catalogSeeds.value = data.data
+        catalogSeedsLoaded = true
+      }
+    }
+    catch {
+      // 目录拉取失败时保留商店与背包种子列表
+    }
+    finally {
+      catalogSeedsLoadingPromise = null
+    }
+  })()
+  return catalogSeedsLoadingPromise
+}
 
 // 游戏本地配置的种子名称（seedId -> name），与后端 getBagSeeds 的名称来源（Plant.json）同源。
 const plantNameBySeedId = ref(new Map<number, string>())
@@ -371,25 +406,7 @@ const localStrategySettings = ref({
   friendStealQuietHours: { enabled: false, start: '23:00', end: '07:00' },
 })
 
-const plantingStrategyOptions = [
-  { label: '优先种植种子', value: 'preferred' },
-  { label: '最高等级作物', value: 'level' },
-  { label: '最大经验/时', value: 'max_exp' },
-  { label: '最大普通肥经验/时', value: 'max_fert_exp' },
-  { label: '最大净利润/时', value: 'max_profit' },
-  { label: '最大普通肥净利润/时', value: 'max_fert_profit' },
-  { label: '背包种子优先', value: 'bag_priority' },
-  { label: '背包智能比较（活动>经验>金币）', value: 'bag_smart' },
-]
-
-const BAG_FALLBACK_STRATEGY_OPTIONS = [
-  { label: '最高等级作物', value: 'level' },
-  { label: '最大经验/时', value: 'max_exp' },
-  { label: '最大普通肥经验/时', value: 'max_fert_exp' },
-  { label: '最大净利润/时', value: 'max_profit' },
-  { label: '最大普通肥净利润/时', value: 'max_fert_profit' },
-  { label: '优先种植种子', value: 'preferred' },
-]
+const plantingStrategyOptions = PLANTING_STRATEGY_OPTIONS
 
 interface BagSeedItem {
   seedId: number
@@ -744,7 +761,7 @@ function dropBagSeed(seedId: number, event: DragEvent) {
 
 watch(() => [localStrategySettings.value.plantingStrategy, currentAccountId.value] as const, ([strategy, accountId], previous) => {
   if (
-    strategy === 'bag_priority'
+    (strategy === 'bag_priority' || strategy === 'preferred')
     && accountId
     && isAccountConnected(accountId)
     && (previous?.[0] !== strategy || previous?.[1] !== accountId)
@@ -753,15 +770,18 @@ watch(() => [localStrategySettings.value.plantingStrategy, currentAccountId.valu
   }
 }, { immediate: true })
 
-const preferredSeedOptions = computed(() => {
-  const options: { label: string, value: number, disabled?: boolean }[] = [{ label: '自动选择', value: 0, disabled: false }]
-  options.push(...seedOptions.value.map(seed => ({
-    label: `${seed.requiredLevel}级 ${seed.name} (${seed.price}金)`,
-    value: seed.seedId,
-    disabled: seed.locked || seed.soldOut,
-  })))
-  return options
-})
+const allPlantableSeeds = computed(() =>
+  mergeSeedCatalog(seedOptions.value, catalogSeeds.value, bagSeeds.value),
+)
+
+const preferredSeedOptions = computed(() =>
+  buildPreferredSeedOptions(
+    seedOptions.value,
+    catalogSeeds.value,
+    bagSeeds.value,
+    Number(localStrategySettings.value.preferredSeedId || 0),
+  ),
+)
 
 const strategyPreviewLabel = ref<string | null>(null)
 
@@ -770,8 +790,9 @@ watch(() => [
   localStrategySettings.value.bagSeedFallbackStrategy,
   localStrategySettings.value.preferredSeedId,
   seedOptionsRevision.value,
+  catalogSeeds.value.length,
   currentAccountId.value,
-] as const, async ([plantingStrategy, fallbackStrategy, preferredSeedId, , accountId]) => {
+] as const, async ([plantingStrategy, fallbackStrategy, preferredSeedId, , , accountId]) => {
   const currentSeeds = seedOptions.value
   const requestRevision = ++previewRequestRevision
   let strategy = plantingStrategy
@@ -786,8 +807,10 @@ watch(() => [
   if (strategy === 'bag_priority') {
     strategy = fallbackStrategy || 'level'
     if (strategy === 'preferred') {
-      const seed = preferredSeedId > 0 ? currentSeeds.find(item => item.seedId === preferredSeedId) : undefined
-      strategyPreviewLabel.value = seed ? `${seed.requiredLevel}级 ${seed.name}` : '未选择优先种子'
+      const seed = preferredSeedId > 0 ? allPlantableSeeds.value.find(item => item.seedId === preferredSeedId) : undefined
+      strategyPreviewLabel.value = seed
+        ? `${seed.requiredLevel > 0 ? `${seed.requiredLevel}级 ` : ''}${seed.name}`
+        : '未选择优先种子'
       return
     }
   }
@@ -877,8 +900,14 @@ async function loadStrategyData(accountId = currentAccountId.value) {
     return
   syncLocalStrategySettings()
   syncLocalAutomationSettings()
-  if (configuration.value && !inRanch.value && isAccountConnected(accountId))
-    await fetchSeedOptions(accountId)
+  if (configuration.value && !inRanch.value) {
+    void ensureCatalogSeedsLoaded()
+    if (isAccountConnected(accountId)) {
+      await fetchSeedOptions(accountId)
+      if (localStrategySettings.value.plantingStrategy === 'preferred' || localStrategySettings.value.plantingStrategy === 'bag_priority')
+        void fetchBagSeeds(accountId)
+    }
+  }
 }
 
 async function saveStrategySettings() {
@@ -938,7 +967,8 @@ watch(() => [
   if (!configuration.value || inRanch.value || !connected || !accountId || String(statusAccountId || '') !== String(accountId))
     return
   fetchSeedOptions(accountId)
-  if (localStrategySettings.value.plantingStrategy === 'bag_priority')
+  void ensureCatalogSeedsLoaded()
+  if (localStrategySettings.value.plantingStrategy === 'bag_priority' || localStrategySettings.value.plantingStrategy === 'preferred')
     fetchBagSeeds(accountId)
 })
 
@@ -1829,12 +1859,14 @@ onBeforeUnmount(() => {
                   v-if="localStrategySettings.plantingStrategy === 'preferred'"
                   v-model="localStrategySettings.preferredSeedId"
                   label="优先种植种子"
+                  filterable
                   :options="preferredSeedOptions"
                 />
                 <BaseSelect
                   v-else-if="localStrategySettings.plantingStrategy === 'bag_priority' && localStrategySettings.bagSeedFallbackStrategy === 'preferred'"
                   v-model="localStrategySettings.preferredSeedId"
                   label="优先种植种子"
+                  filterable
                   :options="preferredSeedOptions"
                   @change="handlePreferredSeedChange"
                 />
@@ -1949,7 +1981,7 @@ onBeforeUnmount(() => {
               v-model:region="localStrategySettings.twoByTwoRegion"
               :account-id="currentAccountId"
               :connected="isAccountConnected(currentAccountId)"
-              :seeds="seedOptions"
+              :seeds="allPlantableSeeds"
             />
             <StrategySettingsCard title="巡查间隔" icon="i-carbon-time" tone="blue">
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -2084,20 +2116,28 @@ onBeforeUnmount(() => {
             <p>{{ currentAccountId ? '账号设置加载失败，请切换账号或刷新页面重试' : '请先选择账号' }}</p>
           </div>
 
-          <AutomationSettingsForm
-            v-else
-            v-model="localAutomationSettings"
-            :saving="automationSaving"
-            :saving-all="bulkSaving && bulkSaveTarget === 'automation'"
-            :can-save-all="canBulkSaveAccounts"
-            :in-ranch="inRanch"
-            :account-id="currentAccountId"
-            :connected="isAccountConnected(currentAccountId)"
-            :fertilizer-land-type-options="fertilizerLandTypeOptions"
-            :fertilizer-options="fertilizerOptions"
-            @save="saveAutomationSettings"
-            @save-all="bulkSaveTarget = 'automation'"
-          />
+          <template v-else>
+            <AutomationSettingsForm
+              v-model="localAutomationSettings"
+              :saving="automationSaving"
+              :saving-all="bulkSaving && bulkSaveTarget === 'automation'"
+              :can-save-all="canBulkSaveAccounts"
+              :in-ranch="inRanch"
+              :account-id="currentAccountId"
+              :connected="isAccountConnected(currentAccountId)"
+              :fertilizer-land-type-options="fertilizerLandTypeOptions"
+              :fertilizer-options="fertilizerOptions"
+              @save="saveAutomationSettings"
+              @save-all="bulkSaveTarget = 'automation'"
+            />
+            <div v-if="!inRanch && currentAccountId" class="mt-4">
+              <HarvestLinkSettings
+                :account-id="currentAccountId"
+                :accounts="accounts"
+                @open-account="id => accountStore.selectAccount(id)"
+              />
+            </div>
+          </template>
         </div>
 
         <!-- 系统设置 -->

@@ -10,6 +10,8 @@ export interface Account {
   nick?: string;
   autoName?: boolean;
   gameGid?: number;
+  gid?: string;
+  sessionGeneration?: string;
   pendingWxIdentity?: boolean;
   ownerId?: string;
   createdAt: number;
