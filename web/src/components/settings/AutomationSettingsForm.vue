@@ -178,6 +178,12 @@ function selectModule(key: FarmModuleKey | RanchModuleKey) {
   }
 }
 
+const closeFriendItemOptions = [
+  { value: 0, label: '全部可用互动道具' },
+  { value: 6011, label: '小兔子' },
+  { value: 5005, label: '足球' },
+]
+
 const mysteryShopBuyTypes = computed<string[]>({
   get: () => {
     const raw = settings.value.automation.mystery_shop_buy_types
@@ -1066,30 +1072,51 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
                         <BaseSwitch v-model="settings.automation.close_friend_auto_place_item" label="向选定好友自动放互动道具" />
                       </div>
                     </div>
-                    <div class="auto-field-row">
-                      <div class="auto-field auto-field--sm">
-                        <BaseInput
-                          v-model.number="settings.automation.close_friend_auto_interval_minutes"
-                          label="密友巡查间隔（分钟）"
-                          type="number"
-                          min="5"
-                          max="1440"
-                        />
-                      </div>
-                      <div v-if="settings.automation.close_friend_auto_place_item" class="auto-field auto-field--lg">
-                        <BaseInput
-                          :model-value="closeFriendGidsText"
-                          label="放道具好友 GID 列表"
-                          autocomplete="off"
-                          :spellcheck="false"
-                          placeholder="输入好友 GID，逗号或空格分隔…"
-                          @update:model-value="updateCloseFriendGids"
-                        />
-                        <p class="auto-meta">
-                          已选定 <strong>{{ closeFriendTargetCount }}</strong> 位好友，留空不放道具。
-                        </p>
-                      </div>
+                    <div v-if="settings.automation.close_friend_auto_place_item" class="close-friend-targets">
+                      <BaseInput
+                        :model-value="closeFriendGidsText"
+                        label="指定好友 GID"
+                        autocomplete="off"
+                        :spellcheck="false"
+                        placeholder="输入好友 GID，逗号或空格分隔…"
+                        @update:model-value="updateCloseFriendGids"
+                      />
                     </div>
+                    <div class="close-friend-grid">
+                      <BaseInput
+                        v-model.number="settings.automation.close_friend_auto_interval_minutes"
+                        label="巡查间隔（分钟）"
+                        type="number"
+                        inputmode="numeric"
+                        :min="5"
+                        :max="1440"
+                      />
+                      <template v-if="settings.automation.close_friend_auto_place_item">
+                        <BaseSelect
+                          v-model="settings.automation.close_friend_auto_item_id"
+                          label="使用互动道具"
+                          :options="closeFriendItemOptions"
+                        />
+                        <BaseInput
+                          v-model.number="settings.automation.close_friend_auto_daily_limit"
+                          label="每日自动放置上限（0 不限）"
+                          type="number"
+                          inputmode="numeric"
+                          :min="0"
+                          :max="50"
+                        />
+                        <BaseInput
+                          v-model.number="settings.automation.close_friend_auto_reserve"
+                          label="每种道具库存保留（个）"
+                          type="number"
+                          inputmode="numeric"
+                          :min="0"
+                        />
+                      </template>
+                    </div>
+                    <p class="auto-meta">
+                      已选定 <strong>{{ closeFriendTargetCount }}</strong> 位好友，只处理指定好友并校验本周亲密度额度与库存保留；留空好友 GID 时不放道具。
+                    </p>
                   </div>
                 </div>
               </section>
@@ -1731,6 +1758,22 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
 .auto-pill.is-active {
   color: var(--ui-primary);
   background: var(--ui-primary-soft);
+}
+
+.close-friend-targets {
+  max-width: 560px;
+}
+
+.close-friend-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 220px));
+  gap: 12px 16px;
+}
+
+@media (max-width: 760px) {
+  .close-friend-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ==================== 响应式断点 ==================== */

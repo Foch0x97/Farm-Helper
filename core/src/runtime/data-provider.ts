@@ -209,6 +209,10 @@ function createDataProvider(options: DataProviderOptions) {
         startQingMeiBrew: (accountRef: string, ingredients: unknown) => callWorkerApi(resolveAccountRefId(accountRef), 'startQingMeiBrew', ingredients),
         continueQingMeiBrew: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'continueQingMeiBrew'),
         settleQingMeiBrew: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'settleQingMeiBrew'),
+        getWinterWishActivity: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getWinterWishActivity'),
+        drawWinterWish: (accountRef: string, count?: unknown) => callWorkerApi(resolveAccountRefId(accountRef), 'drawWinterWish', count),
+        exchangeWinterWishGoods: (accountRef: string, goodsId: unknown, count?: unknown) => callWorkerApi(resolveAccountRefId(accountRef), 'exchangeWinterWishGoods', goodsId, count),
+        operateWinterWishShare: (accountRef: string, action: unknown, input?: unknown) => callWorkerApi(resolveAccountRefId(accountRef), 'operateWinterWishShare', action, input),
         getFarmShops: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getFarmShops'),
         purchaseFarmShopProduct: (accountRef: string, shopId: unknown, goodsId: unknown, count: unknown, expectedOffer: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'purchaseFarmShopProduct', shopId, goodsId, count, expectedOffer)

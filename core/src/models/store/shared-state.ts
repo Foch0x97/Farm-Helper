@@ -149,6 +149,9 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         close_friend_auto_place_item: false,
         close_friend_auto_claim_reward: true,
         close_friend_auto_gids: [],
+        close_friend_auto_item_id: 0,
+        close_friend_auto_daily_limit: 0,
+        close_friend_auto_reserve: 0,
     },
     plantingStrategy: 'max_exp',
     preferredSeedId: 0,
@@ -655,8 +658,14 @@ function applyAutomationPatch(target: AutomationConfig, rawAutomation: Record<st
         } else if (['firework_auto_item_id', 'firework_auto_daily_limit', 'firework_auto_reserve'].includes(k)) {
             const value = Number(v);
             if (!Number.isSafeInteger(value) || value < 0 || value > (k === 'firework_auto_daily_limit' ? 20 : 1_000_000)
-                || k === 'firework_auto_item_id' && ![0, 6001, 6002].includes(value))
+                || k === 'firework_auto_item_id' && ![0, 6001, 6002, 6011].includes(value))
                 throw Object.assign(new Error('烟花自动互动设置无效'), { code: 'INVALID_CONFIG' });
+            (target as any)[k] = value;
+        } else if (['close_friend_auto_item_id', 'close_friend_auto_daily_limit', 'close_friend_auto_reserve'].includes(k)) {
+            const value = Number(v);
+            if (!Number.isSafeInteger(value) || value < 0 || value > (k === 'close_friend_auto_daily_limit' ? 50 : 1_000_000)
+                || k === 'close_friend_auto_item_id' && ![0, 5005, 6011].includes(value))
+                throw Object.assign(new Error('密友互动道具设置无效'), { code: 'INVALID_CONFIG' });
             (target as any)[k] = value;
         } else if (k === 'close_friend_auto_interval_minutes') {
             target.close_friend_auto_interval_minutes = normalizeCloseFriendAutoInterval(v);

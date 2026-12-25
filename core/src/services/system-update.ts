@@ -35,8 +35,26 @@ export interface PanelUpdateJobState {
     recentLines: string[];
 }
 
+export interface VersionInfo {
+    releaseVersion: string;
+    coreVersion: string;
+    webVersion: string;
+}
+
+export interface ReleaseCheckInfo {
+    status: 'idle' | 'up_to_date' | 'update_available' | 'offline';
+    latestVersion: string;
+    hasUpdate: boolean;
+    source: string;
+    releaseUrl: string;
+    checkedAt: number | null;
+    message: string;
+}
+
 export interface SystemUpdateStatus {
     mode: 'source' | 'docker' | 'binary' | 'unknown';
+    versionInfo: VersionInfo;
+    releaseCheck: ReleaseCheckInfo;
     gitSupported: boolean;
     unsupportedReason: string;
     applySupported: boolean;
@@ -80,7 +98,110 @@ export interface SystemUpdateServiceOptions {
     controlManaged?: boolean;
     spawnRunner?: typeof spawn;
     execGit?: (cwd: string, args: string[]) => Promise<string>;
+    fetchReleaseJson?: (url: string, timeoutMs: number) => Promise<any>;
     now?: () => number;
+    notifyDeps?: {
+        getOfflineReminder?: () => any;
+        addAdminInbox?: (input: { title: string; text: string; dedupeKey: string }) => string | null;
+        sendChannels?: (channels: any[], payload: { title: string; content: string }) => Promise<any>;
+    };
+}
+
+const RELEASE_PAGE_URL = 'https://github.com/Foch0x97/Farm-Helper/releases';
+const RELEASE_CHECK_TTL_MS = 6 * 60 * 60 * 1000;
+const RELEASE_FETCH_TIMEOUT_MS = 5000;
+
+function normalizeSemverTag(value: unknown): string {
+    const raw = String(value || '').trim();
+    const match = raw.match(/^v?(\d+\.\d+\.\d+)$/i);
+    return match ? `v${match[1]}` : '';
+}
+
+function compareSemver(a: string, b: string): number {
+    const na = normalizeSemverTag(a).slice(1).split('.').map(Number);
+    const nb = normalizeSemverTag(b).slice(1).split('.').map(Number);
+    if (na.length !== 3 || nb.length !== 3 || na.some(Number.isNaN) || nb.some(Number.isNaN)) return 0;
+    for (let i = 0; i < 3; i++) {
+        if (na[i] !== nb[i]) return na[i] > nb[i] ? 1 : -1;
+    }
+    return 0;
+}
+
+function readJsonSafe(filePath: string): any {
+    try {
+        if (fs.existsSync(filePath)) return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    } catch { /* ignore unreadable package manifest */ }
+    return null;
+}
+
+function readLocalVersionInfo(appRoot: string, repoRoot: string | null): VersionInfo {
+    const rootCandidates = [
+        repoRoot ? path.join(repoRoot, 'package.json') : '',
+        path.resolve(appRoot, '..', 'package.json'),
+        path.resolve(appRoot, 'package.json'),
+    ].filter(Boolean);
+    let releaseVersion = normalizeSemverTag(process.env.FARM_RELEASE_VERSION);
+    for (const candidate of rootCandidates) {
+        if (releaseVersion) break;
+        const pkg = readJsonSafe(candidate);
+        const normalized = normalizeSemverTag(pkg?.version);
+        if (normalized) releaseVersion = normalized;
+    }
+
+    const corePkg = readJsonSafe(path.join(appRoot, 'package.json'));
+    const coreVersion = String(corePkg?.version || '').trim();
+
+    const webCandidates = [
+        path.resolve(appRoot, '..', 'web', 'dist', 'version.json'),
+        path.resolve(appRoot, 'web', 'dist', 'version.json'),
+        path.resolve(appRoot, '..', 'web', 'package.json'),
+    ];
+    let webVersion = '';
+    for (const candidate of webCandidates) {
+        const meta = readJsonSafe(candidate);
+        const v = String(meta?.version || '').trim();
+        if (v) {
+            webVersion = v;
+            break;
+        }
+    }
+
+    return {
+        releaseVersion: releaseVersion || 'unknown',
+        coreVersion: coreVersion || 'unknown',
+        webVersion: webVersion || coreVersion || 'unknown',
+    };
+}
+
+async function defaultFetchReleaseJson(url: string, timeoutMs: number): Promise<any> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const response = await fetch(url, {
+            method: 'GET',
+            headers: {
+                Accept: 'application/json',
+                'User-Agent': 'Farm-Helper-UpdateCheck/1.0',
+            },
+            signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return await response.json();
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+function createIdleReleaseCheck(): ReleaseCheckInfo {
+    return {
+        status: 'idle',
+        latestVersion: '',
+        hasUpdate: false,
+        source: '',
+        releaseUrl: RELEASE_PAGE_URL,
+        checkedAt: null,
+        message: '',
+    };
 }
 
 function createUpdateError(message: string, statusCode = 400, code = 'SYSTEM_UPDATE_ERROR'): Error {
@@ -133,12 +254,127 @@ function resolveSourceRepoRoot(appRoot: string, explicitRoot?: string | null): s
 function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
     const now = options.now || Date.now;
     const execGit = options.execGit || defaultExecGit;
+    const fetchReleaseJson = options.fetchReleaseJson || defaultFetchReleaseJson;
     const spawnRunner = options.spawnRunner || spawn;
 
     let lastCheckedAt: number | null = null;
     let lastCheckError = '';
     let lastPulledAt: number | null = null;
+    let releaseCheckState: ReleaseCheckInfo = createIdleReleaseCheck();
     let operationLock: Promise<any> = Promise.resolve();
+
+    const checkLatestRelease = async (currentReleaseVersion: string, force = false): Promise<ReleaseCheckInfo> => {
+        const timestamp = now();
+        if (!force && releaseCheckState.checkedAt && (timestamp - releaseCheckState.checkedAt) < RELEASE_CHECK_TTL_MS) {
+            return { ...releaseCheckState };
+        }
+        const sources: Array<{ name: string; url: string }> = [];
+        const customUrl = String(process.env.FARM_UPDATE_CHECK_URL || '').trim();
+        if (customUrl) sources.push({ name: '自定义更新源', url: customUrl });
+        sources.push(
+            { name: 'jsDelivr CDN', url: 'https://cdn.jsdelivr.net/gh/Foch0x97/Farm-Helper@master/package.json' },
+            { name: 'Fastly CDN', url: 'https://fastly.jsdelivr.net/gh/Foch0x97/Farm-Helper@master/package.json' },
+            { name: 'GitHub Releases', url: 'https://api.github.com/repos/Foch0x97/Farm-Helper/releases/latest' },
+        );
+        for (const source of sources) {
+            try {
+                const payload = await fetchReleaseJson(source.url, RELEASE_FETCH_TIMEOUT_MS);
+                const latestVersion = normalizeSemverTag(payload?.tag_name || payload?.version);
+                if (!latestVersion) continue;
+                const hasUpdate = currentReleaseVersion !== 'unknown'
+                    && compareSemver(latestVersion, currentReleaseVersion) > 0;
+                releaseCheckState = {
+                    status: hasUpdate ? 'update_available' : 'up_to_date',
+                    latestVersion,
+                    hasUpdate,
+                    source: source.name,
+                    releaseUrl: RELEASE_PAGE_URL,
+                    checkedAt: timestamp,
+                    message: hasUpdate
+                        ? `发现新版本 ${latestVersion}（当前 ${currentReleaseVersion}），请按当前部署方式升级。`
+                        : `当前已是最新正式版本（${currentReleaseVersion}）。`,
+                };
+                if (hasUpdate) {
+                    await notifyAdminNewRelease(releaseCheckState, currentReleaseVersion).catch(() => {});
+                }
+                return { ...releaseCheckState };
+            } catch {
+                // 网络受限或源不可达时自动尝试下一个源
+            }
+        }
+        releaseCheckState = {
+            status: 'offline',
+            latestVersion: '',
+            hasUpdate: false,
+            source: '',
+            releaseUrl: RELEASE_PAGE_URL,
+            checkedAt: timestamp,
+            message: '当前网络暂无法连接更新源，不影响面板正常使用，可稍后重试或手动前往 GitHub / Docker Hub 查看新版本。',
+        };
+        return { ...releaseCheckState };
+    };
+
+    const notifyAdminNewRelease = async (check: ReleaseCheckInfo, currentReleaseVersion: string): Promise<{ inboxed: boolean; pushed: boolean }> => {
+        if (!check.hasUpdate || !check.latestVersion) return { inboxed: false, pushed: false };
+        const title = `发现新版本 ${check.latestVersion}`;
+        const text = `当前版本 ${currentReleaseVersion}，最新版本 ${check.latestVersion}（来源：${check.source || '官方源'}）。请按当前部署方式升级，详情见 ${check.releaseUrl}`;
+        const dedupeKey = `system-update:${check.latestVersion}`;
+
+        let addedId: string | null = null;
+        if (options.notifyDeps?.addAdminInbox) {
+            addedId = options.notifyDeps.addAdminInbox({ title, text, dedupeKey });
+        } else {
+            const { ADMIN_OWNER_ID } = require('../models/panel-users');
+            const { panelNotifications } = require('../models/panel-notifications');
+            addedId = panelNotifications.add(ADMIN_OWNER_ID, {
+                accountId: 'system',
+                type: 'event',
+                eventType: 'systemUpdate',
+                title,
+                text,
+                dedupeKey,
+            });
+        }
+        if (!addedId) return { inboxed: false, pushed: false };
+
+        const { normalizeNotificationTypes } = require('../config/notification-types');
+        const cfg = options.notifyDeps?.getOfflineReminder
+            ? options.notifyDeps.getOfflineReminder()
+            : require('../models/store').getOfflineReminder?.();
+        const pushEnabled = normalizeNotificationTypes(cfg?.notificationTypes).systemUpdate === true;
+        if (!pushEnabled) return { inboxed: true, pushed: false };
+
+        const { readPushChannels } = require('../config/push-channels');
+        const targets = readPushChannels(cfg || {}).filter((entry: any) => entry.enabled);
+        if (!targets.length) return { inboxed: true, pushed: false };
+
+        if (options.notifyDeps?.sendChannels) {
+            await options.notifyDeps.sendChannels(targets, { title, content: text });
+        } else {
+            const { sendPushChannels, sendPushooMessage } = require('./push');
+            await sendPushChannels(targets, { title, content: text }, sendPushooMessage);
+        }
+        return { inboxed: true, pushed: true };
+    };
+
+    const startReleaseMonitor = () => {
+        if (process.env.NODE_ENV === 'test') return () => {};
+        const runSilentCheck = async () => {
+            try {
+                const envInfo = await detectEnv();
+                const versionInfo = readLocalVersionInfo(envInfo.paths.appRoot, envInfo.repoRoot);
+                await checkLatestRelease(versionInfo.releaseVersion, false);
+            } catch { /* silent background check */ }
+        };
+        const initialTimer = setTimeout(() => { void runSilentCheck(); }, 30_000);
+        initialTimer.unref?.();
+        const intervalTimer = setInterval(() => { void runSilentCheck(); }, RELEASE_CHECK_TTL_MS);
+        intervalTimer.unref?.();
+        return () => {
+            clearTimeout(initialTimer);
+            clearInterval(intervalTimer);
+        };
+    };
 
     const withOpMutex = async <T>(fn: () => Promise<T>): Promise<T> => {
         const previous = operationLock;
@@ -420,9 +656,12 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
             });
         }
 
+        const versionInfo = readLocalVersionInfo(envInfo.paths.appRoot, envInfo.repoRoot);
         if (!envInfo.gitSupported || !envInfo.repoRoot) {
             return {
                 mode: envInfo.mode,
+                versionInfo,
+                releaseCheck: { ...releaseCheckState },
                 gitSupported: false,
                 unsupportedReason: envInfo.unsupportedReason,
                 applySupported: false,
@@ -443,11 +682,11 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
                 aheadCount: 0,
                 dirtyFiles: [],
                 incomingCommits: [],
-                canCheck: false,
+                canCheck: !deployBusy,
                 canPull: false,
                 canApply: false,
                 deployBusy,
-                lastCheckedAt,
+                lastCheckedAt: releaseCheckState.checkedAt ?? lastCheckedAt,
                 lastCheckError,
                 lastPulledAt,
                 job,
@@ -507,6 +746,8 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
 
         return {
             mode: envInfo.mode,
+            versionInfo,
+            releaseCheck: { ...releaseCheckState },
             gitSupported: true,
             unsupportedReason: '',
             applySupported: envInfo.applySupported,
@@ -543,12 +784,18 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
 
     const runCheckUnlocked = async (): Promise<SystemUpdateStatus> => {
         const envInfo = await detectEnv();
+        const versionInfo = readLocalVersionInfo(envInfo.paths.appRoot, envInfo.repoRoot);
         if (!envInfo.gitSupported || !envInfo.repoRoot) {
-            throw createUpdateError(envInfo.unsupportedReason || '当前运行方式不支持检查更新', 400, 'UNSUPPORTED_ENVIRONMENT');
+            await checkLatestRelease(versionInfo.releaseVersion, true);
+            lastCheckedAt = now();
+            lastCheckError = '';
+            return getStatus(false);
         }
         const repo = await inspectRepoLocal(envInfo.repoRoot);
         if (repo.detached || !repo.upstream || !repo.remote) {
-            throw createUpdateError('当前分支未关联远程跟踪分支，或处于游离 HEAD 状态', 400, 'NO_UPSTREAM');
+            await checkLatestRelease(versionInfo.releaseVersion, true);
+            lastCheckedAt = now();
+            return getStatus(true);
         }
         try {
             await execGit(envInfo.repoRoot, ['fetch', '--prune', repo.remote]);
@@ -557,8 +804,10 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
         } catch (err: any) {
             lastCheckedAt = now();
             lastCheckError = err?.message || '检查远程更新失败';
+            await checkLatestRelease(versionInfo.releaseVersion, true).catch(() => {});
             throw createUpdateError(`检查远程更新失败：${lastCheckError}`, 400, 'GIT_FETCH_FAILED');
         }
+        await checkLatestRelease(versionInfo.releaseVersion, true).catch(() => {});
         return getStatus(true);
     };
 
@@ -814,6 +1063,7 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
         rollbackRelease,
         deleteReleases,
         setBackupEnabled,
+        startReleaseMonitor,
     };
 }
 
@@ -828,4 +1078,5 @@ module.exports = {
     rollbackSystemRelease: (releaseId: unknown) => defaultSystemUpdateService.rollbackRelease(releaseId),
     deleteSystemReleases: (payload?: { releaseIds?: unknown; cleanOrphans?: unknown }) => defaultSystemUpdateService.deleteReleases(payload),
     setSystemBackupEnabled: (enabled: unknown) => defaultSystemUpdateService.setBackupEnabled(enabled),
+    startSystemUpdateMonitor: () => defaultSystemUpdateService.startReleaseMonitor(),
 };

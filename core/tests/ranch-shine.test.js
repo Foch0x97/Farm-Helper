@@ -31,6 +31,14 @@ test('闪耀装扮只允许背包里的未锁定成体，礼包与装扮位按�
     const view = await getShinePanel(bag);
     assert.equal(view.colors[0].percent, 3);
     assert.deepEqual(view.available.map(animal => animal.canPlace), [true, false, true]);
+    assert.deepEqual(view.available.map(animal => animal.locked), [false, true, false]);
+    // 面板返回的未放置成体即使 item_id 与背包物品 ID 不同或未在背包中出现，只要未锁定也可放置
+    const bagMismatch = { physical_items: [{ uid: '9007199254740997', id: 2060002, count: 1, is_locked: false },
+        { uid: 6, id: 2067003, count: 1, is_locked: true }] };
+    const viewMismatch = await getShinePanel(bagMismatch);
+    assert.deepEqual(viewMismatch.available.map(animal => animal.canPlace), [true, false]);
+    const viewPanelOnly = await getShinePanel({ physical_items: [] });
+    assert.deepEqual(viewPanelOnly.available.map(animal => animal.canPlace), [true, true]);
     await assert.rejects(planShineAction('shine-place', { uid: 6 }, bag), /不可放置/);
     const place = await planShineAction('shine-place', { uid: '9007199254740997' }, bag);
     assert.equal(place.payload.item_uid, '9007199254740997');

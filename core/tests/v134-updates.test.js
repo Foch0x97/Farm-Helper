@@ -6,6 +6,7 @@ const {
     DEFAULT_CLIENT_VERSION_UPDATED_AT,
     DEFAULT_WX_CLIENT_VERSION,
     DEFAULT_WX_CLIENT_VERSION_UPDATED_AT,
+    normalizeUserAgent,
     resolveClientVersion,
 } = require('../dist/config/config');
 const {
@@ -19,21 +20,27 @@ const { normalizeTravelDogStrategy } = require('../dist/config/travel-automation
 const { pickTripDog } = require('../dist/services/travel-auto');
 const { refreshWxCredentials, WxAuthorizationExpired } = require('../dist/services/wx-login/credentials');
 
-test('default QQ and WeChat client versions upgrade to 1.18.3.27_20261223 and supersede older defaults', () => {
-    assert.equal(DEFAULT_CLIENT_VERSION, '1.18.3.27_20261223');
-    assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.18.3.27_20261223');
-    assert.equal(DEFAULT_CLIENT_VERSION_UPDATED_AT, 1798014665000);
-    assert.equal(DEFAULT_WX_CLIENT_VERSION_UPDATED_AT, 1798014665000);
+test('default QQ and WeChat client versions upgrade to 1.18.3.29_20261223 and normalize NetType/VPN', () => {
+    assert.equal(DEFAULT_CLIENT_VERSION, '1.18.3.29_20261223');
+    assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.18.3.29_20261223');
+    assert.equal(DEFAULT_CLIENT_VERSION_UPDATED_AT, 1798110183000);
+    assert.equal(DEFAULT_WX_CLIENT_VERSION_UPDATED_AT, 1798110183000);
 
     // Users with previous default timestamps automatically upgrade
-    const upgradedQq = resolveClientVersion('1.18.2.25_20261218', 1797604560000, 'qq');
-    const upgradedWx = resolveClientVersion('1.18.2.25_20261218', 1797604560000, 'wx');
-    assert.equal(upgradedQq.clientVersion, '1.18.3.27_20261223');
-    assert.equal(upgradedWx.clientVersion, '1.18.3.27_20261223');
+    const upgradedQq = resolveClientVersion('1.18.3.27_20261223', 1798014665000, 'qq');
+    const upgradedWx = resolveClientVersion('1.18.3.27_20261223', 1798014665000, 'wx');
+    assert.equal(upgradedQq.clientVersion, '1.18.3.29_20261223');
+    assert.equal(upgradedWx.clientVersion, '1.18.3.29_20261223');
 
     // Explicit user override with newer timestamp is still respected
-    const custom = resolveClientVersion('1.19.0.0_20270101', 1798014665000 + 1000, 'wx');
+    const custom = resolveClientVersion('1.19.0.0_20270101', 1798110183000 + 1000, 'wx');
     assert.equal(custom.clientVersion, '1.19.0.0_20270101');
+
+    // UA NetType/VPN is normalized to NetType/WIFI
+    assert.equal(
+        normalizeUserAgent('MicroMessenger/8.0.54 NetType/VPN Language/zh_CN'),
+        'MicroMessenger/8.0.54 NetType/WIFI Language/zh_CN',
+    );
 });
 
 test('ranch_market_discount_pinecone defaults false and enables market checks only for pinecones', () => {

@@ -43,11 +43,11 @@ interface RuntimeConfig extends SystemConfig {
 // ============ 设备预设 ============
 
 // clientVersion 由 CONFIG.clientVersion 动态获取，不写死在预设中
-// 2026-12-24: QQ 与微信统一升级至 1.18.3.27_20261223，匹配最新客户端版本校验。
-const DEFAULT_CLIENT_VERSION = '1.18.3.27_20261223';
-const DEFAULT_CLIENT_VERSION_UPDATED_AT = 1798014665000;
-const DEFAULT_WX_CLIENT_VERSION = '1.18.3.27_20261223';
-const DEFAULT_WX_CLIENT_VERSION_UPDATED_AT = 1798014665000;
+// 2026-12-25: QQ 与微信统一升级至 1.18.3.29_20261223，匹配最新客户端版本校验。
+const DEFAULT_CLIENT_VERSION = '1.18.3.29_20261223';
+const DEFAULT_CLIENT_VERSION_UPDATED_AT = 1798110183000;
+const DEFAULT_WX_CLIENT_VERSION = '1.18.3.29_20261223';
+const DEFAULT_WX_CLIENT_VERSION_UPDATED_AT = 1798110183000;
 const DEFAULT_TIME_ZONE = 'Asia/Shanghai';
 
 function resolveClientVersion(savedVersion: unknown, savedUpdatedAt: unknown, platform = 'qq'): { clientVersion: string; clientVersionUpdatedAt: number } {
@@ -223,6 +223,12 @@ const CONFIG: RuntimeConfig = {
     adminPassword: process.env.ADMIN_PASSWORD,
 };
 
+function normalizeUserAgent(input: unknown): string {
+    const raw = String(input || '').trim();
+    const text = raw || DEFAULT_DEVICE_INFO.userAgent;
+    return text.replace(/\bNetType\/VPN\b/gi, 'NetType/WIFI');
+}
+
 function normalizeDeviceInfo(input: any): DeviceInfo {
     const src = (input && typeof input === 'object') ? input : {};
     return {
@@ -232,7 +238,7 @@ function normalizeDeviceInfo(input: any): DeviceInfo {
         network: String(src.network || DEFAULT_DEVICE_INFO.network).trim(),
         memory: String(src.memory || DEFAULT_DEVICE_INFO.memory).trim(),
         deviceId: String(src.deviceId || DEFAULT_DEVICE_INFO.deviceId).trim(),
-        userAgent: String(src.userAgent || DEFAULT_DEVICE_INFO.userAgent).trim(),
+        userAgent: normalizeUserAgent(src.userAgent),
     };
 }
 
@@ -332,6 +338,7 @@ module.exports = {
     getDevicePresets,
     getTimeZoneOptions,
     normalizeTimeZone,
+    normalizeUserAgent,
     resolveClientVersion,
     resolveClientVersionUpdatedAt,
     DEVICE_PRESETS,

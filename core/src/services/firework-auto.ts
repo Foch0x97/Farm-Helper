@@ -13,8 +13,9 @@ export async function runFireworkAutomation(config: any, overrides: any = {}) {
     for (const gid of [...new Set<string>((config.firework_auto_gids || []).map(String))]) {
         if (!/^[1-9]\d{4,19}$/.test(gid) || deps.quiet() || deps.blacklist().map(String).includes(gid)) continue;
         const inventory = await deps.read();
-        const items = (inventory.items || []).filter((item: any) => [6001, 6002].includes(Number(item.itemId))
-            && (!config.firework_auto_item_id || Number(item.itemId) === config.firework_auto_item_id)
+        const selectedItemId = Number(config.firework_auto_item_id) || 0;
+        const allowedIds = selectedItemId ? [selectedItemId].filter(id => [6001, 6002, 6011].includes(id)) : [6001, 6002];
+        const items = (inventory.items || []).filter((item: any) => allowedIds.includes(Number(item.itemId))
             && Number(item.count) > Number(config.firework_auto_reserve || 0))
             .sort((a: any, b: any) => (Number(a.nearestExpireTime) || Infinity) - (Number(b.nearestExpireTime) || Infinity));
         const item = items[0];

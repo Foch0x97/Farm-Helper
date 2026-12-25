@@ -118,6 +118,9 @@ export interface AutomationConfig extends RanchAutomationConfig {
   close_friend_auto_place_item?: boolean;
   close_friend_auto_claim_reward?: boolean;
   close_friend_auto_gids?: string[];
+  close_friend_auto_item_id?: number;
+  close_friend_auto_daily_limit?: number;
+  close_friend_auto_reserve?: number;
 }
 
 export interface IntervalConfig {

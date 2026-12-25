@@ -22,6 +22,9 @@ const CLOSE_FRIEND_AUTO_KEYS = [
     'close_friend_auto_enabled',
     'close_friend_auto_place_item',
     'close_friend_auto_claim_reward',
+    'close_friend_auto_item_id',
+    'close_friend_auto_daily_limit',
+    'close_friend_auto_reserve',
 ] as const;
 
 const claimedKeys = new Map<string, number>();
@@ -125,6 +128,7 @@ function resolveDeps(overrides: any = {}): any {
         getFriendInteractionItems: overrides.getFriendInteractionItems || interactionItems.getFriendInteractionItems,
         placeItem: overrides.placeItem || interactionItems.useFriendFarmInteractionItem,
         isInteractionLimitError: overrides.isInteractionLimitError || isInteractionLimitErrorLike,
+        budget: overrides.budget,
         log: overrides.log || cfLog,
         sleep: overrides.sleep || sleep,
     };
@@ -205,23 +209,43 @@ export async function checkCloseFriendTick(automation: any = {}, overrides: any 
         if (gids.length === 0) {
             skipOnce('no-targets', '密友自动化未选定好友，跳过放道具');
         } else {
+            const selectedItemId = Number(automation?.close_friend_auto_item_id) || 0;
+            const dailyLimit = Math.max(0, Math.floor(Number(automation?.close_friend_auto_daily_limit) || 0));
+            const reserve = Math.max(0, Math.floor(Number(automation?.close_friend_auto_reserve) || 0));
+            const getBudget = () => (typeof deps.budget === 'function'
+                ? deps.budget()
+                : require('./automatic-spending').currentAutomaticSpending());
             let items: any[] = [];
             try {
                 const inventory = await deps.getFriendInteractionItems();
                 items = (Array.isArray(inventory?.items) ? inventory.items : [])
-                    .filter((item: any) => ![6001, 6002].includes(Number(item.itemId)) && String(item?.targetKind || '') === 'farm'
-                        && /^[1-9]\d*$/.test(String(item?.itemId ?? '')));
+                    .filter((item: any) => ![6001, 6002].includes(Number(item.itemId))
+                        && String(item?.targetKind || '') === 'farm'
+                        && /^[1-9]\d*$/.test(String(item?.itemId ?? ''))
+                        && (!selectedItemId || Number(item.itemId) === selectedItemId))
+                    .sort((a: any, b: any) => (Number(a.nearestExpireTime) || Infinity) - (Number(b.nearestExpireTime) || Infinity));
             } catch (error: any) {
                 summary.errors++;
                 deps.log(`互动道具库存读取失败：${error?.message || error}`, 'error', { action: 'read-items' });
             }
 
+            const remainingStock = new Map<string, number>(
+                items.map((item: any) => [String(item.itemId), Number(item?.count ?? 1)]),
+            );
+
+            let dailyLimitHit = false;
             for (const gid of gids) {
-                if (summary.placed >= CLOSE_FRIEND_AUTO_MAX_PLACEMENTS_PER_RUN) break;
+                if (dailyLimitHit || summary.placed >= CLOSE_FRIEND_AUTO_MAX_PLACEMENTS_PER_RUN) break;
                 for (const item of items) {
-                    if (summary.placed >= CLOSE_FRIEND_AUTO_MAX_PLACEMENTS_PER_RUN) break;
+                    if (dailyLimitHit || summary.placed >= CLOSE_FRIEND_AUTO_MAX_PLACEMENTS_PER_RUN) break;
                     const itemId = String(item.itemId);
                     const itemName = String(item?.name || itemId);
+                    const currentStock = remainingStock.get(itemId) ?? 0;
+                    if (currentStock <= reserve) {
+                        summary.skippedPlacements++;
+                        skipOnce(`reserve-${itemId}`, `「${itemName}」库存 ${currentStock} 未高于保留数 ${reserve}，跳过放置`);
+                        continue;
+                    }
 
                     try {
                         const weekly = await deps.fetchWeeklyIntimacy(gid, itemId);
@@ -238,9 +262,20 @@ export async function checkCloseFriendTick(automation: any = {}, overrides: any 
                     }
 
                     try {
-                        const result = await deps.placeItem(gid, itemId, true);
+                        const runPlace = () => deps.placeItem(gid, itemId, true);
+                        const result = dailyLimit > 0
+                            ? await getBudget().spend({
+                                scope: 'close-friend-item',
+                                target: `${gid}:${itemId}`,
+                                costs: { item: 1 },
+                                balances: { item: currentStock },
+                                limits: { item: dailyLimit },
+                                reserves: { item: reserve },
+                            }, runPlace)
+                            : await runPlace();
                         if (Number(result?.successCount) > 0 || result?.ok === true) {
                             summary.placed++;
+                            remainingStock.set(itemId, Math.max(0, currentStock - 1));
                             deps.log(`已在 GID ${gid} 的农场放置「${itemName}」`, 'success', {
                                 gid, itemId, action: 'place-item',
                             });
@@ -257,6 +292,12 @@ export async function checkCloseFriendTick(automation: any = {}, overrides: any 
                         }
                         await pause(CLOSE_FRIEND_AUTO_STEP_SPACER_MS);
                     } catch (error: any) {
+                        if (error?.code === 'AUTO_SPENDING_BLOCKED') {
+                            dailyLimitHit = true;
+                            summary.skippedPlacements++;
+                            skipOnce('daily-limit', `密友互动道具已达每日放置上限（${dailyLimit} 个），今日暂不再放置`);
+                            break;
+                        }
                         if (deps.isInteractionLimitError(error)) {
                             summary.skippedPlacements++;
                             skipOnce(`limit-${gid}-${itemId}`, `GID ${gid} 的农场这类道具已达同时在场上限，跳过`);

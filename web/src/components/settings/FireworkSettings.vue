@@ -19,7 +19,12 @@ function updateTargets(value: string | number | undefined) {
   targets.value = String(value || '')
   auto.value.firework_auto_gids = [...new Set(targets.value.split(/[\s,，]+/).filter(id => /^[1-9]\d{4,19}$/.test(id)))]
 }
-const options = [{ value: 0, label: '优先使用临期烟花' }, { value: 6001, label: '烟花·玉兔望月' }, { value: 6002, label: '烟花·花好月圆' }]
+const options = [
+  { value: 0, label: '优先使用临期烟花' },
+  { value: 6001, label: '烟花·玉兔望月' },
+  { value: 6002, label: '烟花·花好月圆' },
+  { value: 6011, label: '小兔子' },
+]
 </script>
 
 <template>

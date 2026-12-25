@@ -102,3 +102,45 @@ test('密友自动化：未勾选好友时绝不放道具', async () => {
     assert.equal(res.placed, 0);
     assert.equal(placedCount, 0);
 });
+
+test('密友自动化：支持指定道具、每日上限与库存保留', async () => {
+    resetCloseFriendAutoState();
+    const placed = [];
+    let spentToday = 0;
+    const budget = {
+        spend: async (opts, fn) => {
+            if (opts.limits?.item > 0 && spentToday >= opts.limits.item) {
+                throw Object.assign(new Error('daily limit reached'), { code: 'AUTO_SPENDING_BLOCKED' });
+            }
+            spentToday += 1;
+            return fn();
+        },
+    };
+    const res = await checkCloseFriendTick({
+        close_friend_auto_enabled: true,
+        close_friend_auto_claim_reward: false,
+        close_friend_auto_place_item: true,
+        close_friend_auto_gids: ['1001', '1002', '1003'],
+        close_friend_auto_item_id: 6011,
+        close_friend_auto_daily_limit: 2,
+        close_friend_auto_reserve: 1,
+    }, {
+        sleep: noopSleep,
+        log: () => {},
+        budget: () => budget,
+        getFriendInteractionItems: async () => ({
+            items: [
+                { itemId: '5005', name: '足球', targetKind: 'farm', count: 5 },
+                { itemId: '6011', name: '小兔子', targetKind: 'farm', count: 2 },
+            ],
+        }),
+        fetchWeeklyIntimacy: async () => ({ remaining: 10 }),
+        placeItem: async (gid, itemId) => {
+            placed.push(`${gid}:${itemId}`);
+            return { ok: true, successCount: 1 };
+        },
+    });
+    // 库存 2、保留 1 -> 最多只放 1 个 6011，不会误放 5005
+    assert.deepEqual(placed, ['1001:6011']);
+    assert.equal(res.placed, 1);
+});

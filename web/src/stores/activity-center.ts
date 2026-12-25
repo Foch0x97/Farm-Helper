@@ -3,11 +3,10 @@ import { computed, ref } from 'vue'
 import api from '@/api'
 import { formatClaimToast, formatExchangeToast } from '@/utils/reward-toast'
 
-export type ActivityTabKey = 'qingmei' | 'pet-travel' | 'travel' | 'constellation' | 'shop' | 'solar'
-export type ActivityGameplayKey = 'qingmei' | 'pet-travel' | 'stellar'
+export type ActivityTabKey = 'qingmei' | 'winterwish' | 'pet-travel' | 'travel' | 'constellation' | 'shop' | 'solar'
+export type ActivityGameplayKey = 'qingmei' | 'winterwish' | 'pet-travel' | 'stellar'
 export type ActivityVariant = 'blue' | 'violet' | 'gold' | 'green'
 export type ActivityRecord = Record<string, unknown>
-
 
 export interface ActivityDirectoryItemDto {
   id: string

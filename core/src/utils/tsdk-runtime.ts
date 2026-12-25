@@ -14,7 +14,7 @@ const TSDK_VERSION = 'v3.9.0.1797075610';
 const TSDK_SHA256 = '661c420379be59ff9b73602e3451e262b53203505f8be04c3127d363dcc0e68c';
 const TSDK_BUILDS = Object.freeze({
     qq: { file: 'tsdk.wasm', version: TSDK_VERSION, sha256: TSDK_SHA256 },
-    wx: { file: 'tsdk-wx.wasm', version: 'v3.9.0.1798014665', sha256: 'abcf078d50669831aaf327ec3aa8a581a5e2a053c813747fc5cc1a7a612afc1c' },
+    wx: { file: 'tsdk-wx.wasm', version: 'v3.9.0.1798110183', sha256: '1e4294c22c8944ac2adf245acfc73636caa36d4edf463b0f92def736989c4aa6' },
 });
 const MINI_PROGRAM_APP_IDS = Object.freeze({
     qq: '1112386029',

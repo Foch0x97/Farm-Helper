@@ -1066,6 +1066,9 @@ const defaultTravelAutomation = {
   close_friend_auto_place_item: false,
   close_friend_auto_claim_reward: true,
   close_friend_auto_gids: [] as string[],
+  close_friend_auto_item_id: 0,
+  close_friend_auto_daily_limit: 0,
+  close_friend_auto_reserve: 0,
 }
 
 const defaultFarmAutomation = {
@@ -1164,9 +1167,13 @@ function normalizeFarmAutomationFields(auto: Record<string, any>) {
   auto.daily_report_hour = normalizeInt(auto.daily_report_hour, 21, 0, 23)
   auto.rare_shop_daily_gold = normalizeInt(auto.rare_shop_daily_gold, 0, 0, 1_000_000_000)
   const fwItem = normalizeInt(auto.firework_auto_item_id, 0, 0, 1_000_000)
-  auto.firework_auto_item_id = [0, 6001, 6002].includes(fwItem) ? fwItem : 0
+  auto.firework_auto_item_id = [0, 6001, 6002, 6011].includes(fwItem) ? fwItem : 0
   auto.firework_auto_daily_limit = normalizeInt(auto.firework_auto_daily_limit, 1, 0, 20)
   auto.firework_auto_reserve = normalizeInt(auto.firework_auto_reserve, 0, 0, 1_000_000)
+  const cfItem = normalizeInt(auto.close_friend_auto_item_id, 0, 0, 1_000_000)
+  auto.close_friend_auto_item_id = [0, 5005, 6011].includes(cfItem) ? cfItem : 0
+  auto.close_friend_auto_daily_limit = normalizeInt(auto.close_friend_auto_daily_limit, 0, 0, 50)
+  auto.close_friend_auto_reserve = normalizeInt(auto.close_friend_auto_reserve, 0, 0, 1_000_000)
 }
 
 const localAutomationSettings = ref({
@@ -1387,8 +1394,26 @@ interface PanelUpdateJob {
   recentLines: string[]
 }
 
+interface VersionInfo {
+  releaseVersion: string
+  coreVersion: string
+  webVersion: string
+}
+
+interface ReleaseCheckInfo {
+  status: 'idle' | 'up_to_date' | 'update_available' | 'offline'
+  latestVersion: string
+  hasUpdate: boolean
+  source: string
+  releaseUrl: string
+  checkedAt: number | null
+  message: string
+}
+
 interface SystemUpdateState {
   mode: 'source' | 'docker' | 'binary' | 'unknown'
+  versionInfo?: VersionInfo
+  releaseCheck?: ReleaseCheckInfo
   gitSupported: boolean
   unsupportedReason: string
   applySupported: boolean
@@ -1503,6 +1528,12 @@ async function handleCheckSystemUpdates() {
         toast.info(`发现 ${data.data.behindCount} 个可拉取更新`)
       else if (data.data.needsApply)
         toast.info(data.data.updateHint)
+      else if (data.data.releaseCheck?.hasUpdate)
+        toast.info(data.data.releaseCheck.message || `发现新版本 ${data.data.releaseCheck.latestVersion}`)
+      else if (data.data.releaseCheck?.status === 'offline')
+        toast.info(data.data.releaseCheck.message || '当前网络暂无法连接更新源')
+      else if (!data.data.gitSupported)
+        toast.success(data.data.releaseCheck?.message || '当前已是最新正式版本')
       else
         toast.success('当前分支已是最新')
     }
@@ -1575,12 +1606,19 @@ const updateHeadline = computed<{ label: string, tone: 'busy' | 'pending' | 'war
     return { label: '', tone: 'muted' }
   if (status.job?.status === 'running' || status.deployBusy)
     return { label: '更新中', tone: 'busy' }
-  if (!status.gitSupported)
-    return { label: '不支持在线更新', tone: 'muted' }
   if (status.behindCount > 0)
     return { label: `${status.behindCount} 个可更新`, tone: 'pending' }
   if (status.needsApply)
     return { label: '待应用', tone: 'pending' }
+  if (status.releaseCheck?.hasUpdate)
+    return { label: `有新版 ${status.releaseCheck.latestVersion}`, tone: 'pending' }
+  if (!status.gitSupported) {
+    if (status.releaseCheck?.status === 'up_to_date')
+      return { label: '已是最新', tone: 'ok' }
+    if (status.releaseCheck?.status === 'offline')
+      return { label: '更新源暂不可达', tone: 'muted' }
+    return { label: status.versionInfo?.releaseVersion && status.versionInfo.releaseVersion !== 'unknown' ? status.versionInfo.releaseVersion : '离线版本', tone: 'muted' }
+  }
   if (status.dirtyFiles.length || status.aheadCount > 0)
     return { label: '本地有改动', tone: 'warn' }
   if (status.hostMaintenance)
@@ -2308,28 +2346,69 @@ onBeforeUnmount(() => {
                   </header>
 
                   <dl class="update-facts">
-                    <div class="update-fact">
-                      <dt>分支</dt>
+                    <div v-if="updateStatus.versionInfo" class="update-fact">
+                      <dt>发布版本</dt>
                       <dd class="update-fact__value font-mono">
-                        <span>{{ updateStatus.detached ? '游离 HEAD' : (updateStatus.branch || '-') }}</span>
-                        <span class="update-fact__muted" aria-label="跟踪">→</span>
-                        <span :class="{ 'update-fact__muted': !updateStatus.upstream }">{{ updateStatus.upstream || '未关联远程' }}</span>
+                        <span>{{ updateStatus.versionInfo.releaseVersion }}</span>
+                        <span class="update-fact__muted">
+                          Core {{ updateStatus.versionInfo.coreVersion }} · Web {{ updateStatus.versionInfo.webVersion }}
+                        </span>
                       </dd>
                     </div>
-                    <div class="update-fact">
-                      <dt>提交</dt>
-                      <dd class="update-fact__value" :title="updateStatus.commitSubject || undefined">
-                        <code class="update-fact__sha">{{ updateStatus.shortCommit || '-' }}</code>
-                        <span v-if="updateStatus.commitSubject" class="update-fact__subject">{{ updateStatus.commitSubject }}</span>
+                    <template v-if="updateStatus.gitSupported">
+                      <div class="update-fact">
+                        <dt>分支</dt>
+                        <dd class="update-fact__value font-mono">
+                          <span>{{ updateStatus.detached ? '游离 HEAD' : (updateStatus.branch || '-') }}</span>
+                          <span class="update-fact__muted" aria-label="跟踪">→</span>
+                          <span :class="{ 'update-fact__muted': !updateStatus.upstream }">{{ updateStatus.upstream || '未关联远程' }}</span>
+                        </dd>
+                      </div>
+                      <div class="update-fact">
+                        <dt>提交</dt>
+                        <dd class="update-fact__value" :title="updateStatus.commitSubject || undefined">
+                          <code class="update-fact__sha">{{ updateStatus.shortCommit || '-' }}</code>
+                          <span v-if="updateStatus.commitSubject" class="update-fact__subject">{{ updateStatus.commitSubject }}</span>
+                        </dd>
+                      </div>
+                    </template>
+                    <div v-else class="update-fact">
+                      <dt>运行方式</dt>
+                      <dd class="update-fact__value">
+                        {{ updateStatus.mode === 'docker' ? 'Docker 容器' : updateStatus.mode === 'binary' ? '独立可执行文件' : '标准部署' }}
                       </dd>
                     </div>
                     <div class="update-fact">
                       <dt>最近检查</dt>
                       <dd class="update-fact__value">
                         {{ formatUpdateTimestamp(updateStatus.lastCheckedAt) }}
+                        <span v-if="updateStatus.releaseCheck?.source" class="update-fact__muted">
+                          （{{ updateStatus.releaseCheck.source }}）
+                        </span>
                       </dd>
                     </div>
                   </dl>
+
+                  <div
+                    v-if="updateStatus.releaseCheck?.status === 'update_available'"
+                    class="update-notice update-notice--warn"
+                  >
+                    {{ updateStatus.releaseCheck.message }}
+                    <a
+                      :href="updateStatus.releaseCheck.releaseUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="ml-1 underline"
+                    >
+                      查看发布页
+                    </a>
+                  </div>
+                  <div
+                    v-else-if="updateStatus.releaseCheck?.status === 'offline'"
+                    class="update-notice update-notice--muted"
+                  >
+                    {{ updateStatus.releaseCheck.message }}
+                  </div>
 
                   <div v-if="!updateStatus.gitSupported" class="update-notice update-notice--muted">
                     {{ updateStatus.unsupportedReason }}

@@ -18,6 +18,7 @@ function parsePanel(panel: any) {
             slot: Number(entry.slot_index),
             uid: quantity(entry.item_uid),
             itemId: item.id,
+            animalId: Number(animal?.animal_id || 0),
             name: config?.name || item.name,
             image: item.image || (config ? itemDto({ id: config.product_item.id, count: 1 }).image : ''),
             color: Number(color?.color || 0),
@@ -25,6 +26,7 @@ function parsePanel(panel: any) {
             tier: Number(color?.tier || 0),
             pendingGifts: Number(entry.drop?.pending_count || 0),
             nextDropAt: Number(entry.drop?.next_drop_at_ms || 0),
+            fromPanel: true,
         };
     });
     return {
@@ -51,14 +53,19 @@ export async function getShinePanel(bag: any) {
         const product = item.item_detail.ranch_product;
         const dto = itemDto(item);
         state.available.push({
-            slot: 0, uid, itemId: dto.id, name: dto.name, image: dto.image,
+            slot: 0, uid, itemId: dto.id, animalId: Number(product.src_animal_id || 0), name: dto.name, image: dto.image,
             color: product.shine.color?.color ?? 0, score: product.shine.color?.score ?? 0, tier: product.shine.color?.tier ?? 0,
-            pendingGifts: 0, nextDropAt: 0,
+            pendingGifts: 0, nextDropAt: 0, fromPanel: false,
         });
     }
     state.available = state.available.map((entry: any) => {
         const item = stocks.get(entry.uid);
-        return { ...entry, canPlace: !!item && Number(item.id) === entry.itemId && !item.is_locked && BigInt(quantity(item.count)) > 0n };
+        const locked = Boolean(item?.is_locked);
+        const inBagUsable = !!item && !locked && BigInt(quantity(item.count)) > 0n
+            && (Number(item.id) === entry.itemId || entry.fromPanel === true || isShineAdult(item));
+        const canPlace = item ? inBagUsable : entry.fromPanel === true;
+        const { fromPanel: _fromPanel, ...rest } = entry;
+        return { ...rest, locked, canPlace };
     });
     return state;
 }
@@ -85,7 +92,7 @@ export async function planShineAction(action: string, input: any, bag: any) {
         if (!animal || state.placed.length >= state.limit) throw error('RANCH_STATE_CHANGED', '动物不可放置或装扮位已满');
         return {
             label: `放置${animal.name}`, route: 'shinePlace', payload: { item_uid: uid, panel_type: 1 },
-            marker: { uid, itemId: animal.itemId, slots: state.placed.map((entry: any) => entry.slot) },
+            marker: { uid, itemId: animal.itemId, animalId: animal.animalId || 0, slots: state.placed.map((entry: any) => entry.slot) },
         };
     }
     const slot = positiveCount(input.slot);
@@ -118,8 +125,14 @@ export function verifyShineAction(action: string, reply: any, plan: any): any[] 
         return reply.rewards;
     }
     if (action === 'shine-place') {
-        const created = reply.entries.find((entry: any) => entry.slot_index > 0 && Number(entry.item_id) === marker.itemId
-            && !marker.slots.includes(entry.slot_index) && (!Number(entry.item_uid) || quantity(entry.item_uid) === marker.uid));
+        const created = reply.entries.find((entry: any) => {
+            if (entry.slot_index <= 0 || marker.slots.includes(entry.slot_index)) return false;
+            const entryUid = quantity(entry.item_uid);
+            if (entryUid !== '0' && entryUid === marker.uid) return true;
+            if (Number(entry.item_id) === marker.itemId && (!Number(entry.item_uid) || entryUid === marker.uid)) return true;
+            const entryAnimalId = Number(entry.data?.items?.[0]?.detail?.animals?.[0]?.animal_id || 0);
+            return marker.animalId > 0 && entryAnimalId === marker.animalId;
+        });
         return created ? [] : null;
     }
     const recalled = reply.recalled.find((item: any) => Number(item.id) === marker.itemId && quantity(item.uid) !== '0');

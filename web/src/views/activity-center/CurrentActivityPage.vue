@@ -88,7 +88,12 @@ watch(accountId, (id) => {
 }, { immediate: true, flush: 'sync' })
 
 watch(data, (value) => {
-  for (const item of value?.ingredients || []) quantities.value[item.uid] ??= 1
+  for (const item of value?.ingredients || []) {
+    const maxCount = Math.max(1, Number(item.count) || 1)
+    const current = quantities.value[item.uid]
+    if (!current || current > maxCount)
+      quantities.value[item.uid] = maxCount
+  }
 })
 
 const endTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
@@ -116,7 +121,13 @@ const ingredients = computed(() => (data.value?.ingredients || [])
 function selectAllIngredients() {
   const available = data.value?.ingredients || []
   const allSelected = available.every((item: { uid: string }) => selected.value.includes(item.uid))
-  selected.value = allSelected ? [] : available.map((item: { uid: string }) => item.uid)
+  if (allSelected) {
+    selected.value = []
+    return
+  }
+  for (const item of available)
+    quantities.value[item.uid] = Math.max(1, Number(item.count) || 1)
+  selected.value = available.map((item: { uid: string }) => item.uid)
 }
 
 async function perform(path: string, body: any = {}) {

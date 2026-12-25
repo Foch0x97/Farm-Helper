@@ -720,10 +720,14 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                     try {
                         const decor = await getShinePanel(raw.bag);
                         if (!decor) return;
-                        const candidate = decor.available.filter((animal: any) => animal.canPlace)
-                            .sort((a: any, b: any) => b.tier - a.tier || b.score - a.score)[0];
-                        if (decor.placed.length < decor.limit && candidate)
-                            await act('ranch_shine_place', 'shine-place', { uid: candidate.uid });
+                        const candidates = decor.available.filter((animal: any) => animal.canPlace)
+                            .sort((a: any, b: any) => b.tier - a.tier || b.score - a.score);
+                        const slotsLeft = Math.max(0, decor.limit - decor.placed.length);
+                        if (slotsLeft > 0 && candidates.length > 0) {
+                            for (const candidate of candidates.slice(0, slotsLeft)) {
+                                await act('ranch_shine_place', 'shine-place', { uid: candidate.uid });
+                            }
+                        }
                         for (const animal of decor.placed) {
                             if (animal.pendingGifts > 0)
                                 await act('ranch_shine_claim', 'shine-claim', { slot: animal.slot });

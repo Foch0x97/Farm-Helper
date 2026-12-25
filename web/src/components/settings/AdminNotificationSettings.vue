@@ -17,6 +17,7 @@ const NOTIFICATION_TYPE_OPTIONS = [
   { key: 'dailyReport', label: '运行日报' },
   { key: 'mysteryArrival', label: '商人到货' },
   { key: 'mysteryPurchase', label: '商人购买' },
+  { key: 'systemUpdate', label: '版本更新' },
 ] as const
 
 const localOffline = ref(normalizeOfflineConfig())

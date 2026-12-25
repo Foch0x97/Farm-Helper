@@ -354,16 +354,19 @@ function createStellarActivityService(deps: any) {
     }
 
     function normalizeShopFromReply(seasonReply: any, shopActivity: any, reply: any, balances: Map<string, string> | null) {
+        const firstEntry = (value: any) => Array.isArray(value) ? (value[0] || null) : (value || null);
         const goods = Array.isArray(reply.data?.catalog?.goods) ? reply.data.catalog.goods : [];
         const currencyIds: string[] = Array.from(new Set<string>(goods
-            .map((entry: any) => int64String(entry?.cost?.item_id))
+            .map((entry: any) => int64String(firstEntry(entry?.cost)?.item_id))
             .filter((id: string) => id !== '0')));
         const balanceKnown = balances !== null;
         const activityId = int64String(reply.activity_id);
         const goodsDtos = goods.map((entry: any) => {
             const statusCode = int64String(entry.status);
-            const costId = int64String(entry?.cost?.item_id);
-            const costCount = int64String(entry?.cost?.count);
+            const firstCost = firstEntry(entry?.cost);
+            const firstItem = firstEntry(entry?.item);
+            const costId = int64String(firstCost?.item_id);
+            const costCount = int64String(firstCost?.count);
             const costValid = costId !== '0' && BigInt(costCount) > 0n;
             const exchangeable = costValid && !isExplicitlyUnavailableShopStatus(statusCode);
             const balance = balanceKnown ? BigInt(balances!.get(costId) || '0') : 0n;
@@ -375,19 +378,19 @@ function createStellarActivityService(deps: any) {
                 activityId,
                 name: bytesToText(entry.name),
                 category: bytesToText(entry.category),
-                item: itemDto(entry.item),
-                cost: itemDto(entry.cost),
+                item: itemDto(firstItem),
+                cost: itemDto(firstCost),
                 sortOrder: int64String(entry.sort_order),
-                resource: parseJsonText(entry.resource_json),
+                resource: parseJsonText(entry.desc ?? entry.resource_json),
                 statusCode,
-                owned: entry.owned === true,
+                owned: Boolean(entry.blocked_by_ownership) || entry.owned === true || Number(int64String(entry.owned)) > 0,
                 exchangeable,
                 soldOut: false,
                 balanceKnown,
                 maxExchangeCount,
                 maxExchangeCountKnown: balanceKnown,
-                qualityCode: int64String(entry.field_10),
-                field11Code: int64String(entry.field_11),
+                qualityCode: int64String(entry.background_type ?? entry.field_10),
+                field11Code: int64String(entry.restriction_type ?? entry.field_11),
             };
         });
         const exchangeableCount = goodsDtos.filter((entry: any) => entry.exchangeable).length;

@@ -88,6 +88,7 @@ pnpm dev
 | `FARM_DATA_DIR` | 见下表 | 自定义后端数据目录。 |
 | `FARM_RUNTIME_DIR` | 源码默认根目录 `runtime/` | 会话与部署运行目录，迁移时和数据一起保留。 |
 | `FARM_ADMIN_INITIAL_PASSWORD` | 由部署者设置 | 初始化管理员密码。 |
+| `FARM_UPDATE_CHECK_URL` | 空（自动使用内置多源降级） | 可选，自定义版本检查 JSON 地址，适用于网络受限环境。 |
 | `FARM_PANEL_PUBLIC_URL` | 空 | 重新登录通知使用的面板访问地址。 |
 | `LOG_LEVEL` | `info` | 后端日志级别。Compose 覆盖时加入服务的 `environment`。 |
 

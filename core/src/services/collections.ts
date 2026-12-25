@@ -2,7 +2,8 @@ export {};
 
 const { getItemById, getItemImageById } = require('../config/gameConfig');
 const fs = require('node:fs');
-const { getResourcePath } = require('../config/runtime-paths');
+const path = require('node:path');
+const { getResourcePath, getDataDir } = require('../config/runtime-paths');
 const config = (name: string) => JSON.parse(fs.readFileSync(getResourcePath('gameConfig', 'collections', `${name}.json`), 'utf8'));
 const seriesConfig = config('CollectionSeries');
 const itemConfig = config('CollectionItem');
@@ -132,6 +133,33 @@ function normalizeCollections(reply: any): any {
 }
 
 let pendingSnapshot: Promise<any> | null = null;
+let lastGoodSnapshot: any = null;
+
+function collectionCacheFile(): string {
+    const id = String(process.env.FARM_ACCOUNT_ID || 'default').replace(/[^\w.-]/g, '_') || 'default';
+    return path.join(getDataDir(), 'collections-cache', `${id}.json`);
+}
+
+function readCachedSnapshot(): any {
+    try {
+        const parsed = JSON.parse(fs.readFileSync(collectionCacheFile(), 'utf8'));
+        const data = parsed?.data ?? parsed;
+        return data && Array.isArray(data.series) ? data : null;
+    } catch {
+        return null;
+    }
+}
+
+function writeCachedSnapshot(snapshot: any): void {
+    try {
+        const file = collectionCacheFile();
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, JSON.stringify({ updatedAt: Date.now(), data: snapshot }));
+    } catch {
+        // 缓存写入失败不影响正常读取
+    }
+}
+
 async function readCollectionsReply(): Promise<any> {
     const { sendMsgAsync } = require('../utils/network');
     const { types } = require('../utils/proto');
@@ -141,9 +169,31 @@ async function readCollectionsReply(): Promise<any> {
 }
 
 function getCollectionsSnapshot(options: { fresh?: boolean } = {}): Promise<any> {
-    if (options.fresh) return readCollectionsReply().then(normalizeCollections);
+    if (options.fresh) {
+        return readCollectionsReply().then(normalizeCollections).then((snapshot) => {
+            lastGoodSnapshot = snapshot;
+            writeCachedSnapshot(snapshot);
+            return snapshot;
+        });
+    }
     if (pendingSnapshot) return pendingSnapshot;
-    const request = readCollectionsReply().then(normalizeCollections);
+    const request = readCollectionsReply()
+        .then(normalizeCollections)
+        .then((snapshot) => {
+            lastGoodSnapshot = snapshot;
+            writeCachedSnapshot(snapshot);
+            return snapshot;
+        })
+        .catch((error) => {
+            const cached = lastGoodSnapshot || readCachedSnapshot();
+            if (cached) {
+                try {
+                    require('../utils/utils').logWarn('藏品', `实时状态读取失败，沿用上次缓存：${error?.message || error}`);
+                } catch {}
+                return cached;
+            }
+            throw error;
+        });
     pendingSnapshot = request;
     request.finally(() => { if (pendingSnapshot === request) pendingSnapshot = null; }).catch(() => {});
     return request;

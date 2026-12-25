@@ -175,6 +175,9 @@ export interface AutomationConfig {
   close_friend_auto_place_item?: boolean
   close_friend_auto_claim_reward?: boolean
   close_friend_auto_gids?: string[]
+  close_friend_auto_item_id?: number
+  close_friend_auto_daily_limit?: number
+  close_friend_auto_reserve?: number
 }
 
 export interface IntervalsConfig {
@@ -253,6 +256,7 @@ export interface OfflineConfig {
     offline: boolean
     mysteryArrival: boolean
     mysteryPurchase: boolean
+    systemUpdate?: boolean
   }
   channel: string
   endpoint: string
@@ -391,7 +395,9 @@ export function normalizeOfflineConfig(config?: Partial<OfflineConfig>): Offline
     token,
     secret,
     channels,
-    notificationTypes: config?.notificationTypes ? { ...config.notificationTypes } : undefined,
+    notificationTypes: config?.notificationTypes
+      ? { ...config.notificationTypes, systemUpdate: config.notificationTypes.systemUpdate === true }
+      : undefined,
     title: typeof config?.title === 'string' ? config.title : '账号下线提醒',
     msg: typeof config?.msg === 'string' ? config.msg : '账号下线',
     offlineDeleteSec: Number.isFinite(parsedDeleteSec) && parsedDeleteSec >= 0 ? parsedDeleteSec : 0,

@@ -169,6 +169,8 @@ function startAdminServer(dataProvider: any): void {
     });
 
     ctx.server.once('close', closeWechatLogin);
+    const stopUpdateMonitor = require('../../services/system-update').startSystemUpdateMonitor();
+    ctx.server.once('close', stopUpdateMonitor);
 
     // Setup Socket.IO
     setupSocketIO(ctx);

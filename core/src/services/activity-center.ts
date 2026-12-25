@@ -15,6 +15,7 @@ const { buildActivityGameplayBindings, resolveActivityGameplays, isPetTravelActi
 const { reportActivityShare } = require('./share');
 const { createStellarActivityService } = require('./activity-center/stellar');
 const { createQingMeiActivityService } = require('./activity-center/qingmei');
+const { createWinterWishActivityService } = require('./activity-center/winter-wish');
 const {
     mergeConstellationStates,
     stateRecordKey,
@@ -323,6 +324,7 @@ function buildActivityDirectory(windows: any[], season: any, shop: any, solarTer
         const id = String(window?.id || '').trim();
         if (!id || isPetTravelActivity(window)) continue;
         const shareInstance = shareRewardInstances.find(entry => entry.activityId === id);
+        if ((shareInstance as any)?.hideInDirectory) continue;
         const placeholder = pendingContent.activities.find(entry => entry.activityIds.includes(id));
         const name = shareInstance?.title || String(window?.name || '').trim() || placeholder?.name || `活动 ${id}`;
         const startTime = Number(window?.beginTime) || 0;
@@ -458,14 +460,18 @@ function serializeActivityNode(entry: any) {
         endTime: int64Number(activity.end_time),
         settleStartTime: int64Number(activity.settle_start_time),
         rules: textContent(activity.extra),
-        goods: catalogGoods.map((goods: any) => ({
-            goodsId: int64String(goods.goods_id),
-            name: bytesToText(goods.name) || itemDto(goods.item).name,
-            item: itemDto(goods.item),
-            cost: itemDto(goods.cost),
-            owned: !!goods.owned,
-            status: int64String(goods.status),
-        })),
+        goods: catalogGoods.map((goods: any) => {
+            const firstItem = Array.isArray(goods.item) ? (goods.item[0] || null) : goods.item;
+            const firstCost = Array.isArray(goods.cost) ? (goods.cost[0] || null) : goods.cost;
+            return {
+                goodsId: int64String(goods.goods_id),
+                name: bytesToText(goods.name) || itemDto(firstItem).name,
+                item: itemDto(firstItem),
+                cost: itemDto(firstCost),
+                owned: Boolean(goods.blocked_by_ownership) || Number(int64String(goods.owned)) > 0,
+                status: int64String(goods.status),
+            };
+        }),
         tiers: growthTiers.map((tier: any) => ({
             id: int64Number(tier.tier_id),
             state: int64Number(tier.state),
@@ -597,6 +603,8 @@ function serializeMutation<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 
+const winterWishService = createWinterWishActivityService();
+
 const travelService = require('./activity-center/travel').createTravelService({
     types, sendMsgAsync, getBag, getBagItems, getServerTimeSec, getActivityWindows,
     int64String, int64Number, itemDto, businessError, serializeMutation,
@@ -604,6 +612,7 @@ const travelService = require('./activity-center/travel').createTravelService({
 
 module.exports = {
     ...travelService,
+    ...winterWishService,
     buildActivityDirectory,
     getActivityDirectorySnapshot,
     getRanchActivityDirectorySnapshot,

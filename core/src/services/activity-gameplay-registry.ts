@@ -1,4 +1,4 @@
-type ActivityDetailTarget = 'travel' | 'constellation' | 'shop' | 'solar' | 'qingmei';
+type ActivityDetailTarget = 'travel' | 'constellation' | 'shop' | 'solar' | 'qingmei' | 'winterwish';
 
 interface ActivityGameplayContext {
     season?: any;
@@ -65,6 +65,18 @@ const GAMEPLAY_ADAPTERS: readonly ActivityGameplayAdapter[] = [
             '2026121702',
             context.qingMei?.dailyActivityId,
             context.qingMei?.activityId,
+        ],
+    },
+    {
+        gameplayKey: 'winterwish',
+        detailTarget: 'winterwish',
+        priority: 70,
+        activityIds: () => [
+            '2026122200',
+            '2026122201',
+            '2026122202',
+            '2026122204',
+            '2026122205',
         ],
     },
 ];

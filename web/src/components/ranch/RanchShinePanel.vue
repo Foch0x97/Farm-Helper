@@ -32,6 +32,7 @@ interface Animal {
   tier: number
   score: number
   canPlace?: boolean
+  locked?: boolean
   pendingGifts: number
   nextDropAt: number
 }
@@ -316,9 +317,18 @@ async function confirmReplace() {
                   收回
                 </NButton>
               </template>
-              <NButton v-else size="small" type="primary" :disabled="disabled || replacing || !animal.canPlace || shine.placed.length >= shine.limit" @click="request('shine-place', { uid: animal.uid })">
-                放置
-              </NButton>
+              <template v-else>
+                <span v-if="animal.locked" class="shine-meta">已锁定，请先在牧场背包解锁</span>
+                <NButton
+                  size="small"
+                  type="primary"
+                  :disabled="disabled || replacing || !animal.canPlace || shine.placed.length >= shine.limit"
+                  :title="animal.locked ? '已锁定，请先在牧场背包解锁' : shine.placed.length >= shine.limit ? '装扮位已满' : ''"
+                  @click="request('shine-place', { uid: animal.uid })"
+                >
+                  放置
+                </NButton>
+              </template>
             </div>
           </li>
         </ul>

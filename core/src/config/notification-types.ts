@@ -4,6 +4,7 @@ export interface NotificationTypes {
     offline: boolean;
     mysteryArrival: boolean;
     mysteryPurchase: boolean;
+    systemUpdate?: boolean;
 }
 
 export interface PushNotification {
@@ -13,7 +14,7 @@ export interface PushNotification {
     content: string;
 }
 
-// 旧配置只在账号内选择商人提醒，全局默认放行以保留原有选择。
+// 旧配置只在账号内选择商人提醒，全局默认放行以保留原有选择；版本更新推送默认关闭，关闭时仅在通知中心展示。
 export function normalizeNotificationTypes(input?: Partial<NotificationTypes>): NotificationTypes {
     return {
         offline: input?.offline !== false,
@@ -21,5 +22,6 @@ export function normalizeNotificationTypes(input?: Partial<NotificationTypes>): 
         dailyReport: input?.dailyReport !== false,
         mysteryArrival: input?.mysteryArrival !== false,
         mysteryPurchase: input?.mysteryPurchase !== false,
+        systemUpdate: input?.systemUpdate === true,
     };
 }

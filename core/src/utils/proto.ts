@@ -387,6 +387,9 @@ async function loadProto(): Promise<void> {
     types.StartQingMeiBrewRequest = root.lookupType('gamepb.activitypb.StartQingMeiBrewRequest');
     types.ContinueQingMeiBrewRequest = root.lookupType('gamepb.activitypb.ContinueQingMeiBrewRequest');
     types.SettleQingMeiBrewRequest = root.lookupType('gamepb.activitypb.SettleQingMeiBrewRequest');
+    types.WinterWishOperateRequest = root.lookupType('gamepb.activitypb.WinterWishOperateRequest');
+    types.ShareRewardArk = root.lookupType('gamepb.activitypb.ShareRewardArk');
+    types.ShareRewardArkClickParam = root.lookupType('gamepb.activitypb.ShareRewardArkClickParam');
     types.ActivityOperateReply = root.lookupType('gamepb.activitypb.ActivityOperateReply');
     types.GetSeasonInfoRequest = root.lookupType('gamepb.seasonpb.GetSeasonInfoRequest');
     types.GetSeasonInfoReply = root.lookupType('gamepb.seasonpb.GetSeasonInfoReply');

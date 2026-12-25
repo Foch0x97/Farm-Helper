@@ -63,15 +63,28 @@ export async function checkRareShop(canRun: () => boolean, nowMs: number = Date.
         const balance = getBagItems(await getBag())
             .filter((entry: any) => Number(entry.id) === GOLD_ITEM_ID && !isItemLocked(entry))
             .reduce((sum: bigint, entry: any) => sum + BigInt(String(entry.count)), 0n);
+        const unitPrice = BigInt(item.price);
+        let maxAffordable = unitPrice > 0n ? Number(balance / unitPrice) : 0;
+        if (dailyGoldLimit > 0) {
+            const remainingBudget = BigInt(dailyGoldLimit) - spending.usage('rare-shop', '1001');
+            if (remainingBudget <= 0n) return;
+            maxAffordable = Math.min(maxAffordable, Number(remainingBudget / unitPrice));
+        }
+        const buyCount = Math.min(Number(item.remaining) || 0, maxAffordable);
+        if (buyCount < 1) continue;
+        const totalCost = unitPrice * BigInt(buyCount);
         try {
             await spending.spend({
-                scope: 'rare-shop', once: true, target: `${shop.nextRefreshTime}:${item.index}:${item.itemId}`,
-                costs: { '1001': item.price }, balances: { '1001': balance.toString() },
+                scope: 'rare-shop',
+                once: buyCount >= Number(item.remaining),
+                target: `${shop.nextRefreshTime}:${item.index}:${item.itemId}:${item.remaining}`,
+                costs: { '1001': totalCost.toString() },
+                balances: { '1001': balance.toString() },
                 limits: dailyGoldLimit > 0 ? { '1001': dailyGoldLimit } : undefined,
-            }, () => buySlot(item.index, 1, { ...item, nextRefreshTime: shop.nextRefreshTime }, active));
+            }, () => buySlot(item.index, buyCount, { ...item, nextRefreshTime: shop.nextRefreshTime }, active));
             consecutiveFailures = 0;
             nextRetryAtMs = 0;
-            log('商城', '已自动购买 1 颗稀有种子', { module: 'shop', event: '稀有商店', result: 'ok' });
+            log('商城', `已自动购买 ${buyCount} 颗稀有种子`, { module: 'shop', event: '稀有商店', result: 'ok' });
         } catch (cause: any) {
             if (cause.code === 'AUTO_SPENDING_BLOCKED' || cause.confirmedRejected === true) continue;
             if (NON_RETRYABLE_AD_CODES.has(String(cause.code || ''))) {

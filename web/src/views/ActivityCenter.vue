@@ -14,6 +14,7 @@ import ActivityDirectoryPage from './activity-center/ActivityDirectoryPage.vue'
 import ActivityGroupDetailPage from './activity-center/ActivityGroupDetailPage.vue'
 import CurrentActivityPage from './activity-center/CurrentActivityPage.vue'
 import StellarActivityPage from './activity-center/StellarActivityPage.vue'
+import WinterWishPage from './activity-center/WinterWishPage.vue'
 
 const props = withDefaults(defineProps<{ space?: 'farm' | 'ranch' }>(), { space: 'farm' })
 const router = useRouter()
@@ -120,6 +121,7 @@ onUnmounted(() => {
     @open="openActivity"
   />
   <CurrentActivityPage v-else-if="selectedActivity === 'qingmei'" @back="goBack" />
+  <WinterWishPage v-else-if="selectedActivity === 'winterwish'" @back="goBack" />
   <StellarActivityPage
     v-else-if="selectedActivity === 'stellar'"
     :entry-tab="stellarEntryTab"

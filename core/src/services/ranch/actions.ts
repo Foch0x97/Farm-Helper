@@ -175,8 +175,11 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
         const ranch = raw.cells.facilities.find((facility: any) => quantity(facility.instance_id) === ranchId)?.ranch;
         if (!animal || !ranch || ranch.husbandry_type !== (animal.husbandry_type === '窝' ? 1 : 2)) throw error('RANCH_ANIMAL_MISMATCH', '幼崽与窝或棚不匹配');
         if (count > ranch.capacity - ranch.animal_count) throw error('RANCH_FULL', '窝或棚的空位不足');
+        const giantCubItemId = !shine && animal.giantCubItemId === itemId ? itemId : 0;
         plan.payload = { items: Array.from({ length: count }, () => ({
-            ranch_inst_id: ranchId, animal_id: animal.id, giant_cub_item_id: animal.giantCubItemId,
+            ranch_inst_id: ranchId,
+            animal_id: animal.id,
+            giant_cub_item_id: giantCubItemId,
             ...(shine ? { shine_cub_item_id: itemId } : {}),
         })) };
         plan.costItems = [itemDto({ id: itemId, count })];
