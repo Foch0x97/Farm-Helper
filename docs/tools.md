@@ -1,17 +1,42 @@
 # 工具脚本
 
-`tools/` 收录游戏配置、图片下载、打包与运行校验脚本。下载脚本只使用 Node.js 内置模块。
+`tools/` 收录构建打包、部署运维、游戏资源同步与协议辅助脚本。所有脚本保持平铺路径以兼容现有部署脚本与发布流水线，命令默认在仓库根目录执行。
 
 ## 脚本索引
 
+### 构建与发版
+
+| 脚本 / 目录 | 用途 |
+| --- | --- |
+| `clean-dist.cjs` | 清理各工作区编译产物目录（`dist/`） |
+| `record-build.cjs` | 记录内核编译指纹与宿主版本信息 |
+| `package-release.cjs` | 打包 Linux x64 / macOS x64 / macOS arm64 独立可执行文件 |
+| `build-win-gui.cjs` + `win-launcher/` | 本地编译并封装 Windows 单文件无黑框图形化 `Farm-Helper.exe`（含内置运行环境、4 套材质与 Windows 原生通知桥接） |
+| `check-release-runtime.cjs` | 对独立可执行文件或 Docker 运行实例执行只读启动自检 |
+
+### 部署与运维
+
 | 脚本 | 用途 |
 | --- | --- |
-| `build-win-gui.cjs` | 编译并封装 Windows 单文件无黑框图形化 `Farm-Helper.exe`（含内置运行环境与 Windows 原生通知桥接） |
-| `download-game-config.js` | 从微信小程序 CDN 定位、下载并校验游戏 JSON 配置 |
-| `check-game-config.cjs` | 比对候选配置与仓库数据，校验差异及引用 |
-| `download-game-images.js` | 根据游戏配置和 Cocos manifest 下载准确的 PNG 资源 |
+| `service-control.mjs` | 源码部署启停、状态检查、在线更新与回滚核心控制器（由 `start.sh` / `stop.sh` / `status.sh` / `update.sh` / `rollback.sh` / `clean.sh` 调用） |
+| `state-backup.cjs` | 数据目录与运行状态的 AES-256-GCM 加密备份、校验与恢复 |
+| `copy-deployment.cjs` | 复制源码部署目录（排除临时运行锁与缓存文件） |
 
-所有命令均在仓库根目录执行。
+### 游戏配置与资源同步
+
+| 脚本 | 用途 |
+| --- | --- |
+| `download-game-config.js` | 从微信小程序 CDN 定位、下载并校验游戏 JSON 配置（仅用 Node.js 内置模块） |
+| `check-game-config.cjs` | 比对候选配置与仓库数据，校验主键、引用与数值差异 |
+| `download-game-images.js` | 根据游戏配置与 Cocos manifest 精确下载作物、物品与动物 PNG 资源 |
+| `download-mutant-images.js` | 下载变异果实与特殊状态图片资源 |
+
+### 协议与登录辅助
+
+| 脚本 | 用途 |
+| --- | --- |
+| `analyze-keepalive-capture.js` | 对保活与登录握手抓包执行脱敏协议兼容性对比（同时供后端单测复用） |
+| `wx-import-identity.cjs` | 从官方客户端抓包 HAR 导入微信扫码通道所需的设备指纹配置 |
 
 ## 发布产物验证
 
