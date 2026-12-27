@@ -14,7 +14,7 @@ const toast = useToastStore()
 const code = ref('')
 const busy = ref(false)
 const error = ref('')
-const history = ref<{ id: string, type: 'registration' | 'time' | 'quota', amount: number, suffix: string, redeemedAt: number, poolId?: string }[]>([])
+const history = ref<{ id: string, type: 'registration' | 'time' | 'quota', amount: number, quota?: number, suffix: string, redeemedAt: number, poolId?: string }[]>([])
 const freePools = ref<{ id: string, type: 'time' | 'quota', amount: number, remaining: number, claimed: number, perUser: number }[]>([])
 
 async function fetchHistory() {
@@ -106,7 +106,7 @@ async function redeem(poolId?: string) {
       </p>
       <ul v-else class="max-h-52 overflow-y-auto text-sm space-y-2">
         <li v-for="entry in history" :key="entry.id" class="flex flex-wrap justify-between gap-2">
-          <span>{{ entry.type === 'registration' ? `注册 · ${entry.amount} 天` : entry.type === 'time' ? `续期 ${entry.amount} 天` : `账号额度 +${entry.amount}` }} · {{ entry.poolId ? '免费领取' : entry.suffix }}</span>
+          <span>{{ entry.type === 'registration' ? `注册 · ${entry.amount} 天 · 额度 ${entry.quota ?? 1}` : entry.type === 'time' ? `续期 ${entry.amount} 天` : `账号额度 +${entry.amount}` }} · {{ entry.poolId ? '免费领取' : entry.suffix }}</span>
           <time class="text-gray-500">{{ new Date(entry.redeemedAt).toLocaleString() }}</time>
         </li>
       </ul>

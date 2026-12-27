@@ -184,7 +184,7 @@ async function poll(version: number) {
         accountStore.selectAccount(accountId.value)
         emit('saved', accountId.value)
       }
-      if (!props.renewalOnly)
+      if (!props.renewalNoticeId)
         void loadConfig().catch(() => undefined)
       if (result.data.data.startup !== 'failed') {
         toast.success('微信授权已保存')
@@ -252,7 +252,7 @@ async function start() {
   }
 }
 onMounted(async () => {
-  if (!props.renewalOnly) {
+  if (!props.renewalNoticeId) {
     try {
       await loadConfig(true)
     }
@@ -260,7 +260,7 @@ onMounted(async () => {
   }
   if (!disposed) {
     void start()
-    if (!props.renewalOnly)
+    if (!props.renewalNoticeId)
       void pollState()
   }
 })
@@ -313,7 +313,7 @@ onBeforeUnmount(() => {
         {{ status }}
       </p>
     </div>
-    <details v-if="!renewalOnly" class="wechat-reconnect-settings">
+    <details v-if="!renewalNoticeId" class="wechat-reconnect-settings" :open="!!accountId && !!state?.available">
       <summary class="cursor-pointer py-2 text-sm">
         自动重连设置
       </summary>
@@ -368,7 +368,14 @@ onBeforeUnmount(() => {
         刷新二维码
       </BaseButton>
       <div class="inline-flex shrink-0 items-center gap-2">
-        <BaseButton v-if="state?.available" variant="outline" :loading="retrying || retryPending" :disabled="retryBlocked" @click="retry">
+        <BaseButton
+          v-if="state?.available || (!!accountId && !renewalNoticeId)"
+          variant="outline"
+          :loading="retrying || retryPending"
+          :disabled="retryBlocked || !state?.available"
+          :title="!state?.available ? '当前账号尚无已保存的微信扫码授权，请先扫码登录' : '立即尝试重新连接'"
+          @click="retry"
+        >
           立即重连
         </BaseButton>
         <BaseButton variant="outline" @click="emit('close')">

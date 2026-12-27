@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { NButton } from 'naive-ui/es/button'
 import { computed, onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
-import BaseSelect from '@/components/ui/BaseSelect.vue'
 import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
 import { useToastStore } from '@/stores/toast'
 import { useUserStore } from '@/stores/user'
@@ -37,7 +35,6 @@ const localSystemConfig = ref({
   clientVersion: '',
   wxClientVersion: '',
   os: 'Windows',
-  timeZone: 'Asia/Shanghai',
   deviceInfo: { ...defaultDeviceInfo },
 })
 const defaultSystemConfig = ref({
@@ -45,19 +42,21 @@ const defaultSystemConfig = ref({
   clientVersion: '',
   wxClientVersion: '',
   os: 'Windows',
-  timeZone: 'Asia/Shanghai',
   deviceInfo: { ...defaultDeviceInfo },
 })
 const devicePresets = ref<any[]>([])
 const selectedPresetId = ref('')
-const timeZoneOptions = ref([
-  { label: '北京时间 / 上海（UTC+8）', value: 'Asia/Shanghai' },
-])
-const osOptions = [
-  { label: 'Windows', value: 'Windows' },
-  { label: 'iOS', value: 'iOS' },
-  { label: 'Android', value: 'Android' },
-]
+
+function inferOsFromSysSoftware(sysSoftware: string, fallback: string): string {
+  const text = String(sysSoftware || '').toLowerCase()
+  if (text.includes('ios') || text.includes('iphone') || text.includes('ipad'))
+    return 'iOS'
+  if (text.includes('android'))
+    return 'Android'
+  if (text.includes('win'))
+    return 'Windows'
+  return fallback || 'Windows'
+}
 
 function normalizeSystemConfig(source: any, fallback: any) {
   return {
@@ -65,7 +64,6 @@ function normalizeSystemConfig(source: any, fallback: any) {
     clientVersion: source?.clientVersion || fallback.clientVersion || '',
     wxClientVersion: source?.wxClientVersion || fallback.wxClientVersion || '',
     os: source?.os || 'Windows',
-    timeZone: source?.timeZone || fallback.timeZone || 'Asia/Shanghai',
     deviceInfo: source?.deviceInfo ? { ...fallback.deviceInfo, ...source.deviceInfo } : { ...fallback.deviceInfo },
   }
 }
@@ -100,12 +98,6 @@ async function loadSystemConfig() {
   try {
     const { data } = await api.get('/api/settings/system-config')
     if (data?.ok) {
-      if (Array.isArray(data.data.timeZones) && data.data.timeZones.length) {
-        timeZoneOptions.value = data.data.timeZones.map((option: any) => ({
-          label: String(option.label || option.value || ''),
-          value: String(option.value || 'Asia/Shanghai'),
-        }))
-      }
       defaultSystemConfig.value = normalizeSystemConfig(data.data.default, defaultSystemConfig.value)
       localSystemConfig.value = normalizeSystemConfig(data.data.current || data.data.default, defaultSystemConfig.value)
       savedSystemConfigSnapshot.value = JSON.stringify(localSystemConfig.value)
@@ -122,8 +114,10 @@ async function loadSystemConfig() {
 async function handleSaveSystemConfig() {
   systemConfigSaving.value = true
   try {
+    const inferredOs = inferOsFromSysSoftware(localSystemConfig.value.deviceInfo.sysSoftware, localSystemConfig.value.deviceInfo.os || localSystemConfig.value.os)
+    localSystemConfig.value.deviceInfo.os = inferredOs
     localSystemConfig.value.clientVersion = localSystemConfig.value.deviceInfo.clientVersion
-    localSystemConfig.value.os = localSystemConfig.value.deviceInfo.os
+    localSystemConfig.value.os = inferredOs
     const { data } = await api.post('/api/settings/system-config', localSystemConfig.value)
     if (data?.ok)
       savedSystemConfigSnapshot.value = JSON.stringify(localSystemConfig.value)
@@ -165,65 +159,51 @@ onMounted(() => Promise.all([loadSystemConfig(), loadDevicePresets()]))
 </script>
 
 <template>
-  <section class="farm-card rounded-lg p-4">
-    <SettingsSectionHeader title="运行环境" icon="i-carbon-settings-adjust" description="此面板用户的时区与设备参数，重新连接后生效" />
+  <section class="ui-card rounded-xl p-4 sm:p-5">
+    <SettingsSectionHeader title="运行环境" icon="i-carbon-settings-adjust" description="此面板用户的连接与设备参数，重新连接后生效" />
 
-    <div v-if="systemConfigLoading" class="py-8 text-center text-gray-500">
+    <div v-if="systemConfigLoading" class="py-8 text-center text-[var(--ui-muted)]">
       <span class="i-svg-spinners-90-ring-with-bg inline-block text-2xl" />
     </div>
-    <div v-else class="space-y-3">
-      <div v-if="devicePresets.length" class="border border-gray-200 rounded-lg bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-900/30">
-        <label class="mb-2 block text-sm text-gray-700 font-medium dark:text-gray-300">设备预设</label>
-        <div class="flex flex-wrap gap-2">
-          <NButton
-            v-for="preset in devicePresets"
-            :key="preset.id"
-            size="small"
-            :type="selectedPresetId === preset.id ? 'primary' : 'default'"
-            :secondary="selectedPresetId !== preset.id"
-            :title="preset.description"
-            @click="applyDevicePreset(preset.id)"
-          >
-            {{ preset.name }}
-          </NButton>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <BaseInput
-          v-if="userStore.userInfo?.role === 'admin'"
-          v-model="localSystemConfig.serverUrl"
-          label="服务器地址"
-          type="text"
-          placeholder="wss://..."
-        />
-        <div>
-          <BaseSelect
-            v-model="localSystemConfig.timeZone"
-            label="系统时区"
-            :options="timeZoneOptions"
+    <div v-else class="space-y-4">
+      <div
+        v-if="userStore.userInfo?.role === 'admin' || devicePresets.length"
+        class="grid grid-cols-1 items-stretch gap-4"
+        :class="{ 'lg:grid-cols-2': userStore.userInfo?.role === 'admin' && devicePresets.length }"
+      >
+        <div v-if="userStore.userInfo?.role === 'admin'" class="ui-subcard flex flex-col justify-between gap-3 p-4">
+          <BaseInput
+            v-model="localSystemConfig.serverUrl"
+            label="服务器地址"
+            type="text"
+            placeholder="wss://..."
           />
-          <p class="mt-1 text-xs text-gray-500 leading-relaxed dark:text-gray-400">
-            礼包、任务、安静时段和日志均以此时区为准。
+          <p class="m-0 text-xs text-[var(--ui-muted)] leading-relaxed">
+            游戏网关连接地址，通常保持默认即可。
           </p>
         </div>
-      </div>
 
-      <div class="grid grid-cols-1 gap-3">
-        <div class="border border-gray-200 rounded-lg bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-900/30">
-          <label class="mb-2 block text-sm text-gray-700 font-medium dark:text-gray-300">系统</label>
-          <div class="flex flex-wrap gap-2">
-            <NButton
-              v-for="option in osOptions"
-              :key="option.value"
-              size="small"
-              :type="localSystemConfig.deviceInfo.os === option.value ? 'primary' : 'default'"
-              :secondary="localSystemConfig.deviceInfo.os !== option.value"
-              @click="localSystemConfig.deviceInfo.os = option.value; localSystemConfig.os = option.value"
-            >
-              {{ option.label }}
-            </NButton>
+        <div v-if="devicePresets.length" class="ui-subcard flex flex-col justify-between gap-3 p-4">
+          <div>
+            <label class="mb-2 block text-sm text-[var(--ui-ink)] font-medium">设备预设</label>
+            <div class="flex flex-wrap gap-2">
+              <button
+                v-for="preset in devicePresets"
+                :key="preset.id"
+                type="button"
+                class="preset-chip"
+                :class="{ 'is-selected': selectedPresetId === preset.id }"
+                :aria-pressed="selectedPresetId === preset.id"
+                :title="preset.description"
+                @click="applyDevicePreset(preset.id)"
+              >
+                {{ preset.name }}
+              </button>
+            </div>
           </div>
+          <p class="m-0 text-xs text-[var(--ui-muted)] leading-relaxed">
+            选择预设会自动同步平台、系统版本、设备标识与 User-Agent。
+          </p>
         </div>
       </div>
 
@@ -273,7 +253,7 @@ onMounted(() => Promise.all([loadSystemConfig(), loadDevicePresets()]))
         />
       </div>
 
-      <div class="flex justify-end gap-2 border-t pt-3 dark:border-gray-700">
+      <div class="flex justify-end gap-2 border-t border-[var(--ui-border)] pt-3">
         <BaseButton variant="secondary" size="sm" :loading="systemConfigSaving" @click="handleResetSystemConfig">
           重置
         </BaseButton>
@@ -284,3 +264,35 @@ onMounted(() => Promise.all([loadSystemConfig(), loadDevicePresets()]))
     </div>
   </section>
 </template>
+
+<style scoped>
+.preset-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--glass-input);
+  color: var(--ui-ink);
+  font-size: 12.5px;
+  font-weight: var(--fw-500);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.preset-chip:hover:not(.is-selected) {
+  border-color: var(--ui-border-strong);
+  background: var(--ui-surface-strong);
+}
+
+.preset-chip.is-selected {
+  border-color: var(--ui-selected-border);
+  background: var(--ui-selected-bg);
+  color: var(--ui-selected-ink);
+  font-weight: var(--fw-600);
+}
+</style>

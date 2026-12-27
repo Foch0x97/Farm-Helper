@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="cover" x1="12" y1="8" x2="52" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#58cf8c"/>
+      <stop offset="1" stop-color="#228654"/>
+    </linearGradient>
+    <linearGradient id="spine" x1="10" y1="10" x2="20" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2c9b61"/>
+      <stop offset="1" stop-color="#196640"/>
+    </linearGradient>
+  </defs>
+  <rect x="13" y="9" width="38" height="46" rx="6" fill="url(#cover)" stroke="#175234" stroke-width="2.6"/>
+  <path d="M13 15 C13 11.7 15.7 9 19 9 H21 V55 H19 C15.7 55 13 52.3 13 49 Z" fill="url(#spine)" stroke="#175234" stroke-width="2.2"/>
+  <rect x="17" y="45" width="32" height="7" rx="2.5" fill="#fff7dc" stroke="#175234" stroke-width="1.8"/>
+  <path d="M36 37 C29 37 26 32 28 24 C34 22 40 25 42 32 C40 35 38 37 36 37 Z" fill="#fff3b8" stroke="#8a5a12" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M31 33 C33.5 29 36 27 38.5 26" stroke="#288652" stroke-width="2.2" stroke-linecap="round"/>
+  <rect x="40" y="9" width="6" height="14" rx="1.5" fill="#ffcf42" stroke="#8a5a12" stroke-width="1.8"/>
+</svg>

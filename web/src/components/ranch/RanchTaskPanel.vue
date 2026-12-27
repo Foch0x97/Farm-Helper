@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed, watch } from 'vue'
 import DailyOverview from '@/components/DailyOverview.vue'
 import GameTaskList from '@/components/GameTaskList.vue'
 import { useRanchLoader } from '@/components/ranch/ranch-shared'
 import RanchGate from '@/components/ranch/RanchGate.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
 import { useStatusStore } from '@/stores/status'
@@ -62,7 +62,6 @@ const overview = computed(() => {
       }
     : adAuto
   return {
-    timeZone: dailyGifts.value?.timeZone,
     adReady: adGift?.result === 'ad_required',
     gifts: [benefit, adGift, email, shareGift, vip, month].filter(Boolean),
   }
@@ -83,10 +82,14 @@ watch([currentAccountId, isConnected], refreshGifts, { immediate: true })
 
 <template>
   <div class="min-w-0 space-y-4">
-    <div class="flex justify-end">
-      <NButton :loading="loading || dailyGiftsLoading" :disabled="!isConnected" @click="refresh">
-        刷新{{ props.mode === 'gifts' ? '礼包状态' : '游戏任务' }}
-      </NButton>
+    <div :class="$slots.toolbar ? 'subtab-bar' : 'flex justify-end'">
+      <slot name="toolbar" />
+      <RefreshButton
+        :title="props.mode === 'gifts' ? '刷新礼包状态' : '刷新游戏任务'"
+        :loading="loading || dailyGiftsLoading"
+        :disabled="!isConnected"
+        @click="refresh"
+      />
     </div>
     <RanchGate @retry="refreshRanch">
       <div v-if="props.mode === 'tasks'" class="space-y-4">

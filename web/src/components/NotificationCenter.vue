@@ -57,8 +57,16 @@ watch(() => route.query.renewalNotice, (value) => {
 
 <template>
   <PanelNotifications v-model="notificationsOpen" :renewal-notice="renewalNotice" @notice-handled="renewalNotice = ''" />
-  <NModal :show="!!announcement" preset="card" :title="announcement?.title" :closable="!acknowledging" :mask-closable="!acknowledging" :close-on-esc="!acknowledging" style="width: min(480px, calc(100vw - 32px))" @update:show="dismissAnnouncement">
-    <p class="whitespace-pre-wrap break-words">
+  <NModal :show="!!announcement" preset="card" :closable="!acknowledging" :mask-closable="!acknowledging" :close-on-esc="!acknowledging" style="width: min(480px, calc(100vw - 32px))" @update:show="dismissAnnouncement">
+    <template #header>
+      <div class="flex items-center gap-2 text-[var(--ui-ink)]">
+        <span class="h-7 w-7 flex shrink-0 items-center justify-center rounded-lg bg-[var(--ui-blue-soft)] text-base text-[var(--ui-blue)]" aria-hidden="true">
+          <span class="i-carbon-bullhorn" />
+        </span>
+        <span class="min-w-0 truncate font-semibold">{{ announcement?.title || '系统公告' }}</span>
+      </div>
+    </template>
+    <p class="whitespace-pre-wrap break-words text-sm text-[var(--ui-ink)]">
       {{ announcement?.text }}
     </p>
     <p v-if="announcementError" role="alert" class="feature-error">

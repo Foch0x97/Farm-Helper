@@ -78,7 +78,6 @@ function createRuntimeState(options: RuntimeStateOptions) {
             ...accountConfig,
             protectedFriendGids,
             travelOnlinePeerGids: require('./account-peers').onlineTravelPeerGids(accountId, store.getAccounts?.()?.accounts || [], workers),
-            systemTimeZone: runtime.timeZone,
             // Panel-wide custom gateways must never receive another user's game login Code.
             systemServerUrl: memberAccount ? getDefaultSystemConfig().serverUrl : runtime.serverUrl,
             systemClientVersion: runtime.clientVersion,

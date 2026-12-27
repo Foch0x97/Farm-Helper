@@ -375,13 +375,18 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
   color: #87958f;
 }
 .progress {
-  height: 9px;
+  height: var(--progress-height, 6px);
   border: 0;
-  background: #e4ebe8;
-  box-shadow: inset 0 1px 2px rgba(24, 60, 46, 0.1);
+  border-radius: var(--progress-radius, 999px);
+  overflow: hidden;
+  background: var(--progress-track);
+  box-shadow: none;
 }
 .progress i {
-  background: linear-gradient(90deg, #40a979, #5a8bd6);
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--progress-fill);
 }
 .travel-tip {
   justify-content: flex-start;

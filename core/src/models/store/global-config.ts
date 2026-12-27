@@ -3,7 +3,7 @@ import { normalizeNotificationTypes } from '../../config/notification-types';
 import { isPushChannelConfigured, mergeAdminPushChannels, readPushChannels, singlePushChannel } from '../../config/push-channels';
 export {};
 
-const { DEFAULT_CLIENT_VERSION, DEFAULT_WX_CLIENT_VERSION, DEFAULT_TIME_ZONE, normalizeTimeZone, resolveClientVersionUpdatedAt } = require('../../config/config');
+const { DEFAULT_CLIENT_VERSION, DEFAULT_WX_CLIENT_VERSION, DEFAULT_TIME_ZONE, resolveClientVersionUpdatedAt } = require('../../config/config');
 
 const sharedState = require('./shared-state');
 
@@ -178,7 +178,7 @@ function setSystemConfig(config: Partial<SavedSystemConfig> | undefined): SavedS
         wxClientVersion,
         wxClientVersionUpdatedAt,
         os: deviceInfo.os,
-        timeZone: normalizeTimeZone(config.timeZone || current?.timeZone || DEFAULT_TIME_ZONE),
+        timeZone: DEFAULT_TIME_ZONE,
         deviceInfo,
     };
     saveGlobalConfig({ systemConfig: next });
@@ -195,19 +195,41 @@ if (sharedState.systemConfigMigrated && !process.env.FARM_ACCOUNT_ID) {
     sharedState.systemConfigMigrated = false;
 }
 
+function normalizeQqQrMode(value: unknown): 'external' | 'companion' {
+    return value === 'companion' ? 'companion' : 'external';
+}
 function getLoginSettings() {
-    return { wechatQrLogin: true, qqQrLogin: false, napCatEndpoint: '', napCatSignature: '', ...(globalConfig.loginSettings || {}) };
+    const saved = globalConfig.loginSettings || {};
+    return {
+        wechatQrLogin: true,
+        qqQrLogin: false,
+        napCatEndpoint: '',
+        napCatSignature: '',
+        ...saved,
+        qqQrMode: normalizeQqQrMode(saved.qqQrMode),
+    };
 }
 function setLoginSettings(input: any) {
     const current = getLoginSettings();
-    const next = { ...current, qqQrLogin: input.qqQrLogin === true, napCatEndpoint: String(input.napCatEndpoint || '').trim() };
+    const qqQrMode = input.qqQrMode !== undefined ? normalizeQqQrMode(input.qqQrMode) : current.qqQrMode;
+    const napCatEndpoint = input.napCatEndpoint !== undefined
+        ? String(input.napCatEndpoint || '').trim()
+        : current.napCatEndpoint;
+    const next = {
+        ...current,
+        qqQrLogin: input.qqQrLogin === true,
+        qqQrMode,
+        napCatEndpoint,
+    };
     if (input.napCatSignature) next.napCatSignature = String(input.napCatSignature).trim();
     if (next.napCatEndpoint) {
         const url = new URL(next.napCatEndpoint);
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('请输入有效的 HTTP/HTTPS 网关地址');
         next.napCatEndpoint = next.napCatEndpoint.replace(/\/+$/, '');
     }
-    if (next.qqQrLogin && (!next.napCatEndpoint || !next.napCatSignature)) throw new Error('请填写网关地址和接口签名');
+    if (next.qqQrLogin && next.qqQrMode === 'external' && (!next.napCatEndpoint || !next.napCatSignature)) {
+        throw new Error('请填写网关地址和接口签名');
+    }
     saveGlobalConfig({ loginSettings: next });
     return getLoginSettings();
 }

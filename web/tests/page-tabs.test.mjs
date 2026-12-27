@@ -13,7 +13,7 @@ function pageTabs() {
  const script = compileScript(descriptor,{id:'page-tabs-test',inlineTemplate:true})
  const { outputText } = ts.transpileModule(script.content,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}})
  const module = { exports:{} }
- new Function('require','module','exports',outputText)(id=>id==='@vueuse/core'?{useResizeObserver:()=>{}}:require(id),module,module.exports)
+ new Function('require','module','exports',outputText)(id=>id==='@vueuse/core'?{useResizeObserver:()=>{}}:id==='@/directives/liquid-pill'?{vLiquidPill:{}}:require(id),module,module.exports)
  return module.exports.default
 }
 test('shared tab navigation renders real selected and disabled buttons without measuring an animated capsule', async () => {

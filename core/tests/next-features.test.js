@@ -11,11 +11,12 @@ test('账号运行环境只覆盖支持的设备参数，继承值和另一个�
     const system = { timeZone: 'Asia/Shanghai', clientVersion: '1.0', wxClientVersion: '8.0', serverUrl: 'wss://official.test', deviceInfo: { os: 'Windows', deviceId: 'default', clientVersion: '1.0' } };
     const first = resolveAccountRuntime(system, { timeZone: 'UTC', clientVersion: '2.0', deviceInfo: { deviceId: 'test-a' }, serverUrl: 'wss://ignored.test' });
     assert.equal(first.serverUrl, system.serverUrl);
+    assert.equal(first.timeZone, 'Asia/Shanghai');
     assert.equal(first.deviceInfo.clientVersion, '2.0');
     assert.equal(first.deviceInfo.deviceId, 'test-a');
     assert.equal(resolveAccountRuntime(system, {}).deviceInfo.deviceId, 'default');
     assert.equal(system.timeZone, 'Asia/Shanghai');
-    assert.throws(() => normalizeAccountRuntime({ timeZone: 'bad/timezone' }), { code: 'INVALID_CONFIG' });
+    assert.deepEqual(normalizeAccountRuntime({ timeZone: 'bad/timezone' }), {});
 });
 test('同游在线账号只来自当前用户，离线、其他用户和自身不纳入', () => {
     const accounts = [{ id: 'a', ownerId: 'user1' }, { id: 'b', ownerId: 'user1', gameGid: 10001 }, { id: 'c', ownerId: 'user2', gameGid: 10002 }, { id: 'd', ownerId: 'user1', gameGid: 10003 }];

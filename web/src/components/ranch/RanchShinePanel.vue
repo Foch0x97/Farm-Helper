@@ -7,6 +7,7 @@ import ConfirmModal from '@/components/ConfirmModal.vue'
 import { useRanchActions, useRanchLoader } from '@/components/ranch/ranch-shared'
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useRanchStore } from '@/stores/ranch'
 import { useToastStore } from '@/stores/toast'
 import {
@@ -183,9 +184,7 @@ async function confirmReplace() {
             >
               {{ optimizerOpen ? '收起搭配建议' : '搭配建议' }}
             </NButton>
-            <NButton size="small" secondary :loading="loading" :disabled="disabled || replacing" @click="refresh">
-              刷新
-            </NButton>
+            <RefreshButton title="刷新闪耀装扮" :loading="loading" :disabled="disabled || replacing" @click="refresh" />
           </div>
         </header>
 

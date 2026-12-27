@@ -101,6 +101,7 @@ export const useBagStore = defineStore('bag', () => {
   async function setItemsLocked(accountId: string, itemUids: number[], locked: boolean) {
     const res = await api.post('/api/bag/lock', { itemUids, locked }, {
       headers: { 'x-account-id': accountId },
+      timeout: 45000,
       skipErrorToast: true,
     } as any)
     if (res.data && res.data.ok === false)

@@ -103,6 +103,24 @@ function handleRouterClick(event: MouseEvent, navigate: (event?: MouseEvent) => 
 </template>
 
 <style scoped>
+.base-button:not(.n-button--text-type) {
+  border-radius: 10px;
+}
+
+.base-button.n-button--small-type:not(.n-button--text-type) {
+  height: 34px;
+  min-height: 34px;
+  padding-inline: 14px;
+  font-size: 13px;
+}
+
+.base-button.n-button--medium-type:not(.n-button--text-type) {
+  height: 38px;
+  min-height: 38px;
+  padding-inline: 16px;
+  font-size: 13.5px;
+}
+
 .base-button--muted {
   color: var(--ui-muted) !important;
   background-color: var(--ui-bg-soft) !important;

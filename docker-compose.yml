@@ -12,6 +12,7 @@ services:
       - farm-helper-runtime:/app/runtime
       - farm-helper-data:/app/core/data
       - farm-helper-logs:/app/core/data/logs
+      - farm-helper-napcat-auth:/app/napcat-auth:ro
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - NODE_ENV=production
@@ -22,6 +23,9 @@ services:
       - FARM_RUNTIME_DIR=/app/runtime
       - FARM_PANEL_PUBLIC_URL=${FARM_PANEL_PUBLIC_URL:-}
       - FARM_SESSION_SOCKET=/app/runtime/session-host.sock
+      - NAPCAT_TOKEN_FILE=${NAPCAT_TOKEN_FILE:-/app/napcat-auth/token}
+      - NAPCAT_WEBUI_URL=${NAPCAT_WEBUI_URL:-http://napcat:6099/api}
+      - NAPCAT_OPENAUTH_URL=${NAPCAT_OPENAUTH_URL:-http://napcat:6099/plugin/qq-miniapp-openauth/api}
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3007/api/game-version"]
       interval: 30s
@@ -51,6 +55,31 @@ services:
       timeout: 4s
       retries: 5
 
+  napcat:
+    profiles: ["napcat"]
+    build:
+      context: .
+      dockerfile: napcat/Dockerfile
+      args:
+        NAPCAT_IMAGE: ${NAPCAT_IMAGE:-mlikiowa/napcat-docker:v4.18.19}
+    image: ${FARM_NAPCAT_IMAGE:-farm-helper-napcat:latest}
+    container_name: farm-helper-napcat
+    hostname: ${NAPCAT_DEVICE_NAME:-Farm-Helper-NapCat}
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - NAPCAT_UID=${NAPCAT_UID:-1000}
+      - NAPCAT_GID=${NAPCAT_GID:-1000}
+    volumes:
+      - farm-helper-napcat-config:/app/napcat/config
+      - farm-helper-napcat-qq:/app/.config/QQ
+      - farm-helper-napcat-auth:/app/napcat-auth
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   farm-helper-runtime:
     name: farm-helper-runtime
@@ -58,3 +87,9 @@ volumes:
     name: farm-helper-data
   farm-helper-logs:
     name: farm-helper-logs
+  farm-helper-napcat-auth:
+    name: farm-helper-napcat-auth
+  farm-helper-napcat-config:
+    name: farm-helper-napcat-config
+  farm-helper-napcat-qq:
+    name: farm-helper-napcat-qq

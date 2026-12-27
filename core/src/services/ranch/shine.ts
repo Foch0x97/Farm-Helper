@@ -10,16 +10,24 @@ const EFFECTS = ['金券加成', '牧场经验加成', '生长时间缩减', '�
 
 function parsePanel(panel: any) {
     const rows = panel.entries.map((entry: any) => {
-        const animal = entry.data?.items?.[0]?.detail?.animals?.[0];
+        const boxItem = entry.data?.items?.[0];
+        const animal = boxItem?.detail?.animals?.[0];
         const color = animal?.shine?.color;
-        const item = itemDto({ id: entry.item_id, count: 1 });
+        const outerItemId = Number(entry.item_id) || Number(boxItem?.id) || 0;
+        const item = itemDto({ id: outerItemId, count: 1 });
         const config = animalMap.get(Number(animal?.animal_id));
+        const shineConfig = shineAnimalById.get(Number(animal?.animal_id));
+        const isGiant = Boolean(shineConfig && shineConfig.giantProductItemId > 0 && item.id === shineConfig.giantProductItemId);
+        const outerUid = quantity(entry.item_uid);
+        const innerUid = quantity(boxItem?.uid);
+        const resolvedUid = outerUid !== '0' ? outerUid : innerUid;
         return {
             slot: Number(entry.slot_index),
-            uid: quantity(entry.item_uid),
+            uid: resolvedUid,
             itemId: item.id,
             animalId: Number(animal?.animal_id || 0),
-            name: config?.name || item.name,
+            isGiant,
+            name: `${isGiant ? '巨大' : ''}${config?.name || item.name}`,
             image: item.image || (config ? itemDto({ id: config.product_item.id, count: 1 }).image : ''),
             color: Number(color?.color || 0),
             score: Number(color?.score || 0),
@@ -103,7 +111,8 @@ export async function planShineAction(action: string, input: any, bag: any) {
         if (count <= 0) throw error('RANCH_STATE_CHANGED', '这个装扮位暂无可领取的礼包');
         return {
             label: '领取闪耀礼包', route: 'shineClaim', payload: { slot_index: [slot] },
-            marker: { slot, count, itemId: animal.itemId }, expectedRewards: [itemDto({ id: SHINE_GIFT_ITEM_ID, count })],
+            marker: { slot, count, itemId: animal.itemId, uid: animal.uid, animalId: animal.animalId || 0 },
+            expectedRewards: [itemDto({ id: SHINE_GIFT_ITEM_ID, count })],
         };
     }
     return {
@@ -119,9 +128,12 @@ export function verifyShineAction(action: string, reply: any, plan: any): any[] 
     if (action === 'shine-claim') {
         const claim = reply.claimed_slot;
         const slot = reply.updated_panel?.entries?.find((entry: any) => entry.slot_index === marker.slot);
+        const slotItemId = Number(slot?.item_id) || Number(slot?.data?.items?.[0]?.id) || 0;
+        const slotUid = quantity(slot?.item_uid) !== '0' ? quantity(slot?.item_uid) : quantity(slot?.data?.items?.[0]?.uid);
+        const uidOk = !marker.uid || marker.uid === '0' || slotUid === '0' || slotUid === marker.uid;
         if (claim?.slot_index !== marker.slot || claim.count !== marker.count
             || signature(reply.rewards) !== signature(plan.expectedRewards)
-            || !slot || Number(slot.item_id) !== marker.itemId || Number(slot.drop?.pending_count || 0) >= marker.count) return null;
+            || !slot || slotItemId !== marker.itemId || !uidOk || Number(slot.drop?.pending_count || 0) >= marker.count) return null;
         return reply.rewards;
     }
     if (action === 'shine-place') {

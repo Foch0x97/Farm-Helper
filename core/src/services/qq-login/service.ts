@@ -1,5 +1,6 @@
-import type { LoginSettings } from '../../types/config';
+import type { LoginSettings, QqQrLoginMode } from '../../types/config';
 import { isNumericLoginError } from '../../utils/login-code';
+import { defaultCompanionQqLoginService } from './companion';
 export {};
 
 const axios = require('axios').default;
@@ -28,11 +29,16 @@ export interface QqMiniappLoginResult {
     nickname?: string;
 }
 
+function getActiveMode(): QqQrLoginMode {
+    const settings = store.getLoginSettings();
+    return settings?.qqQrMode === 'companion' ? 'companion' : 'external';
+}
+
 function loginSettings(): LoginSettings {
     const settings = store.getLoginSettings();
     if (!settings?.qqQrLogin)
         throw new Error('QQ扫码登录未开启');
-    if (!settings.napCatEndpoint || !settings.napCatSignature)
+    if (settings.qqQrMode !== 'companion' && (!settings.napCatEndpoint || !settings.napCatSignature))
         throw new Error('请先配置 NapCat 接口地址和接口签名');
     return settings;
 }
@@ -107,10 +113,18 @@ async function requestNapCat(path: string, body: Record<string, unknown>, requir
 }
 
 async function createLoginTask(): Promise<QqLoginTask> {
+    if (getActiveMode() === 'companion') {
+        loginSettings();
+        return defaultCompanionQqLoginService.createLoginTask();
+    }
     return normalizeTask(await requestNapCat('/api/qq/login/qrcode', {}), true);
 }
 
 async function queryLoginStatus(taskId: string): Promise<QqLoginTask> {
+    if (getActiveMode() === 'companion') {
+        loginSettings();
+        return defaultCompanionQqLoginService.queryLoginStatus(taskId);
+    }
     const id = String(taskId || '').trim();
     if (!id)
         throw new Error('登录任务 ID 不能为空');
@@ -121,6 +135,10 @@ async function queryLoginStatus(taskId: string): Promise<QqLoginTask> {
 }
 
 async function getMiniappCode(taskId: string): Promise<QqMiniappLoginResult> {
+    if (getActiveMode() === 'companion') {
+        loginSettings();
+        return defaultCompanionQqLoginService.getMiniappCode(taskId);
+    }
     const id = String(taskId || '').trim();
     if (!id)
         throw new Error('登录任务 ID 不能为空');
@@ -136,6 +154,9 @@ async function getMiniappCode(taskId: string): Promise<QqMiniappLoginResult> {
 }
 
 async function cancelLoginTask(taskId: string): Promise<void> {
+    if (getActiveMode() === 'companion') {
+        return defaultCompanionQqLoginService.cancelLoginTask(taskId);
+    }
     const id = String(taskId || '').trim();
     if (!id)
         throw new Error('登录任务 ID 不能为空');
@@ -147,6 +168,7 @@ async function cancelLoginTask(taskId: string): Promise<void> {
 export {
     cancelLoginTask,
     createLoginTask,
+    getActiveMode,
     getMiniappCode,
     QQ_MINIAPP_APP_ID,
     queryLoginStatus,

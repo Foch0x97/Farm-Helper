@@ -323,7 +323,7 @@ test('旅行路由用到的每个方法在 provider 与 worker 都有实现', ()
 
 const coop = fixture.coop;
 
-test('同游出发：PlaceItem 带邀请人 uid 与邀请码，报文与抓包 68B 逐字节一致', async () => {
+test('同游做客出发：PlaceItem 仅带宠物犬、邀请人 uid 与邀请码，不附带食物与玩具', async () => {
     const types = await loadTypes();
     const { service, sent } = buildHarness(types, { PlaceItem: coop.replies.PlaceItem });
     const trip = await service.placeTravelItem(undefined, {
@@ -334,7 +334,13 @@ test('同游出发：PlaceItem 带邀请人 uid 与邀请码，报文与抓包 6
         inviteCode: '9c5cdb1e-3f0c-483b-8b7a-035e1e84c03b',
     });
     const call = sent.find(entry => entry.method === 'PlaceItem');
-    assert.equal(call.body.toString('hex'), coop.requests.PlaceItem, 'field 4/5/6 = 邀请人 uid / 1 / 邀请码');
+    const decoded = types.TravelPlaceItemRequest.decode(call.body);
+    assert.equal(String(decoded.dog_id), '90031');
+    assert.equal(String(decoded.companion_uid), '1220537209');
+    assert.equal(Number(decoded.companion_flag), 1);
+    assert.equal(String(decoded.invite_code), '9c5cdb1e-3f0c-483b-8b7a-035e1e84c03b');
+    assert.equal(decoded.food, null, '做客同游不得附带食物');
+    assert.equal(decoded.toy, null, '做客同游不得附带玩具');
     assert.equal(trip.status, 1);
 });
 
@@ -941,15 +947,23 @@ test('集卡奖励拒绝只有明确已领取才记为已领，请求繁忙和�
     assert.equal((await already.service.getTravelMemory()).collection.rewards[1].claimed, true);
 });
 
-test('同游缺粮只按确认的缺口补购，购买后库存未到账或价格变化时不出发', async () => {
+test('单宠缺粮只按确认的缺口补购，做客同游禁止触发补购，购买后库存未到账或价格变化时不出发', async () => {
     const types = await loadTypes();
     const catalog = require('../src/activity-data/travel-2026122501.json');
     const food = catalog.foods[0];
     const goodsId = String(food.shop.goods_id);
     const currencyId = String(food.shop.currency_id || 1001);
     const total = Number(food.shop.price) * 2;
+    const guestHarness = buildHarness(types, replies);
+    await assert.rejects(
+        () => guestHarness.service.placeTravelItem('acc', {
+            foodId: String(food.food_id), dogId: '90031', foodCount: 3, buyMissingFood: true,
+            companionUid: '1006806548', inviteCode: 'test-invite', expectedFoodCost: { goodsId, currencyId, count: 2, total },
+        }),
+        /接受同游邀请无需补购食物/,
+    );
     const input = { foodId: String(food.food_id), dogId: '90031', foodCount: 3, buyMissingFood: true,
-        companionUid: '1006806548', inviteCode: 'test-invite', expectedFoodCost: { goodsId, currencyId, count: 2, total } };
+        expectedFoodCost: { goodsId, currencyId, count: 2, total } };
     for (const mode of ['confirmed', 'price-changed', 'not-arrived']) {
         let held = 1;
         const calls = [];

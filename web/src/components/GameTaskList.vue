@@ -22,25 +22,29 @@ function percent(task: any) {
 </script>
 
 <template>
-  <section class="min-w-0 farm-card rounded-xl p-4" :aria-label="title">
+  <section class="ui-card min-w-0 p-4 sm:p-5" :aria-label="title">
     <header class="mb-4 flex items-center justify-between gap-3">
-      <h2 class="flex items-center gap-2 text-base font-semibold">
+      <h2 class="flex items-center gap-2 text-base font-semibold text-[var(--ui-ink)]">
         <span :class="icon" class="text-[var(--ui-primary)]" aria-hidden="true" />{{ title }}
       </h2>
-      <span v-if="tasks.length" class="text-sm text-[var(--ui-muted)]">已领取 {{ completed }}/{{ tasks.length }}</span>
+      <span v-if="tasks.length" class="text-xs text-[var(--ui-muted)]">已领取 {{ completed }}/{{ tasks.length }}</span>
     </header>
-    <p v-if="!tasks.length" class="rounded-xl bg-[var(--ui-bg-soft)] p-6 text-center text-sm text-[var(--ui-muted)]">
+    <p v-if="!tasks.length" class="ui-subcard p-6 text-center text-sm text-[var(--ui-muted)]">
       {{ emptyText }}
     </p>
     <div v-else class="grid grid-cols-1 gap-3" :class="{ 'xl:grid-cols-2': tasks.length > 1 }">
-      <article v-for="task in tasks" :key="task.id" class="min-w-0 border border-[var(--ui-border)] rounded-xl p-4">
+      <article v-for="task in tasks" :key="task.id" class="ui-subcard min-w-0 p-3.5">
         <div class="flex items-start justify-between gap-3">
-          <h3 class="min-w-0 break-words text-sm font-medium">
+          <h3 class="min-w-0 break-words text-sm font-medium text-[var(--ui-ink)]">
             {{ task.desc || task.name }}
-          </h3><span class="shrink-0 rounded-md bg-[var(--ui-bg-soft)] px-2 py-1 text-xs text-[var(--ui-muted)]">{{ state(task) }}</span>
+          </h3><span class="shrink-0 rounded-md bg-[var(--ui-surface-strong)] px-2 py-0.5 text-xs text-[var(--ui-muted)]">{{ state(task) }}</span>
         </div>
-        <div class="my-3 h-1.5 overflow-hidden rounded-full bg-[var(--ui-bg-soft)]" role="progressbar" :aria-label="task.desc || task.name" :aria-valuenow="percent(task)" :aria-valuemin="0" :aria-valuemax="100">
-          <div class="h-full rounded-full bg-[var(--ui-primary)]" :style="{ width: `${percent(task)}%` }" />
+        <div
+          class="my-3 overflow-hidden"
+          style="height: var(--progress-height, 6px); border-radius: var(--progress-radius, 999px); background: var(--progress-track);"
+          role="progressbar" :aria-label="task.desc || task.name" :aria-valuenow="percent(task)" :aria-valuemin="0" :aria-valuemax="100"
+        >
+          <div class="h-full rounded-full" style="background: var(--progress-fill);" :style="{ width: `${percent(task)}%` }" />
         </div>
         <div class="flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--ui-muted)]">
           <span>进度 {{ task.progress ?? 0 }}/{{ target(task) }}</span><div class="flex flex-wrap gap-2">

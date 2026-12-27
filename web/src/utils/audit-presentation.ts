@@ -48,6 +48,7 @@ const ROUTE_ACTION_RULES: Array<[RegExp, string]> = [
   [/^POST \/api\/settings\/offline-reminder\/test$/i, '测试推送通知'],
   [/^POST \/api\/settings\/offline-reminder$/i, '保存通知设置'],
   [/^POST \/api\/settings\/save$/i, '保存账号配置'],
+  [/^POST \/api\/settings\/qq-gateway\/test$/i, '检测伴生 NapCat 连接'],
   [/^POST \/api\/settings\/qq-gateway$/i, '保存 NapCat 扫码配置'],
   [/^PATCH \/api\/user\/notifications\/preferences$/i, '更新推送偏好'],
   [/^PATCH \/api\/user\/notifications\/channels$/i, '保存个人推送渠道'],

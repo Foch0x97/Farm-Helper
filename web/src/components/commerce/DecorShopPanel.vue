@@ -4,6 +4,7 @@ import { computed, shallowRef, watch } from 'vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountResource } from '@/composables/useAccountResource'
 import { useToastStore } from '@/stores/toast'
 import { formatPurchaseToast } from '@/utils/reward-toast'
@@ -117,19 +118,7 @@ async function confirmAction() {
 
 <template>
   <section class="commerce-panel decor-panel" aria-label="场景装扮">
-    <header class="flex justify-end">
-      <div class="feature-actions">
-        <BaseButton variant="secondary" :loading="loading" :disabled="busy" @click="load">
-          刷新
-        </BaseButton>
-      </div>
-    </header>
-
-    <p v-if="error" role="alert" class="feature-error">
-      {{ error }}
-    </p>
-
-    <div class="decor-toolbar">
+    <div class="subtab-bar">
       <PageTabs v-model:value="sectionTab" compact inline aria-label="场景装扮分类">
         <NTab name="owned">
           已拥有 ({{ data?.owned?.length ?? 0 }})
@@ -141,7 +130,12 @@ async function confirmAction() {
           活动限定 ({{ data?.activityDecor?.length ?? 0 }})
         </NTab>
       </PageTabs>
+      <RefreshButton title="刷新场景装扮" :loading="loading" :disabled="busy" @click="load" />
     </div>
+
+    <p v-if="error" role="alert" class="feature-error">
+      {{ error }}
+    </p>
 
     <div v-if="loading && !data" class="feature-muted" role="status" aria-live="polite">
       正在读取场景装扮数据…

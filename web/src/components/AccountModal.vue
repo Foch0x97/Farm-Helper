@@ -2,7 +2,6 @@
 import { NCard } from 'naive-ui/es/card'
 import { NModal } from 'naive-ui/es/modal'
 import { NRadio, NRadioGroup } from 'naive-ui/es/radio'
-import { NTab, NTabs } from 'naive-ui/es/tabs'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -472,21 +471,41 @@ onBeforeUnmount(() => {
     >
       <div class="account-modal-content dialog-scroll overflow-y-auto">
         <!-- 错误信息 -->
-        <div v-if="errorMessage" class="mb-4 rounded-xl p-3 text-sm" style="background: rgba(239, 68, 68, 0.1); color: #ef4444">
+        <div v-if="errorMessage" class="account-modal-error mb-4 rounded-xl p-3 text-sm" role="alert">
           {{ errorMessage }}
         </div>
 
-        <NTabs v-if="loginSettingsLoaded" v-model:value="activeLoginTab" class="mb-4" type="line">
-          <NTab v-if="wechatQrLoginEnabled" name="wx_qr">
+        <div v-if="loginSettingsLoaded" v-liquid-pill="'999px'" class="segmented-pill mb-4" role="tablist" aria-label="账号登录方式">
+          <button
+            v-if="wechatQrLoginEnabled"
+            type="button"
+            role="tab"
+            :aria-selected="activeLoginTab === 'wx_qr'"
+            :class="{ 'is-active': activeLoginTab === 'wx_qr' }"
+            @click="activeLoginTab = 'wx_qr'"
+          >
             微信登录
-          </NTab>
-          <NTab v-if="qqQrTabVisible" name="qq_qr">
+          </button>
+          <button
+            v-if="qqQrTabVisible"
+            type="button"
+            role="tab"
+            :aria-selected="activeLoginTab === 'qq_qr'"
+            :class="{ 'is-active': activeLoginTab === 'qq_qr' }"
+            @click="activeLoginTab = 'qq_qr'"
+          >
             QQ 扫码登录
-          </NTab>
-          <NTab name="code">
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="activeLoginTab === 'code'"
+            :class="{ 'is-active': activeLoginTab === 'code' }"
+            @click="activeLoginTab = 'code'"
+          >
             输入 Code 登录
-          </NTab>
-        </NTabs>
+          </button>
+        </div>
 
         <div v-if="loginSettingsLoaded && activeLoginTab === 'code'" class="space-y-4">
           <BaseInput
@@ -537,21 +556,12 @@ onBeforeUnmount(() => {
 
         <div v-else-if="isQqTab" class="scan-login-panel" role="tabpanel" aria-label="QQ 扫码登录">
           <BaseInput
+            v-if="qqQrLoginEnabled"
             v-model="form.name"
             label="账号备注（可留空）"
             :placeholder="props.editData ? '留空时保留现有备注' : '留空时使用 QQ 昵称'"
             class="farm-input"
           />
-          <NRadioGroup :value="qqQrLoginEnabled ? 'napcat' : null" name="qq-authorization-channel" aria-label="QQ 扫码方式">
-            <div class="flex flex-wrap gap-x-5 gap-y-2">
-              <NRadio value="native" disabled>
-                内置
-              </NRadio>
-              <NRadio v-if="qqQrLoginEnabled" value="napcat">
-                NapCat
-              </NRadio>
-            </div>
-          </NRadioGroup>
           <div v-if="qqQrLoginEnabled" class="scan-login-stage flex flex-col items-center gap-3 py-2 text-center text-sm">
             <div v-if="qqQrUrl" class="bg-white p-2">
               <img :src="qqQrUrl" alt="QQ登录二维码" class="scan-login-qr object-contain">
@@ -563,10 +573,10 @@ onBeforeUnmount(() => {
               {{ qqStatus }}
             </p>
           </div>
-          <p v-if="!qqQrLoginEnabled" class="text-sm opacity-70">
-            当前没有可用的 QQ 扫码方式。
+          <p v-else class="text-sm leading-relaxed opacity-75">
+            当前未启用 QQ 扫码登录。可直接切换「输入 Code 登录」，或由管理员在「系统设置 → QQ 扫码登录（NapCat）」中启用 Docker 伴生容器或外接网关。
           </p>
-          <p v-if="qqError" class="text-sm text-red-500" role="alert">
+          <p v-if="qqError" class="account-modal-inline-error text-sm" role="alert">
             {{ qqError }}
           </p>
           <div class="flex flex-wrap items-center justify-end gap-2 pt-2">
@@ -601,6 +611,13 @@ onBeforeUnmount(() => {
   overscroll-behavior: contain;
   padding-inline: 0;
   scrollbar-gutter: stable both-edges;
+}
+.account-modal-error {
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger);
+}
+.account-modal-inline-error {
+  color: var(--ui-danger);
 }
 .account-modal-card :deep(.n-card-header) {
   flex: none;

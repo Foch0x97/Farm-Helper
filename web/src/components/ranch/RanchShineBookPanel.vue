@@ -5,6 +5,7 @@ import { computed } from 'vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import { useRanchActions, useRanchLoader } from '@/components/ranch/ranch-shared'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useRanchStore } from '@/stores/ranch'
 
 interface Shade { name: string, count: number | null, tier: number, score: number }
@@ -15,6 +16,12 @@ const { state, loading } = storeToRefs(useRanchStore())
 const { refresh } = useRanchLoader('shine-book')
 const { request, disabled } = useRanchActions()
 const book = computed<Book | null>(() => state.value?.shineBook ?? null)
+const progressPercent = computed(() => {
+  const b = book.value
+  if (!b || !b.nextProgress || b.nextProgress <= 0)
+    return b && b.progress > 0 ? 100 : 0
+  return Math.min(100, Math.max(0, Math.round((b.progress / b.nextProgress) * 100)))
+})
 </script>
 
 <template>
@@ -22,14 +29,15 @@ const book = computed<Book | null>(() => state.value?.shineBook ?? null)
     <EmptyState v-if="!book" title="五色图鉴在牧场 26 级开放" icon="i-carbon-locked" />
     <div v-else class="personal-panel">
       <section class="album-card album-summary">
-        <div>
+        <div class="album-summary__info">
           <h2>五色图鉴</h2>
           <p>等级 {{ book.level }} · 积分 {{ book.progress }}<template v-if="book.nextProgress"> / {{ book.nextProgress }}</template></p>
+          <div class="album-progress" aria-hidden="true">
+            <i :style="{ width: `${progressPercent}%` }" />
+          </div>
         </div>
         <div class="album-actions">
-          <NButton size="small" secondary :loading="loading" :disabled="disabled" @click="refresh">
-            刷新
-          </NButton>
+          <RefreshButton title="刷新五色图鉴" :loading="loading" :disabled="disabled" @click="refresh" />
           <NButton size="small" type="primary" :disabled="disabled || !book.claimable" @click="request('claimIllustrated', { kind: 'shine' })">
             领取等级奖励
           </NButton>
@@ -60,9 +68,30 @@ const book = computed<Book | null>(() => state.value?.shineBook ?? null)
 <style scoped>
 .album-card {
   padding: var(--ui-card-padding, 20px);
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--glass-border);
   border-radius: var(--ui-radius-card);
-  background: var(--ui-surface);
+  background: var(--glass-card);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+}
+.album-summary__info {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.album-progress {
+  margin-top: 8px;
+  height: var(--progress-height, 6px);
+  max-width: 280px;
+  overflow: hidden;
+  border-radius: var(--progress-radius, 999px);
+  background: var(--progress-track);
+}
+.album-progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--progress-fill);
+  transition: width 260ms ease;
 }
 .album-summary, .album-actions, .album-heading {
   display: flex;

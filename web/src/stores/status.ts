@@ -33,7 +33,6 @@ interface DailyGift {
 
 interface DailyGiftsResponse {
   date: string
-  timeZone?: string
   tasks?: any[]
   growth: DailyGift
   gifts: DailyGift[]

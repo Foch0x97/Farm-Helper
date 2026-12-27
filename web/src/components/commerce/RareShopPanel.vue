@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountResource } from '@/composables/useAccountResource'
 import { useToastStore } from '@/stores/toast'
 import { formatPurchaseToast } from '@/utils/reward-toast'
@@ -44,13 +45,11 @@ async function purchase() {
 
 <template>
   <section class="commerce-panel">
-    <header class="flex justify-end gap-2">
+    <header class="flex items-center justify-end gap-2">
       <BaseButton variant="secondary" :disabled="busy || loading || !data || data.adRemaining <= 0" @click="refreshShelf">
         广告刷新
       </BaseButton>
-      <BaseButton variant="secondary" :loading="loading" :disabled="busy" @click="load">
-        刷新
-      </BaseButton>
+      <RefreshButton title="刷新稀有商店" :loading="loading" :disabled="busy" @click="load" />
     </header>
     <p v-if="error" role="alert" class="feature-error">
       {{ error }}

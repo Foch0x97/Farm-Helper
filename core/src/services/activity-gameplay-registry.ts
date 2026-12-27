@@ -1,11 +1,10 @@
-type ActivityDetailTarget = 'travel' | 'constellation' | 'shop' | 'solar' | 'qingmei' | 'winterwish';
+type ActivityDetailTarget = 'travel' | 'constellation' | 'shop' | 'solar' | 'winterwish';
 
 interface ActivityGameplayContext {
     season?: any;
     shop?: any;
     solarTerms?: any;
     constellation?: any;
-    qingMei?: any;
 }
 
 interface ActivityGameplayAdapter {
@@ -53,18 +52,6 @@ const GAMEPLAY_ADAPTERS: readonly ActivityGameplayAdapter[] = [
             ...(Array.isArray(context.solarTerms?.configs)
                 ? context.solarTerms.configs.map((config: any) => config?.activityId)
                 : []),
-        ],
-    },
-    {
-        gameplayKey: 'qingmei',
-        detailTarget: 'qingmei',
-        priority: 60,
-        activityIds: context => [
-            '2026121700',
-            '2026121701',
-            '2026121702',
-            context.qingMei?.dailyActivityId,
-            context.qingMei?.activityId,
         ],
     },
     {

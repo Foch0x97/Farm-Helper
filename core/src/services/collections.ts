@@ -3,8 +3,39 @@ export {};
 const { getItemById, getItemImageById } = require('../config/gameConfig');
 const fs = require('node:fs');
 const path = require('node:path');
-const { getResourcePath, getDataDir } = require('../config/runtime-paths');
-const config = (name: string) => JSON.parse(fs.readFileSync(getResourcePath('gameConfig', 'collections', `${name}.json`), 'utf8'));
+const { getResourceRoot, getResourcePath, getDataDir } = require('../config/runtime-paths');
+const COLLECTION_CONFIG_KEYS: Record<string, (row: any) => string> = {
+    CollectionCondition: row => String(row.condition_id),
+    CollectionGroup: row => `${row.series_id}|${row.group_name}`,
+    CollectionItem: row => String(row.item_id),
+    CollectionParams: row => String(row.key),
+    CollectionPedestal: row => String(row.pedestal_id),
+    CollectionScore: row => `${row.category}|${row.star_level}`,
+    CollectionScoreReward: row => `${row.category}|${row.level}`,
+    CollectionSeries: row => String(row.series_id),
+    CollectionStarLevelNeed: row => `${row.series_id}|${row.star_level}`,
+    MutantPublicity: row => `${row.mutant_id}|${row.rarity}`,
+};
+function mergeCollectionRows(builtinRows: any[], overlayRows: any[], keyOf: (row: any) => string): any[] {
+    const overlay = new Map<string, any>(overlayRows.map((row: any) => [keyOf(row), row]));
+    const builtin = new Set<string>(builtinRows.map((row: any) => keyOf(row)));
+    const merged = builtinRows.map((row: any) => overlay.get(keyOf(row)) ?? row);
+    for (const row of overlayRows) {
+        const key = keyOf(row);
+        if (!builtin.has(key)) merged.push(row);
+    }
+    return merged;
+}
+function config(name: string): any {
+    const builtinPath = path.join(getResourceRoot(), 'gameConfig', 'collections', `${name}.json`);
+    const activePath = getResourcePath('gameConfig', 'collections', `${name}.json`);
+    const builtin = JSON.parse(fs.readFileSync(builtinPath, 'utf8'));
+    if (activePath === builtinPath) return builtin;
+    const overlay = JSON.parse(fs.readFileSync(activePath, 'utf8'));
+    if (!Array.isArray(builtin) || !Array.isArray(overlay)) return overlay;
+    const keyOf = COLLECTION_CONFIG_KEYS[name] || ((row: any) => JSON.stringify(row));
+    return mergeCollectionRows(builtin, overlay, keyOf);
+}
 const seriesConfig = config('CollectionSeries');
 const itemConfig = config('CollectionItem');
 const starConfig = config('CollectionStarLevelNeed');

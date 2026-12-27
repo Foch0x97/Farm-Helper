@@ -370,9 +370,9 @@ function itemDescription(item: any): string {
 
 <template>
   <div class="space-y-5">
-    <div class="border farm-card border-gray-200 rounded-2xl bg-white shadow-md dark:border-gray-700 dark:bg-gray-800">
+    <div class="farm-card overflow-hidden rounded-2xl">
       <!-- 搜索 + 筛选 -->
-      <div class="catalog-toolbar flex flex-wrap items-center gap-2 border-b border-gray-100 p-4 dark:border-gray-700">
+      <div class="catalog-toolbar flex flex-wrap items-center gap-2 border-b border-[var(--ui-border)] bg-transparent p-4">
         <NInput
           v-model:value="searchKeyword"
           class="catalog-search"
@@ -865,7 +865,7 @@ function itemDescription(item: any): string {
 
 <style scoped>
 .catalog-toolbar {
-  background: var(--ui-bg-soft);
+  background: transparent;
 }
 
 .catalog-search {
@@ -905,7 +905,7 @@ function itemDescription(item: any): string {
 }
 
 .catalog-table td:first-child {
-  background: var(--ui-surface-solid);
+  background: transparent;
 }
 
 .catalog-table tbody tr:hover td:first-child {

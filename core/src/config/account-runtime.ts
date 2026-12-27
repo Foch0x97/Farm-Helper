@@ -1,7 +1,6 @@
 import type { DeviceInfo, SystemConfig } from '../types/config';
 
 export interface AccountRuntimeOverrides {
-    timeZone?: string;
     clientVersion?: string;
     wxClientVersion?: string;
     deviceInfo?: Partial<DeviceInfo>;
@@ -16,12 +15,6 @@ export function normalizeAccountRuntime(input: unknown): AccountRuntimeOverrides
             throw Object.assign(new Error('运行环境参数格式无效'), { code: 'INVALID_CONFIG' });
         return value.trim();
     };
-    if (source.timeZone) {
-        const zone = text(source.timeZone, 100);
-        try { new Intl.DateTimeFormat('en-US', { timeZone: zone }).format(0); }
-        catch { throw Object.assign(new Error('请选择有效的时区'), { code: 'INVALID_CONFIG' }); }
-        out.timeZone = zone;
-    }
     for (const key of ['clientVersion', 'wxClientVersion'] as const) {
         if (source[key]) out[key] = text(source[key], 80);
     }

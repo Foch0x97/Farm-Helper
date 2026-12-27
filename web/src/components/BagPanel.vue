@@ -10,6 +10,7 @@ import ConfirmModal from '@/components/ConfirmModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
 import { useBagStore } from '@/stores/bag'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { usePetStore } from '@/stores/pet'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
@@ -468,7 +469,11 @@ async function handleConfirm() {
         await loadBag()
       }
       else {
-        toastStore.error(`${locked ? '锁定' : '解锁'}失败: ${res.error || '未知错误'}`)
+        const rawErr = String(res.error || '未知错误')
+        const friendlyErr = /api timeout|request timeout|timeout/i.test(rawErr)
+          ? '后台自动化任务正在执行，请稍后重试'
+          : rawErr
+        toastStore.error(`${locked ? '锁定' : '解锁'}失败: ${friendlyErr}`)
       }
     }
     else if (action === 'use' && item) {
@@ -667,19 +672,13 @@ useIntervalFn(loadBag, 60000)
         <div v-if="items.length" class="text-sm text-gray-500">
           共 {{ items.length }} 种物品
         </div>
-        <NButton
-          circle
-          quaternary
-          size="small"
+        <RefreshButton
+          icon-only
           title="刷新背包"
           :loading="bagLoading"
           :disabled="!currentAccountId || !status?.connection?.connected"
           @click="loadBag"
-        >
-          <template #icon>
-            <span class="i-carbon-renew" />
-          </template>
-        </NButton>
+        />
       </div>
     </div>
 
@@ -1176,7 +1175,7 @@ useIntervalFn(loadBag, 60000)
   margin: calc(-1 * var(--bag-panel-pad)) calc(-1 * var(--bag-panel-pad)) 14px;
   padding: 12px var(--bag-panel-pad);
   border-radius: var(--ui-radius-card) var(--ui-radius-card) 0 0;
-  background: var(--ui-table-head);
+  background: transparent;
   box-shadow: 0 1px 0 var(--ui-border);
 }
 

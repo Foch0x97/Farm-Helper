@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import BaseButton from '@/components/ui/BaseButton.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
 
 interface LedgerItem { id: number, count: string, name?: string }
@@ -84,8 +85,8 @@ function exportCsv() {
       <div class="flex flex-wrap items-center gap-2">
         <label class="text-sm" for="ledger-date">日期</label>
         <input id="ledger-date" class="ledger-date rounded-lg border px-2 py-1 text-sm" type="date" :value="selectedDay || ledger?.day || ''" @change="selectedDay = ($event.target as HTMLInputElement).value">
-        <BaseButton variant="secondary" :disabled="!accountStore.currentAccountId || loading" @click="refresh++">刷新</BaseButton>
-        <BaseButton variant="secondary" :disabled="!rows.length" @click="exportCsv">导出 CSV</BaseButton>
+        <RefreshButton :disabled="!accountStore.currentAccountId || loading" :loading="loading" @click="refresh++" />
+        <BaseButton variant="secondary" size="sm" :disabled="!rows.length" @click="exportCsv">导出 CSV</BaseButton>
       </div>
     </header>
 

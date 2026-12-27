@@ -10,6 +10,7 @@ import TravelFoodShop from '@/components/TravelFoodShop.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountResource } from '@/composables/useAccountResource'
 import { useTravelCollections } from '@/composables/useTravelCollections'
 import { useToastStore } from '@/stores/toast'
@@ -148,10 +149,11 @@ watch([selectedFood, selectedCompanion], () => {
   count.value = Math.max(Number(count.value) || 1, neededFoodCount.value)
 })
 const foodSupply = computed(() => {
+  // 做客同游由邀请方准备行囊，不需要校验或补购自己的食物。
+  if (selectedCompanion.value)
+    return { missing: 0, cost: 0, error: '' }
   const food = selectedFood.value
   const quantity = Number(count.value)
-  if (selectedCompanion.value && food && !(Number(food.travelMinutes) > 0))
-    return { error: '当前食物旅行时长未获取，请刷新后重试' }
   if (!Number.isInteger(quantity) || quantity < neededFoodCount.value || quantity > 99)
     return { error: `请填写 ${neededFoodCount.value}～99 份食物` }
   const missing = Math.max(0, quantity - Number(food?.owned ?? food?.count ?? 0))
@@ -224,19 +226,22 @@ function queueDepart() {
   if (foodSupply.value.error)
     return
   const chosenDog = selectedDog.value
-  const chosenFood = (data.value?.foods || []).find((food: any) => String(food.id) === String(foodId.value))
-  const body: Record<string, any> = {
-    dogId: dogId.value,
-    foodId: foodId.value,
-    toyId: toyId.value,
-    foodCount: Number(count.value) || 1,
-  }
-  if (selectedCompanion.value) {
-    body.companionUid = selectedCompanion.value.uid
-    body.companionFlag = selectedCompanion.value.companionFlag
-    body.inviteCode = selectedCompanion.value.inviteCode
-  }
-  if (foodSupply.value.missing) {
+  const isGuest = Boolean(selectedCompanion.value)
+  const chosenFood = isGuest ? null : (data.value?.foods || []).find((food: any) => String(food.id) === String(foodId.value))
+  const body: Record<string, any> = isGuest
+    ? {
+        dogId: dogId.value,
+        companionUid: selectedCompanion.value!.uid,
+        companionFlag: selectedCompanion.value!.companionFlag,
+        inviteCode: selectedCompanion.value!.inviteCode,
+      }
+    : {
+        dogId: dogId.value,
+        foodId: foodId.value,
+        toyId: toyId.value,
+        foodCount: Number(count.value) || 1,
+      }
+  if (!isGuest && foodSupply.value.missing && chosenFood) {
     body.buyMissingFood = true
     body.expectedFoodCost = { goodsId: chosenFood.shop.goodsId, currencyId: foodSupply.value.currencyId, total: foodSupply.value.cost, count: foodSupply.value.missing }
   }
@@ -251,9 +256,14 @@ function queueDepart() {
           ? `与 ${selectedCompanion.value.nickname} 结伴出发`
           : `派遣 ${chosenDog?.name || '宠物'} 出发旅行`),
     body,
-    meta: { dogName: chosenDog?.name || '', foodName: chosenFood?.name || '', foodCount: body.foodCount },
+    meta: {
+      dogName: chosenDog?.name || '',
+      foodName: chosenFood?.name || '',
+      foodCount: body.foodCount || 0,
+      companionName: selectedCompanion.value?.nickname || '',
+    },
   }
-  if (foodSupply.value.missing)
+  if (!isGuest && foodSupply.value.missing)
     pending.value.label += `，补购 ${foodSupply.value.missing} 份食物，消耗 ${foodSupply.value.cost} ${foodSupply.value.currencyName}`
 }
 
@@ -405,6 +415,8 @@ function formatActionSuccess(request: PendingAction, result: any): string {
   if (request.action === 'place' || request.action === 'recall-and-place') {
     const prefix = request.action === 'recall-and-place' ? '已收回守护，' : ''
     const extra = result?.autoSettled ? '（已自动领取上一趟结算）' : ''
+    if (request.meta?.companionName)
+      return `${prefix}${request.meta?.dogName || '宠物'}已出发与 ${request.meta.companionName} 结伴同游${extra}`
     return `${prefix}${request.meta?.dogName || '宠物'}已携带 ${request.meta?.foodName || '食物'} ×${request.meta?.foodCount || 1} 出发旅行${extra}`
   }
   if (request.action === 'invite/send')
@@ -451,15 +463,13 @@ async function execute() {
         <h2>宠物旅行</h2>
       </div>
       <div class="feature-actions">
-        <BaseButton variant="secondary" to="/farm/config?tab=automation&section=travel">
-          自动旅行设置
+        <BaseButton variant="secondary" to="/farm/config?tab=automation&section=pet">
+          宠物托管设置
         </BaseButton>
         <BaseButton variant="secondary" to="/activity?activity=pet-journey">
           川蜀纪行
         </BaseButton>
-        <BaseButton variant="secondary" :loading="loading" :disabled="busy" @click="refreshAll">
-          刷新
-        </BaseButton>
+        <RefreshButton title="刷新宠物旅行" :loading="loading" :disabled="busy" @click="refreshAll" />
       </div>
     </header>
     <p v-if="error" role="alert" class="feature-error">
@@ -583,16 +593,18 @@ async function execute() {
             </p>
           </div>
           <div v-if="selectedCompanion" class="travel-companion-banner">
-            <span>已选择同游伙伴：<strong>{{ selectedCompanion.nickname }}</strong>（UID {{ selectedCompanion.uid }}）</span>
+            <span>已选择同游伙伴：<strong>{{ selectedCompanion.nickname }}</strong>（UID {{ selectedCompanion.uid }}）· 做客同游无需消耗自己的食物与玩具</span>
             <BaseButton size="sm" variant="text" @click="selectedCompanion = null">
               改为单人出发
             </BaseButton>
           </div>
           <div class="travel-pack-grid">
             <BaseSelect v-model="dogId" label="旅行宠物" :options="availableDogs" />
-            <BaseSelect v-model="foodId" label="旅行食物" :options="foods" />
-            <BaseInput v-model="count" type="number" :min="1" :max="99" label="食物份数" />
-            <BaseSelect v-model="toyId" label="旅行玩具" :options="toys" />
+            <template v-if="!selectedCompanion">
+              <BaseSelect v-model="foodId" label="旅行食物" :options="foods" />
+              <BaseInput v-model="count" type="number" :min="1" :max="99" label="食物份数" />
+              <BaseSelect v-model="toyId" label="旅行玩具" :options="toys" />
+            </template>
           </div>
           <div class="travel-pack-card__foot">
             <p v-if="foodSupply.error" class="feature-error" role="status">
@@ -601,7 +613,7 @@ async function execute() {
             <p v-else-if="foodSupply.missing" class="feature-muted">
               需补购 {{ foodSupply.missing }} 份，消耗 {{ foodSupply.cost }} {{ foodSupply.currencyName }}。确认后购买并出发。
             </p>
-            <BaseButton :disabled="busy || !data.available || !dogId || !foodId || !!foodSupply.error" @click="queueDepart">
+            <BaseButton :disabled="busy || !data.available || !dogId || (!selectedCompanion && (!foodId || !!foodSupply.error))" @click="queueDepart">
               <template v-if="selectedDog?.guarding">
                 {{ selectedCompanion ? `收回守护并与 ${selectedCompanion.nickname} 结伴出发` : '收回守护并出发' }}
               </template>
@@ -639,7 +651,7 @@ async function execute() {
         <p class="feature-muted">
           出发后 1 小时内可邀请好友；收到好友邀请后可直接点击「结伴出发」携带邀请码一起出发。
         </p>
-        <PageTabs v-model:value="companionTab" inline aria-label="同游邀请">
+        <PageTabs v-model:value="companionTab" compact inline aria-label="同游邀请">
           <NTab name="sent">
             邀请好友 ({{ data.invites?.sent?.length || 0 }})
           </NTab>
@@ -928,8 +940,24 @@ async function execute() {
 }
 .travel-progress {
   width: 100%;
-  height: 10px;
-  accent-color: var(--ui-primary);
+  height: var(--progress-height, 6px);
+  appearance: none;
+  border: 0;
+  border-radius: var(--progress-radius, 999px);
+  overflow: hidden;
+  background: var(--progress-track);
+}
+.travel-progress::-webkit-progress-bar {
+  border-radius: var(--progress-radius, 999px);
+  background: var(--progress-track);
+}
+.travel-progress::-webkit-progress-value {
+  border-radius: var(--progress-radius, 999px);
+  background: var(--progress-fill);
+}
+.travel-progress::-moz-progress-bar {
+  border-radius: var(--progress-radius, 999px);
+  background: var(--progress-fill);
 }
 .travel-locked {
   color: var(--ui-muted);

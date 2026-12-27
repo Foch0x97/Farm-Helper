@@ -15,6 +15,7 @@ import { vLazySrc } from '@/directives/lazy-src'
 import { useAccountStore } from '@/stores/account'
 import { useIllustratedStore } from '@/stores/illustrated'
 import { useStatusStore } from '@/stores/status'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useToastStore } from '@/stores/toast'
 import { purchaseMaxCount } from '@/utils/purchase-count'
 import { formatClaimToast, formatPurchaseToast } from '@/utils/reward-toast'
@@ -353,11 +354,7 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
           <NButton secondary :loading="clearing" :disabled="loading" @click="clearAllNew">
             全部已读
           </NButton>
-          <NButton secondary :loading="loading" aria-label="刷新图鉴" title="刷新图鉴" @click="refresh">
-            <template #icon>
-              <span class="i-carbon-renew" />
-            </template>
-          </NButton>
+          <RefreshButton icon-only title="刷新图鉴" :loading="loading" @click="refresh" />
         </template>
         <template v-if="isMutant">
           <span class="book-chip-label">当前加成</span>

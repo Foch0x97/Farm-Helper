@@ -86,20 +86,26 @@ onMounted(() => {
         </p>
 
         <div class="user-notif-switches">
-          <BaseSwitch
-            :model-value="preferences.announcementPush === true"
-            :disabled="loading || busy || !ready"
-            label="推送公告"
-            @update:model-value="savePreference('announcementPush', $event === true)"
-          />
-          <BaseSwitch
+          <div class="user-notif-item ui-subcard">
+            <BaseSwitch
+              :model-value="preferences.announcementPush === true"
+              :disabled="loading || busy || !ready"
+              label="推送公告"
+              @update:model-value="savePreference('announcementPush', $event === true)"
+            />
+          </div>
+          <div
             v-for="option in options"
             :key="option.key"
-            :model-value="preferences.notificationTypes?.[option.key] !== false"
-            :disabled="loading || busy || !ready"
-            :label="option.label"
-            @update:model-value="savePreference(option.key, $event === true)"
-          />
+            class="user-notif-item ui-subcard"
+          >
+            <BaseSwitch
+              :model-value="preferences.notificationTypes?.[option.key] !== false"
+              :disabled="loading || busy || !ready"
+              :label="option.label"
+              @update:model-value="savePreference(option.key, $event === true)"
+            />
+          </div>
         </div>
       </section>
 
@@ -111,66 +117,57 @@ onMounted(() => {
 <style scoped>
 .user-notif-layout {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  grid-template-columns: minmax(300px, 420px) minmax(0, 1fr);
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
 }
 
-.user-notif-card {
-  gap: 0;
-}
-
-.user-notif-card :deep(.settings-section-header) {
-  margin-bottom: 14px;
+.user-notif-layout > :deep(*) {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 .user-notif-sync {
   color: var(--ui-muted);
-  font-size: 12px;
+  font-size: var(--text-caption, 12px);
 }
 
 .user-notif-switches {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px 20px;
+  gap: 8px;
 }
 
-.user-notif-switches :deep(.base-switch) {
-  width: fit-content;
-  max-width: 100%;
+.user-notif-item {
+  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.user-notif-item :deep(.base-switch) {
+  width: 100%;
+  flex-direction: row-reverse;
+  justify-content: space-between;
   gap: 10px;
-  min-height: 28px;
 }
 
-.user-notif-switches :deep(.base-switch__label) {
-  font-size: 13.5px;
-  line-height: 1.4;
+.user-notif-item :deep(.base-switch__label) {
+  font-size: var(--text-body, 13.5px);
+  line-height: 1.35;
   text-align: left;
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 960px) {
   .user-notif-layout {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@media (max-width: 639px) {
+@media (max-width: 480px) {
   .user-notif-switches {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-
-  .user-notif-switches :deep(.base-switch) {
-    width: 100%;
-    min-height: 44px;
-    padding: 8px 0;
-    flex-direction: row-reverse;
-    justify-content: space-between;
-    border-bottom: 1px solid color-mix(in srgb, var(--ui-border) 72%, transparent);
-  }
-
-  .user-notif-switches :deep(.base-switch:last-child) {
-    border-bottom: none;
   }
 }
 </style>

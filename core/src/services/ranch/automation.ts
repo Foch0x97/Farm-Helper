@@ -6,6 +6,7 @@ import { postToMaster } from '../friend/gid-manager';
 import { openStockingRotation, selectRotatingAnimal } from './stocking-rotation';
 import { getShinePanel } from './shine';
 import { getLab } from './lab';
+import { SHINE_GIFT_ITEM_ID } from '../../config/ranch-shine';
 export {};
 
 const { RANCH_SWITCH_KEYS, RANCH_MARKET_ALL_KEYS, RANCH_MARKET_SWITCH_BY_CURRENCY, RANCH_MARKET_DISCOUNT_PINECONE_KEY, RANCH_NEAR_HARVEST_MS, isRanchMarketEnabled, ranchPatrolBounds, ranchQuietMinutesRemaining } = require('../../config/ranch-automation');
@@ -35,6 +36,21 @@ let friendVisits = 0;
 let pendingFriend: { gid: string; progress: FriendPatrolProgress } | null = null;
 let patrolFriends: RanchFriend[] | null = null;
 let patrolStatusRefresh = { attempted: new Set<number>(), lastAt: 0, rejected: false };
+const DAY_SECONDS = 86_400;
+const SHANGHAI_OFFSET_SECONDS = 8 * 3600;
+let friendOrderDay = 0;
+
+/** 换日时重置好友拜访顺序与昨日断点，新一天重新从牧场等级最高的好友开始抚摸。 */
+function syncFriendOrderDay(): void {
+    const day = Math.floor((getServerTimeSec() + SHANGHAI_OFFSET_SECONDS) / DAY_SECONDS);
+    if (day === friendOrderDay) return;
+    friendOrderDay = day;
+    nextFriendIndex = 0;
+    friendVisits = 0;
+    pendingFriend = null;
+    patrolFriends = null;
+    patrolStatusRefresh = { attempted: new Set<number>(), lastAt: 0, rejected: false };
+}
 const friendRetryAt = new Map<number, number>();
 let cycleStartedAt = 0;
 let cycleChanged = false;
@@ -737,6 +753,17 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                         log('牧场', `闪耀装扮暂未处理：${cause.errorMessage || cause.message}`, { module: 'ranch', event: 'ranch_shine_decor', result: 'error' });
                     }
                 });
+                await phase('open-shiny-gift', async () => {
+                    if (!ownAllowed(getAutomation()) || !enabled('ranch_open_shiny_gift')) return;
+                    const gifts = (raw.bag?.physical_items || []).filter((row: any) =>
+                        Number(quantity(row.id)) === SHINE_GIFT_ITEM_ID && !row.is_locked && Number(quantity(row.count)) > 0);
+                    for (const gift of gifts) {
+                        await act('ranch_open_shiny_gift', 'open-shine-gift', {
+                            uid: quantity(gift.uid),
+                            count: Number(quantity(gift.count)),
+                        });
+                    }
+                });
             }
 
             async function claimDailyRewards(): Promise<void> {
@@ -748,13 +775,15 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
             if (cycleOwn && (pendingFriend || friendVisits > 0)) await claimDailyRewards();
             if (cycleFriends) await phase('friends', async () => {
                 if (Object.keys(FRIEND_CONTROLS).some(canInteract)) {
+                    syncFriendOrderDay();
                     checkpoint();
                     patrolFriends ??= await getRanchFriendList(completedBatch => {
                         if (completedBatch) markStep();
                         checkpoint();
                     });
                     const blacklist = new Set(getRanchFriendBlacklist(process.env.FARM_ACCOUNT_ID));
-                    const friends = patrolFriends.filter(friend => !blacklist.has(friend.gid));
+                    const friends = patrolFriends.filter(friend => !blacklist.has(friend.gid))
+                        .sort((a, b) => (Number(b.bigFarmLevel) || 0) - (Number(a.bigFarmLevel) || 0));
                     if (!friends.length) return;
                     const hasBulkWork = canInteract('steal') || canInteract('produceFriend') || canInteract('cleanFriend');
                     const times = hasBulkWork ? {} : await interactions.getInteractionTimes();

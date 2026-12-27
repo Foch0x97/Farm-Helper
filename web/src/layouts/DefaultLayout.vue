@@ -8,8 +8,6 @@ import NotificationCenter from '@/components/NotificationCenter.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PanelVoucherRedeem from '@/components/settings/PanelVoucherRedeem.vue'
 import Sidebar from '@/components/Sidebar.vue'
-import { SPACE_TRANSITION_STYLE, spaceTransition } from '@/components/space-transition'
-import SpaceTransition from '@/components/SpaceTransition.vue'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 
@@ -24,22 +22,29 @@ watch(isOrdinaryUser, (ordinary) => {
   if (!ordinary)
     appStore.voucherRedeemOpen = false
 })
-// 页头固定在滚动区之外；活动详情自带标题栏，打开时隐藏通用页头。
+// 页头作为 sticky 磨砂浮层悬浮在主滚动区内部，让卡片真实穿过玻璃背后；活动详情自带标题栏，打开时隐藏通用页头。
 const activityDetail = computed(() => ['activity-center', 'ranch-activity-center'].includes(String(route.name)) && activityDetailOpen.value)
 const showPageHeader = computed(() => !route.meta.fullBleed && !activityDetail.value)
 const scrolled = ref(false)
 const scrollEl = ref<HTMLElement | null>(null)
+const headerBarEl = ref<HTMLElement | null>(null)
 const pageTabsTarget = ref<HTMLElement | null>(null)
 provide('page-tabs-target', pageTabsTarget)
 const pageFooterTarget = ref<HTMLElement | null>(null)
 provide('page-footer-target', pageFooterTarget)
+const pageHeaderActionsTarget = ref<HTMLElement | null>(null)
+provide('page-header-actions-target', pageHeaderActionsTarget)
 
-function measureScrollbar() {
-  const el = scrollEl.value
-  if (!el)
+function measureHeader() {
+  const host = scrollEl.value?.parentElement
+  if (!host)
     return
-  // 页头右边缘与滚动区对齐：经典滚动条占位时让出它的宽度，悬浮滚动条（手机）为 0。
-  el.parentElement?.style.setProperty('--scrollbar-w', `${Math.max(0, el.offsetWidth - el.clientWidth)}px`)
+  if (!showPageHeader.value || !headerBarEl.value) {
+    host.style.setProperty('--sticky-top', '0px')
+    return
+  }
+  // Sticky children inside .page-scroll already inherit its top padding, so only add header height + breathing gap.
+  host.style.setProperty('--sticky-top', `${Math.ceil(headerBarEl.value.offsetHeight) + 10}px`)
 }
 
 function onPageScroll(event: Event) {
@@ -50,18 +55,17 @@ watch(() => route.fullPath, async () => {
   scrolled.value = false
   await nextTick()
   scrollEl.value?.scrollTo({ top: 0 })
-  measureScrollbar()
+  measureHeader()
 }, { immediate: true })
-useResizeObserver(scrollEl, measureScrollbar)
+watch([showPageHeader, isDesktop], () => {
+  void nextTick(measureHeader)
+})
+useResizeObserver(headerBarEl, measureHeader)
+useResizeObserver(scrollEl, measureHeader)
 </script>
 
 <template>
-  <div
-    class="liquid-layout w-screen flex overflow-hidden"
-    :data-space-phase="spaceTransition?.phase"
-    :style="SPACE_TRANSITION_STYLE"
-    :inert="!!spaceTransition"
-  >
+  <div class="liquid-layout w-full flex overflow-hidden">
     <button
       v-if="sidebarOpen"
       type="button" aria-label="关闭导航" class="navigation-overlay fixed inset-0 z-40 lg:hidden"
@@ -73,35 +77,34 @@ useResizeObserver(scrollEl, measureScrollbar)
     <main :inert="sidebarOpen && !isDesktop" class="app-main relative h-full min-h-0 min-w-0 flex flex-1 flex-col overflow-hidden">
       <a class="skip-content" href="#workspace-content">跳到页面内容</a>
       <div class="app-content min-h-0 flex flex-1 flex-col overflow-hidden" :class="{ 'is-scrolled': scrolled }">
-        <div v-if="showPageHeader" class="page-header-bar">
-          <div class="page-header-content">
-            <PageHeader />
-            <div ref="pageTabsTarget" class="page-tabs-host" />
-          </div>
-        </div>
         <div
           id="workspace-content"
           ref="scrollEl"
           tabindex="-1"
           class="page-scroll custom-scrollbar flex flex-1 flex-col"
           :class="[
-            route.meta.fullBleed ? 'overflow-hidden p-0' : 'overflow-y-auto',
+            route.meta.fullBleed ? 'overflow-hidden !p-0' : 'overflow-y-auto',
             { 'page-scroll--fill': activityDetail },
           ]"
           @scroll.passive="onPageScroll"
         >
+          <div v-if="showPageHeader" ref="headerBarEl" class="page-header-bar">
+            <div v-liquid-glass class="page-header-content">
+              <PageHeader />
+              <div ref="pageTabsTarget" class="page-tabs-host" />
+            </div>
+          </div>
           <RouterView v-slot="{ Component, route: currentRoute }">
-            <div :key="currentRoute.path" class="page-view min-h-0 min-w-0 w-full flex flex-1 flex-col">
+            <div :key="currentRoute.path" class="page-view min-h-0 min-w-0 w-full flex flex-col">
               <component :is="Component" />
             </div>
           </RouterView>
+          <div ref="pageFooterTarget" class="page-footer-host" />
         </div>
-        <div ref="pageFooterTarget" class="page-footer-host" />
       </div>
     </main>
 
     <MobileBottomNav v-if="!route.meta.fullBleed" :inert="sidebarOpen && !isDesktop" />
-    <SpaceTransition />
     <NotificationCenter />
     <PanelVoucherRedeem v-if="isOrdinaryUser" v-model="appStore.voucherRedeemOpen" />
   </div>
@@ -110,6 +113,7 @@ useResizeObserver(scrollEl, measureScrollbar)
 <style scoped>
 .liquid-layout {
   height: 100dvh;
+  background: transparent;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -127,32 +131,76 @@ useResizeObserver(scrollEl, measureScrollbar)
 }
 
 .navigation-overlay {
-  background: rgba(30, 39, 32, 0.32);
+  background: rgba(20, 26, 22, 0.36);
+  backdrop-filter: blur(4px);
 }
 
-/* 页头和内容共用左右留白，顶栏透出页面原有的渐变背景。 */
+/* Uniform 16px outer gutters with floating frosted header & pinned sidebar */
 .app-content {
   --page-pad: var(--workspace-pad);
   --sticky-top: 0px;
 }
 
 .page-header-bar {
-  position: relative;
+  position: sticky;
+  top: 0;
   z-index: 20;
-  flex-shrink: 0;
-  margin-right: var(--scrollbar-w, 0px);
-  padding: var(--workspace-gap) var(--page-pad) 0;
-  background: var(--ui-bg);
-}
-
-.page-header-content {
+  flex: 0 0 auto;
   width: 100%;
   max-width: var(--workspace-max-width);
   margin-inline: auto;
+  padding: 0;
+  background: transparent;
+  pointer-events: none;
 }
 
-.page-header-bar:has(.page-tabs) {
-  padding-bottom: 0;
+.page-header-content {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  padding: 8px 16px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--ui-radius-card);
+  background: transparent;
+  pointer-events: auto;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.8),
+    inset 1px 0 0 rgba(255, 255, 255, 0.35),
+    inset 0 -1px 0.5px rgba(0, 0, 0, 0.05),
+    var(--ui-shadow-sm);
+  transition:
+    box-shadow 180ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.page-header-content::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.28) 0%,
+      rgba(255, 255, 255, 0.04) 48%,
+      rgba(255, 255, 255, 0.12) 100%
+    ),
+    var(--chrome-bg);
+  backdrop-filter: var(--lg-element-filter, var(--glass-chrome-filter, var(--glass-filter)));
+  -webkit-backdrop-filter: var(--lg-element-filter, var(--glass-chrome-filter, var(--glass-filter)));
+}
+
+.app-content.is-scrolled .page-header-content {
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--ui-shadow-md);
+}
+
+.page-header-bar:has(.page-tabs) .page-header-content {
+  padding-bottom: 8px;
 }
 
 .page-tabs-host:empty {
@@ -160,44 +208,50 @@ useResizeObserver(scrollEl, measureScrollbar)
 }
 
 .page-footer-host {
-  flex: 0 0 auto;
-  padding: 14px var(--page-pad);
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-bg);
+  position: sticky;
+  bottom: 0;
   z-index: 15;
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: var(--workspace-max-width);
+  margin-inline: auto;
+  padding: 12px 0 0;
+  background: transparent;
+  pointer-events: none;
 }
 .page-footer-host:empty {
   display: none;
-}
-.app-content:has(.page-footer-host:not(:empty)) .page-scroll {
-  padding-bottom: 24px;
-}
-@media (max-width: 1023px) {
-  .page-footer-host {
-    padding-bottom: calc(80px + env(safe-area-inset-bottom));
-  }
 }
 
 .page-scroll {
   position: relative;
   z-index: 0;
   min-height: 0;
-  padding: 0 var(--page-pad) 28px;
-  isolation: isolate;
+  padding: 16px var(--page-pad) 16px;
+  overflow-x: clip;
+  scrollbar-gutter: stable;
 }
 
-.page-scroll > :deep(*) {
-  flex: 0 0 auto;
+.page-scroll > .page-view {
+  flex: 1 0 auto;
   width: 100%;
   max-width: var(--workspace-max-width);
   margin-block-start: var(--workspace-gap);
   margin-inline: auto;
 }
 
-/* 活动详情隐藏通用页头；普通详情沿用页面滚动，游戏外壳保留内部滚动。 */
-.page-scroll--fill > :deep(*) {
+.page-scroll:not(:has(.page-header-bar)) > .page-view {
   margin-block-start: 0;
-  flex: 1 1 auto;
+}
+
+/* 活动详情隐藏通用页头；普通详情沿用页面滚动，游戏外壳保留内部滚动。 */
+.page-scroll--fill {
+  padding: 16px var(--page-pad);
+}
+
+.page-scroll--fill > .page-view {
+  margin-block-start: 0;
+  flex: 1 1 0;
   min-height: 0;
 }
 
@@ -206,29 +260,63 @@ useResizeObserver(scrollEl, measureScrollbar)
   min-height: 0;
 }
 
+@media (min-width: 1024px) {
+  .liquid-layout {
+    padding: 0 0 0 16px;
+    gap: 0;
+  }
+}
+
 @media (max-width: 1023px) {
+  .liquid-layout {
+    flex-direction: column;
+  }
+
+  .app-main {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
   .app-content {
-    --page-pad: 16px;
+    --page-pad: 12px;
   }
 
   .page-header-bar {
-    padding-top: 16px;
+    top: 0;
+  }
+
+  .page-header-content {
+    padding: 6px 10px;
+    border-radius: 16px;
+  }
+
+  .page-footer-host {
+    bottom: 0;
+    padding-top: 8px;
   }
 
   .page-scroll {
-    /* 底部导航是悬浮的，留出它的高度，最后一张卡片和按钮不会被挡住。 */
-    padding: 0 var(--page-pad) calc(104px + env(safe-area-inset-bottom));
-    scroll-padding-bottom: calc(104px + env(safe-area-inset-bottom));
+    /* 底部导航已停靠为 flex 底栏，不再覆盖滚动内容。 */
+    padding: 10px var(--page-pad) 14px;
+    scroll-padding-bottom: 16px;
   }
 
-  .page-scroll:not(.page-scroll--fill) > :deep(*) {
-    margin-block-start: 14px;
+  .page-scroll--fill {
+    padding: 10px var(--page-pad);
+  }
+
+  .page-scroll:not(.page-scroll--fill) > .page-view {
+    margin-block-start: 10px;
+  }
+
+  .page-scroll:not(:has(.page-header-bar)) > .page-view {
+    margin-block-start: 0;
   }
 }
 
 @media (max-width: 480px) {
   .app-content {
-    --page-pad: 16px;
+    --page-pad: 12px;
   }
 }
 </style>

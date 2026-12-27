@@ -100,9 +100,10 @@ test('activity directory sorts events and preserves a verified undated detail en
     { id: 'legacy-invite', activityIds: ['2026121602'], startTime: now - 50000, endTime: now + 90000 },
     { id: 'later', startTime: now + 9000, endTime: now + 10000 },
     { id: 'past', startTime: now - 9000, endTime: now - 1000 },
+    { id: 'server-qa', name: '纯服务器活动测试', startTime: now - 90000, endTime: now - 50000 },
     { id: 'new', startTime: now - 1000, endTime: now + 8000 },
     { id: 'soon', startTime: now + 2000, endTime: now + 7000 },
-  ].map(item => ({ ...item, name: item.id, activityIds: item.activityIds ?? [item.id] }))
+  ].map(item => ({ ...item, name: item.name ?? item.id, activityIds: item.activityIds ?? [item.id] }))
   const page = loadSource('../src/views/activity-center/ActivityDirectoryPage.vue', {
     '@/api': {},
     '@/components/activity/gameplays': { activityHasGameplay: () => true },
@@ -121,24 +122,31 @@ test('activity directory sorts events and preserves a verified undated detail en
   try {
     const state = scope.run(() => page.setup({ space: 'farm' }, { emit() {}, expose() {} }))
     assert.deepEqual(state.currentActivities.value.map(activity => activity.id), ['new', 'old', 'later', 'soon'])
-    assert.equal(state.pastActivities.value[0].activity.id, 'past')
+    assert.equal(state.pastActivities.value[0].activity.id, '2026121700')
+    assert.equal(state.pastActivities.value[0].activity.gameplayKey, null)
+    assert.equal(state.pastActivities.value[1].activity.id, 'past')
     assert.equal(state.pastActivities.value.filter(row => row.name === '奶茶热销中').length, 1)
     assert.equal(state.pastActivities.value.find(row => row.name === '奶茶热销中').activity.gameplayKey, null)
     assert.equal(state.pastActivities.value.find(row => row.name === '奶茶热销中').ids.includes('2026110102'), true)
     assert.equal(state.pastActivities.value.some(row => row.name === '萌宠日记'), true)
-    for (const name of ['邀友兑好礼', '以薯换福']) {
+    for (const name of ['琼酿换万金', '邀友兑好礼', '以薯换福']) {
       const rows = state.pastActivities.value.filter(row => row.name === name)
       assert.equal(rows.length, 1)
       assert.equal(rows[0].activity.gameplayKey, null)
     }
     assert.equal(state.pastActivities.value.some(row => row.name === '牧歌初启'), false)
     assert.equal(state.editionCounts.value.get('快乐不独享'), 2)
+    assert.equal(state.pastActivities.value.some(row => row.name === '纯服务器活动测试'), false)
+    assert.deepEqual(
+      state.pastActivities.value.filter(row => row.name === '快乐不独享').map(row => state.editionNumbers.value.get(row.key)),
+      [2, 1],
+    )
     assert.deepEqual(state.standingActivities.value.map(activity => activity.id), ['stellar-season'])
-    assert.match(state.pickerSummary.value, /2 个进行中.*2 个未开始.*1 项开放时间待定/)
+    assert.equal(state.pickerSummary, undefined)
 
     serverNow.value = now + 1000
     assert.deepEqual(state.currentActivities.value.map(activity => activity.id), ['new', 'later', 'soon'])
-    assert.deepEqual(state.pastActivities.value.slice(0, 2).map(row => row.activity.id), ['old', 'past'])
+    assert.deepEqual(state.pastActivities.value.slice(0, 3).map(row => row.activity.id), ['2026121700', 'old', 'past'])
     const ranch = scope.run(() => page.setup({ space: 'ranch' }, { emit() {}, expose() {} }))
     assert.deepEqual(ranch.pastActivities.value.map(row => row.name), ['牧歌初启'])
   }

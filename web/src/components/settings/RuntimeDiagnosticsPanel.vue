@@ -2,8 +2,8 @@
 import { onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.vue'
-import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useToastStore } from '@/stores/toast'
 
 const toast = useToastStore()
@@ -48,17 +48,15 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="min-w-0 farm-card rounded-lg p-4 space-y-4">
+  <section class="min-w-0 flex flex-col farm-card rounded-lg p-4 space-y-4">
     <SettingsSectionHeader title="运行诊断" icon="i-carbon-meter" description="查看面板进程与运行负载。">
-      <BaseButton variant="secondary" :loading="loading" @click="load">
-        刷新
-      </BaseButton>
+      <RefreshButton :loading="loading" @click="load" />
     </SettingsSectionHeader><p v-if="error" class="feature-error" role="alert">
       {{ error }}
     </p><template v-if="data">
       <BaseSwitch :model-value="data.preferences.lowMemory" :disabled="loading" label="低内存模式（切换即生效）" @update:model-value="setMode($event === true)" /><p class="feature-muted">
         启用后，每个账号与全局保留最近 200 条内存日志，后台状态推送间隔延长至 30 秒。自动任务和心跳间隔保持配置值。
-      </p><div class="feature-grid">
+      </p><div class="feature-grid mt-auto">
         <article class="feature-item">
           <h4>面板内存</h4><p>常驻 {{ mb(data.memory.rss) }}</p><p>堆内存 {{ mb(data.memory.heapUsed) }} / {{ mb(data.memory.heapTotal) }}</p>
         </article><article class="feature-item">

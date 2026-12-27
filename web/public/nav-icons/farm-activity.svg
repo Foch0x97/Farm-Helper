@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="boxBody" x1="12" y1="26" x2="52" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff7e67"/>
+      <stop offset="1" stop-color="#d83f3a"/>
+    </linearGradient>
+    <linearGradient id="boxLid" x1="10" y1="18" x2="54" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff967d"/>
+      <stop offset="1" stop-color="#e44b42"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="20" y1="10" x2="44" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffe76b"/>
+      <stop offset="1" stop-color="#f2a518"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="27" width="40" height="27" rx="5" fill="url(#boxBody)" stroke="#7c231c" stroke-width="2.6"/>
+  <rect x="9" y="19" width="46" height="11" rx="4" fill="url(#boxLid)" stroke="#7c231c" stroke-width="2.6"/>
+  <rect x="27.5" y="19" width="9" height="35" fill="url(#ribbon)" stroke="#9a5c08" stroke-width="2"/>
+  <rect x="12" y="37" width="40" height="7" fill="url(#ribbon)" opacity="0.92"/>
+  <path d="M32 19 C22 19 16 14 19 9 C23 5 29 10 32 19 Z" fill="url(#ribbon)" stroke="#9a5c08" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M32 19 C42 19 48 14 45 9 C41 5 35 10 32 19 Z" fill="url(#ribbon)" stroke="#9a5c08" stroke-width="2.4" stroke-linejoin="round"/>
+  <circle cx="32" cy="19" r="3.6" fill="#ffcf42" stroke="#9a5c08" stroke-width="2"/>
+  <circle cx="52" cy="14" r="2.2" fill="#ffe983"/>
+  <circle cx="11" cy="14" r="1.8" fill="#ffe983"/>
+</svg>

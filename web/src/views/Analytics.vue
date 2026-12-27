@@ -15,6 +15,8 @@ import { useToastStore } from '@/stores/toast'
 import { getPlantingStrategyLabel } from '@/utils/planting-strategy'
 import ConfigManage from '@/views/ConfigManage.vue'
 
+const props = defineProps<{ embedded?: boolean }>()
+
 const accountStore = useAccountStore()
 const plantBlacklistStore = usePlantBlacklistStore()
 const settingStore = useSettingStore()
@@ -310,7 +312,7 @@ function getSeedNameById(seedId: number) {
 
 <template>
   <div class="page-stack space-y-4">
-    <PageTabs v-model:value="activeTab">
+    <PageTabs v-model:value="activeTab" :inline="props.embedded" :compact="props.embedded">
       <NTab name="strategy">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-chart-line" />种植策略</span>
       </NTab>
@@ -520,50 +522,52 @@ function getSeedNameById(seedId: number) {
         </div>
       </div>
 
-      <div v-if="activeTab === 'blacklist'" class="overflow-hidden border farm-card border-gray-200 rounded-2xl bg-white shadow-md dark:border-gray-700 dark:bg-gray-800">
-        <div class="border-b border-gray-200 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-700/50 sm:p-4">
-          <div class="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div class="min-w-0 flex items-start gap-3 sm:items-center">
-              <span class="i-carbon-rule-cancelled text-xl text-red-500" />
-              <div class="min-w-0">
-                <h3 class="text-gray-700 font-semibold dark:text-gray-300">
-                  偷菜黑名单
-                </h3>
-                <p class="text-xs text-gray-500 dark:text-gray-400">
-                  加入黑名单的蔬菜在自动偷菜时会被跳过，但不会影响自己种植
-                </p>
-              </div>
+      <div v-if="activeTab === 'blacklist'" class="farm-card overflow-hidden rounded-2xl p-4 sm:p-5">
+        <div class="mb-4 flex flex-col items-stretch gap-3 border-b border-[var(--ui-border)] pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div class="min-w-0 flex items-center gap-3">
+            <span class="h-9 w-9 grid shrink-0 place-items-center border border-[var(--glass-border)] rounded-xl bg-[var(--ui-surface-soft)]">
+              <img src="/nav-icons/op-steal.svg" alt="" width="20" height="20" class="h-5 w-5 object-contain" aria-hidden="true">
+            </span>
+            <div class="min-w-0">
+              <h3 class="text-[15px] text-[var(--ui-ink)] font-semibold">
+                偷菜黑名单
+              </h3>
+              <p class="mt-0.5 text-xs text-[var(--ui-muted)]">
+                加入黑名单的蔬菜在自动偷菜时会被跳过，但不会影响自己种植
+              </p>
             </div>
-            <div class="w-full flex flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-              <NButton
-                class="w-full sm:w-auto"
-                type="warning"
-                secondary
-                :disabled="batchLoading || list.length === 0"
-                :loading="batchLoading"
-                @click="handleAddAllToBlacklist"
-              >
-                <template #icon>
-                  <span class="i-carbon-add" />
-                </template>
-                一键全部加入黑名单
-              </NButton>
-              <NButton
-                v-if="blacklist.length > 0"
-                class="w-full sm:w-auto"
-                type="error"
-                secondary
-                :disabled="batchLoading"
-                @click="handleClearBlacklist"
-              >
-                <span class="i-carbon-trash-can" />
-                清空黑名单
-              </NButton>
-            </div>
+          </div>
+          <div class="w-full flex flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <NButton
+              class="w-full sm:w-auto"
+              size="small"
+              type="warning"
+              secondary
+              :disabled="batchLoading || list.length === 0"
+              :loading="batchLoading"
+              @click="handleAddAllToBlacklist"
+            >
+              <template #icon>
+                <span class="i-carbon-add" />
+              </template>
+              一键全部加入黑名单
+            </NButton>
+            <NButton
+              v-if="blacklist.length > 0"
+              class="w-full sm:w-auto"
+              size="small"
+              type="error"
+              secondary
+              :disabled="batchLoading"
+              @click="handleClearBlacklist"
+            >
+              <span class="i-carbon-trash-can" />
+              清空黑名单
+            </NButton>
           </div>
         </div>
 
-        <div class="p-4">
+        <div>
           <div v-if="blacklist.length === 0" class="py-8 text-center text-gray-500 dark:text-gray-400">
             暂无黑名单蔬菜
           </div>

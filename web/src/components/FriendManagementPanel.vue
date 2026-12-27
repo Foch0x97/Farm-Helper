@@ -2,9 +2,7 @@
 import { ref, watch } from 'vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
-import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import BaseTextarea from '@/components/ui/BaseTextarea.vue'
-import QuietHoursFields from '@/components/ui/QuietHoursFields.vue'
 import { useAccountResource } from '@/composables/useAccountResource'
 import { useToastStore } from '@/stores/toast'
 
@@ -30,20 +28,24 @@ async function save() {
 <template>
   <section class="feature-surface">
     <header class="feature-heading">
-      <div><h2>好友管理</h2><p>仅限制偷取，仍可正常帮忙。号池与分组保存在当前游戏账号下，可在好友列表中筛选；保存号池不会自动发送好友申请。</p></div><BaseButton :loading="busy" :disabled="loading || !draft" @click="save">
-        保存
-      </BaseButton>
+      <div>
+        <h2>号池与分组</h2>
+        <p>仅限制偷取，仍可正常帮忙。号池与分组保存在当前游戏账号下，可在好友列表中筛选；保存号池不会自动发送好友申请。</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <BaseButton variant="secondary" size="sm" to="/farm/config?tab=strategy">
+          偷菜静默时段设置
+        </BaseButton>
+        <BaseButton :loading="busy" :disabled="loading || !draft" @click="save">
+          保存
+        </BaseButton>
+      </div>
     </header>
     <p v-if="error" role="alert" class="feature-error">
       {{ error }}
     </p>
     <template v-if="draft">
       <BaseTextarea v-model="blocked" label="只禁止偷取的好友 GID（每行一个）" />
-      <BaseSwitch v-model="draft.stealQuietHours.enabled" framed label="偷取独立静默时段" />
-      <QuietHoursFields v-model:start="draft.stealQuietHours.start" v-model:end="draft.stealQuietHours.end" :disabled="!draft.stealQuietHours.enabled" />
-      <p class="feature-muted">
-        按系统配置的时区执行，起止相同表示全天禁止偷取。
-      </p>
       <BaseTextarea v-model="pool" label="好友号池 GID（每行一个）" />
       <header class="feature-heading">
         <h3>好友分组</h3><BaseButton variant="secondary" :disabled="draft.groups.length >= 50" @click="draft.groups.push({ name: '', gids: [] })">

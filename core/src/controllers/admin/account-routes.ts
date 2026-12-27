@@ -9,6 +9,7 @@ import { isNumericLoginError } from '../../utils/login-code';
 import { getPanelUserSession } from './panel-user-sessions';
 import { scanStore } from '../../services/yyb-scan-store';
 import { normalizePushChannel, readPushChannels, singlePushChannel } from '../../config/push-channels';
+import { defaultCompanionQqLoginService } from '../../services/qq-login/companion';
 export {};
 
 function publicAccount({ code: _code, ownerId: _ownerId, ...account }: { code?: string; [key: string]: any }) {
@@ -23,7 +24,7 @@ const store = require('../../models/store');
 const { pushChannelError, sendPushChannels } = require('../../services/push');
 const { addOrUpdateAccount, deleteAccount } = store;
 const { findAccountByRef } = require('../../services/account-resolver');
-const { updateRuntimeConfig, getRuntimeConfig, getDefaultSystemConfig, getDevicePresets, getTimeZoneOptions } = require('../../config/config');
+const { updateRuntimeConfig, getRuntimeConfig, getDefaultSystemConfig, getDevicePresets } = require('../../config/config');
 
 const {
     getAccId,
@@ -617,7 +618,6 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                     saved: (req as any).panelUser ? panelUsers.getRuntimeOverrides(panelActorId(req)) : store.getSystemConfig(),
                     default: getDefaultSystemConfig(),
                     current: runtimeForOwner(panelActorId(req)),
-                    timeZones: getTimeZoneOptions(),
                 },
             });
         } catch (e: any) {
@@ -628,19 +628,44 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
     app.get('/api/settings/qq-gateway', (req: Request, res: Response) => {
         if ((req as any).panelUser) return res.status(403).json({ ok: false, error: '仅管理员可配置' });
         const value = store.getLoginSettings();
-        res.json({ ok: true, data: { qqQrLogin: value.qqQrLogin, napCatEndpoint: value.napCatEndpoint, hasSignature: !!value.napCatSignature } });
+        res.json({
+            ok: true,
+            data: {
+                qqQrLogin: value.qqQrLogin,
+                qqQrMode: value.qqQrMode,
+                napCatEndpoint: value.napCatEndpoint,
+                hasSignature: !!value.napCatSignature,
+                companion: defaultCompanionQqLoginService.companionConfigSummary(),
+            },
+        });
     });
     app.post('/api/settings/qq-gateway', (req: Request, res: Response) => {
         if ((req as any).panelUser) return res.status(403).json({ ok: false, error: '仅管理员可配置' });
         try {
             const value = store.setLoginSettings(req.body || {});
-            res.json({ ok: true, data: { qqQrLogin: value.qqQrLogin, napCatEndpoint: value.napCatEndpoint, hasSignature: !!value.napCatSignature } });
+            res.json({
+                ok: true,
+                data: {
+                    qqQrLogin: value.qqQrLogin,
+                    qqQrMode: value.qqQrMode,
+                    napCatEndpoint: value.napCatEndpoint,
+                    hasSignature: !!value.napCatSignature,
+                    companion: defaultCompanionQqLoginService.companionConfigSummary(),
+                },
+            });
+        } catch (e: any) { handleApiError(res, e); }
+    });
+    app.post('/api/settings/qq-gateway/test', async (req: Request, res: Response) => {
+        if ((req as any).panelUser) return res.status(403).json({ ok: false, error: '仅管理员可配置' });
+        try {
+            const result = await defaultCompanionQqLoginService.probeCompanionStatus();
+            res.json({ ok: true, data: result });
         } catch (e: any) { handleApiError(res, e); }
     });
     app.get('/api/settings/login-config', (req: Request, res: Response) => {
         try {
             const user = (req as any).panelUser;
-            res.json({ ok: true, data: { wechatQrLogin: !user || canUseGamePlatform(user, 'wx'), qqCodeLogin: !user || canUseGamePlatform(user, 'qq'), qqNativeQrLogin: false, ...(!user || (canUseGamePlatform(user, 'qq') && store.getLoginSettings().qqQrLogin) ? { qqQrLogin: store.getLoginSettings().qqQrLogin } : {}) } });
+            res.json({ ok: true, data: { wechatQrLogin: !user || canUseGamePlatform(user, 'wx'), qqCodeLogin: !user || canUseGamePlatform(user, 'qq'), ...(!user || (canUseGamePlatform(user, 'qq') && store.getLoginSettings().qqQrLogin) ? { qqQrLogin: store.getLoginSettings().qqQrLogin } : {}) } });
         } catch (e: any) {
             handleApiError(res, e);
         }
@@ -648,13 +673,13 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
 
     app.post('/api/settings/system-config', (req: Request, res: Response) => {
         try {
-            const { serverUrl, clientVersion, wxClientVersion, os, timeZone, deviceInfo } = req.body || {};
+            const { serverUrl, clientVersion, wxClientVersion, os, deviceInfo } = req.body || {};
             if ((req as any).panelUser) {
-                const saved = panelUsers.setRuntimeOverrides(panelActorId(req), { clientVersion, wxClientVersion, timeZone, deviceInfo });
+                const saved = panelUsers.setRuntimeOverrides(panelActorId(req), { clientVersion, wxClientVersion, deviceInfo });
                 for (const account of getOwnedAccounts(ctx, req)) ctx.provider.broadcastConfig?.(String(account.id));
                 return res.json({ ok: true, data: { saved, current: runtimeForOwner(panelActorId(req)) } });
             }
-            const saved = store.setSystemConfig({ serverUrl, clientVersion, wxClientVersion, os, timeZone, deviceInfo, runtimeScope: 'owner' });
+            const saved = store.setSystemConfig({ serverUrl, clientVersion, wxClientVersion, os, deviceInfo, runtimeScope: 'owner' });
             updateRuntimeConfig(saved);
             if (ctx.provider && typeof ctx.provider.broadcastConfig === 'function') {
                 for (const account of getOwnedAccounts(ctx, req)) ctx.provider.broadcastConfig(String(account.id));

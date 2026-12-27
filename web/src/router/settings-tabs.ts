@@ -10,6 +10,7 @@ export const settingsTabs = {
   configuration: [
     { key: 'strategy', label: '策略设置', icon: 'i-carbon-settings-adjust' },
     { key: 'automation', label: '自动控制', icon: 'i-carbon-settings-adjust' },
+    { key: 'monitor', label: '运行监控', icon: 'i-carbon-activity' },
   ],
 } as const
 
@@ -17,7 +18,7 @@ export type SettingsSection = keyof typeof settingsTabs
 
 export function visibleSettingsTabs(section: SettingsSection, canManageUsers: boolean) {
   if (section === 'general' && !canManageUsers)
-    return [{ key: 'personal', label: '通用设置', icon: 'i-carbon-settings' }]
+    return [{ key: 'personal', label: '面板设置', icon: 'i-carbon-settings' }]
   return settingsTabs[section].filter(tab => !('adminOnly' in tab && tab.adminOnly) || canManageUsers)
 }
 

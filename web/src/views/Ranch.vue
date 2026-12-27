@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageTabs from '@/components/PageTabs.vue'
 import { provideRanchActions, useRanchUnmountReset } from '@/components/ranch/ranch-shared'
@@ -10,8 +10,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
 
-type Section = 'personal' | 'illustrated' | 'mall' | 'friends' | 'activity'
-/** instance 相同的页签共用一个面板实例（同一份数据，只切换展示），不重新读取。 */
+type Section = 'personal' | 'shine' | 'illustrated' | 'mall' | 'friends' | 'activity'
 interface Tab { key: string, label: string, icon: string, panel: any, props?: Record<string, unknown>, instance?: string }
 
 const RanchAnimalsPanel = defineAsyncComponent(() => import('@/components/ranch/RanchAnimalsPanel.vue'))
@@ -26,28 +25,33 @@ const RanchShinePanel = defineAsyncComponent(() => import('@/components/ranch/Ra
 const RanchLabPanel = defineAsyncComponent(() => import('@/components/ranch/RanchLabPanel.vue'))
 const RanchShineBookPanel = defineAsyncComponent(() => import('@/components/ranch/RanchShineBookPanel.vue'))
 
-// 与农场对应页面使用同样的分区：个人（牧场/设施/背包/任务）、图鉴、商城等。
 const SECTIONS: Record<Section, Tab[]> = {
   personal: [
-    { key: 'animals', label: '我的牧场', icon: 'i-farm-barn', panel: RanchAnimalsPanel },
-    { key: 'facilities', label: '牧场设施', icon: 'i-carbon-home', panel: RanchFacilitiesPanel },
+    { key: 'animals', label: '我的动物', icon: 'i-carbon-grid', panel: RanchAnimalsPanel },
+    { key: 'facilities', label: '设施与牧草', icon: 'i-carbon-home', panel: RanchFacilitiesPanel },
+    { key: 'lab', label: '动物培育所', icon: 'i-carbon-chemistry', panel: RanchLabPanel },
+    { key: 'bag', label: '牧场仓库', icon: 'i-carbon-box', panel: RanchBagPanel },
+    { key: 'tasks', label: '任务与福利', icon: 'i-carbon-gift', panel: RanchTaskPanel },
+  ],
+  shine: [
     { key: 'shine', label: '闪耀装扮', icon: 'i-carbon-gem', panel: RanchShinePanel },
-    { key: 'lab', label: '动物培育', icon: 'i-carbon-chemistry', panel: RanchLabPanel },
-    { key: 'bag', label: '我的背包', icon: 'i-carbon-box', panel: RanchBagPanel },
-    { key: 'tasks', label: '每日礼包', icon: 'i-carbon-gift', panel: RanchTaskPanel },
   ],
   illustrated: [
-    { key: 'normal', label: '动物图鉴', icon: 'i-carbon-book', panel: RanchBookPanel, props: { kind: 'normal' }, instance: 'book' },
-    { key: 'giant', label: '巨大图鉴', icon: 'i-carbon-gem', panel: RanchBookPanel, props: { kind: 'giant' }, instance: 'book' },
-    { key: 'shine', label: '五色图鉴', icon: 'i-carbon-color-palette', panel: RanchShineBookPanel },
+    { key: 'normal', label: '普通图鉴', icon: 'i-carbon-book', panel: RanchBookPanel, props: { kind: 'normal' }, instance: 'book' },
+    { key: 'mutant', label: '变异图鉴', icon: 'i-carbon-gem', panel: RanchBookPanel, props: { kind: 'giant' }, instance: 'mutant-book' },
   ],
   mall: [
     { key: 'shop', label: '牧场商店', icon: 'i-carbon-shopping-bag', panel: RanchMallPanel, props: { tab: 'shop' } },
     { key: 'market', label: '仓鼠集市', icon: 'i-carbon-store', panel: RanchMallPanel, props: { tab: 'market' } },
     { key: 'cans', label: '礼包商城', icon: 'i-carbon-shopping-cart', panel: RanchMallPanel, props: { tab: 'cans' } },
   ],
-  friends: [{ key: 'friends', label: '好友', icon: 'i-carbon-user-multiple', panel: RanchFriendsPanel }],
-  activity: [{ key: 'activity', label: '活动', icon: 'i-carbon-gift', panel: RanchActivityPanel }],
+  friends: [
+    { key: 'friends', label: '好友牧场', icon: 'i-carbon-user-multiple', panel: RanchFriendsPanel },
+    { key: 'activity', label: '牧场活动', icon: 'i-carbon-gift', panel: RanchActivityPanel },
+  ],
+  activity: [
+    { key: 'activity', label: '牧场活动', icon: 'i-carbon-gift', panel: RanchActivityPanel },
+  ],
 }
 
 const route = useRoute()
@@ -55,30 +59,91 @@ const router = useRouter()
 const { currentAccountId } = storeToRefs(useAccountStore())
 const { pending } = provideRanchActions()
 const { busy } = storeToRefs(useRanchStore())
-// 读取中允许切换页签（旧请求的结果会被丢弃）；写入和确认期间锁定。
 const locked = computed(() => busy.value || !!pending.value)
 useRanchUnmountReset()
 
 const section = computed<Section>(() => (route.meta.ranchSection as Section) || 'personal')
+
+// 旧版 ?tab=shine 跳转至独立「闪耀装扮」一级入口
+watch([section, () => route.query.tab], ([sec, tab]) => {
+  if (sec === 'personal' && tab === 'shine') {
+    const { tab: _old, ...query } = route.query
+    void router.replace({ path: '/ranch/shine', query, hash: route.hash })
+  }
+}, { immediate: true })
+
 const tabs = computed(() => SECTIONS[section.value] || SECTIONS.personal)
-const current = computed(() => tabs.value.find(tab => tab.key === route.query.tab) || tabs.value[0]!)
+const taskSub = ref<'tasks' | 'gifts'>('tasks')
+const mutantSub = computed<'giant' | 'shine'>({
+  get: () => route.query.tab === 'shine' ? 'shine' : 'giant',
+  set: (sub) => { void router.replace({ query: { ...route.query, tab: sub } }) },
+})
+
+const currentKey = computed(() => {
+  const raw = String(route.query.tab || '')
+  if (section.value === 'illustrated' && (raw === 'giant' || raw === 'shine' || raw === 'mutant'))
+    return 'mutant'
+  return tabs.value.find(tab => tab.key === raw)?.key || tabs.value[0]!.key
+})
+
+const current = computed(() => tabs.value.find(tab => tab.key === currentKey.value) || tabs.value[0]!)
 
 function selectTab(key: string) {
-  if (key === current.value.key || locked.value)
+  if (key === currentKey.value || locked.value)
     return
-  router.replace({ query: { ...route.query, tab: key === tabs.value[0]!.key ? undefined : key } })
+  const nextQueryTab = section.value === 'illustrated' && key === 'mutant'
+    ? 'giant'
+    : (key === tabs.value[0]!.key ? undefined : key)
+  void router.replace({ query: { ...route.query, tab: nextQueryTab } })
 }
 </script>
 
 <template>
-  <div class="page-stack ranch-page">
-    <PageTabs v-if="tabs.length > 1" :value="current.key" @update:value="selectTab">
-      <NTab v-for="tab in tabs" :key="tab.key" :name="tab.key" :disabled="locked && tab.key !== current.key">
+  <div class="page-stack ranch-page space-y-4">
+    <PageTabs v-if="tabs.length > 1" :value="currentKey" @update:value="selectTab">
+      <NTab v-for="tab in tabs" :key="tab.key" :name="tab.key" :disabled="locked && tab.key !== currentKey">
         <span class="inline-flex items-center gap-2"><span :class="tab.icon" />{{ tab.label }}</span>
       </NTab>
     </PageTabs>
 
     <EmptyState v-if="!currentAccountId" title="请先选择账号" description="在左侧选择账号后查看牧场" icon="i-carbon-user-avatar" />
+
+    <!-- 牧场任务与福利（内部分段切换：任务 / 每日礼包） -->
+    <template v-else-if="section === 'personal' && currentKey === 'tasks'">
+      <RanchTaskPanel :key="`${currentAccountId}:tasks`" :mode="taskSub">
+        <template #toolbar>
+          <div v-liquid-pill="'999px'" class="segmented-pill" role="tablist" aria-label="牧场任务与福利分类">
+            <button type="button" role="tab" :aria-selected="taskSub === 'tasks'" :class="{ 'is-active': taskSub === 'tasks' }" @click="taskSub = 'tasks'">
+              <span class="i-carbon-task" aria-hidden="true" />
+              <span>牧场任务</span>
+            </button>
+            <button type="button" role="tab" :aria-selected="taskSub === 'gifts'" :class="{ 'is-active': taskSub === 'gifts' }" @click="taskSub = 'gifts'">
+              <span class="i-carbon-gift" aria-hidden="true" />
+              <span>每日礼包</span>
+            </button>
+          </div>
+        </template>
+      </RanchTaskPanel>
+    </template>
+
+    <!-- 牧场变异图鉴（内部分段切换：巨大图鉴 / 五色闪耀） -->
+    <template v-else-if="section === 'illustrated' && currentKey === 'mutant'">
+      <div class="subtab-bar">
+        <div v-liquid-pill="'999px'" class="segmented-pill" role="tablist" aria-label="变异图鉴分类">
+          <button type="button" role="tab" :aria-selected="mutantSub === 'giant'" :class="{ 'is-active': mutantSub === 'giant' }" @click="mutantSub = 'giant'">
+            <span class="i-carbon-gem" aria-hidden="true" />
+            <span>巨大图鉴</span>
+          </button>
+          <button type="button" role="tab" :aria-selected="mutantSub === 'shine'" :class="{ 'is-active': mutantSub === 'shine' }" @click="mutantSub = 'shine'">
+            <span class="i-carbon-color-palette" aria-hidden="true" />
+            <span>五色闪耀</span>
+          </button>
+        </div>
+      </div>
+      <RanchShineBookPanel v-if="mutantSub === 'shine'" :key="`${currentAccountId}:shine-book`" />
+      <RanchBookPanel v-else :key="`${currentAccountId}:giant-book`" kind="giant" />
+    </template>
+
     <component :is="current.panel" v-else :key="`${currentAccountId}:${current.instance || current.key}`" v-bind="current.props" />
 
     <RanchQuoteModal />
@@ -86,7 +151,6 @@ function selectTab(key: string) {
 </template>
 
 <style scoped>
-/* 活动详情铺满内容区时，把剩余高度继续传给活动外壳。 */
 .ranch-page {
   display: flex;
   min-width: 0;
@@ -95,7 +159,6 @@ function selectTab(key: string) {
   flex-direction: column;
 }
 
-/* 与农场个人页一致：面板纵向排列，Tab 吸顶，工具栏在桌面端吸在 Tab 下方。 */
 :deep(.personal-panel) {
   display: flex;
   min-width: 0;

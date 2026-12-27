@@ -3,7 +3,7 @@ import { normalizeNotificationTypes } from '../../config/notification-types';
 import { PUSHOO_CHANNELS } from '../../config/push-channels';
 export {};
 
-const { DEFAULT_TIME_ZONE, normalizeTimeZone, resolveClientVersion } = require('../../config/config');
+const { DEFAULT_TIME_ZONE, resolveClientVersion } = require('../../config/config');
 const { getDataFile, ensureDataDir } = require('../../config/runtime-paths');
 const { createConfigStorage } = require('./config-storage');
 const { storageError } = require('../../services/json-db');
@@ -79,8 +79,12 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         friend_help_protect_dog_only: false,
         friend_bad: true,
         friend_help_protect_dog_ignore_exp_limit: true,
+        friend_close_help_harvest: true,
+        friend_close_help_plant: true,
         task: true,
         fertilizer_gift: false,
+        // 每日自动打开同气连枝礼包（101351）：带 5 分钟检查冷却，开启成功后当日不再重复查询。
+        open_companion_gift: true,
         fertilizer_buy_organic: false,
         fertilizer_buy_normal: false,
         mystery_shop_auto_buy: false,
@@ -106,7 +110,6 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         farm_auto_clean_interaction_items: false,
         farm_auto_ignite_fireworks: false,
         show_manual_fertilizer: true,
-        qingmei_auto_daily_seed: false,
         travel_auto_enabled: false,
         travel_auto_depart: true,
         travel_auto_claim_initial: true,
@@ -152,6 +155,12 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         close_friend_auto_item_id: 0,
         close_friend_auto_daily_limit: 0,
         close_friend_auto_reserve: 0,
+        winter_wish_auto_claim: false,
+        winter_wish_auto_draw: 0,
+        winter_wish_auto_max_tickets: 100,
+        winter_wish_auto_reserve_tickets: 0,
+        winter_wish_auto_exchange_id: '',
+        winter_wish_auto_reserve_stardust: 0,
     },
     plantingStrategy: 'max_exp',
     preferredSeedId: 0,
@@ -669,6 +678,18 @@ function applyAutomationPatch(target: AutomationConfig, rawAutomation: Record<st
             (target as any)[k] = value;
         } else if (k === 'close_friend_auto_interval_minutes') {
             target.close_friend_auto_interval_minutes = normalizeCloseFriendAutoInterval(v);
+        } else if (k === 'winter_wish_auto_draw') {
+            const draw = Number(v);
+            target.winter_wish_auto_draw = draw === 10 ? 10 : (draw === 1 ? 1 : 0);
+        } else if (k === 'winter_wish_auto_max_tickets') {
+            const raw = Math.max(10, Math.min(3000, Math.floor(Number(v) || 100)));
+            target.winter_wish_auto_max_tickets = Math.max(10, Math.floor(raw / 10) * 10);
+        } else if (k === 'winter_wish_auto_reserve_tickets' || k === 'winter_wish_auto_reserve_stardust') {
+            const raw = Number(v);
+            (target as any)[k] = Number.isFinite(raw) ? Math.max(0, Math.min(9_999_999, Math.floor(raw))) : 0;
+        } else if (k === 'winter_wish_auto_exchange_id') {
+            const raw = String(v ?? '').trim();
+            target.winter_wish_auto_exchange_id = /^[1-9]\d*$/.test(raw) ? raw : '';
         } else {
             (target as any)[k] = !!v;
         }
@@ -940,7 +961,7 @@ function loadGlobalConfig(): void {
                     wxClientVersion: wxVersion.clientVersion,
                     wxClientVersionUpdatedAt: wxVersion.clientVersionUpdatedAt,
                     os: deviceOs,
-                    timeZone: normalizeTimeZone(data.systemConfig.timeZone || DEFAULT_TIME_ZONE),
+                    timeZone: DEFAULT_TIME_ZONE,
                     deviceInfo: {
                         os: deviceOs,
                         clientVersion: deviceClientVersion,

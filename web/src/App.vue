@@ -9,6 +9,8 @@ import { darkTheme } from 'naive-ui/es/themes'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView } from 'vue-router'
+import CursorGlowBackdrop from '@/components/CursorGlowBackdrop.vue'
+import LiquidGlassFilters from '@/components/LiquidGlassFilters.vue'
 import PanelStatusBanner from '@/components/PanelStatusBanner.vue'
 import ToastContainer from '@/components/ToastContainer.vue'
 import { useAccountStore } from '@/stores/account'
@@ -19,7 +21,7 @@ import { useStatusStore } from '@/stores/status'
 import { useUserStore } from '@/stores/user'
 import { createNaiveThemeOverrides } from '@/ui/naive-theme'
 
-const { isDark, themeAccent } = storeToRefs(useAppStore())
+const { isDark, themeAccent, surfaceTheme } = storeToRefs(useAppStore())
 const appUpdateStore = useAppUpdateStore()
 const statusStore = useStatusStore()
 const userStore = useUserStore()
@@ -31,7 +33,7 @@ watch(() => userStore.token, () => {
   sessionRevision.value++
 }, { flush: 'sync' })
 const { realtimeReconnecting, realtimeReconnectCount, serverWebBuildId } = storeToRefs(statusStore)
-const themeOverrides = computed(() => createNaiveThemeOverrides(isDark.value, themeAccent.value))
+const themeOverrides = computed(() => createNaiveThemeOverrides(isDark.value, themeAccent.value, surfaceTheme.value))
 
 watch([realtimeReconnecting, realtimeReconnectCount], ([reconnecting, count]) => {
   appUpdateStore.syncSocketState(reconnecting, count)
@@ -59,6 +61,8 @@ onBeforeUnmount(() => {
     :date-locale="dateZhCN"
   >
     <NGlobalStyle />
+    <LiquidGlassFilters />
+    <CursorGlowBackdrop />
     <NMessageProvider placement="top-right" :max="4" keep-alive-on-hover>
       <NDialogProvider>
         <NNotificationProvider placement="top-right" :max="4">

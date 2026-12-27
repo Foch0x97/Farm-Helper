@@ -33,22 +33,21 @@ const options = [
       <BaseSwitch v-model="auto.firework_auto_enabled" label="自动向指定好友放置烟花" />
     </div>
 
-    <div v-if="auto.firework_auto_enabled" class="firework-body">
-      <div class="firework-targets">
-        <BaseInput
-          :model-value="targets"
-          label="指定好友 GID"
-          name="firework-friends"
-          autocomplete="off"
-          :spellcheck="false"
-          placeholder="输入好友 GID，逗号或空格分隔…"
-          @update:model-value="updateTargets"
-        />
-      </div>
+    <div class="firework-body" :class="{ 'is-dimmed': !auto.firework_auto_enabled }">
+      <BaseInput
+        :model-value="targets"
+        label="指定好友 GID"
+        name="firework-friends"
+        autocomplete="off"
+        :spellcheck="false"
+        :disabled="!auto.firework_auto_enabled"
+        placeholder="输入好友 GID，逗号或空格分隔…"
+        @update:model-value="updateTargets"
+      />
       <div class="firework-grid">
-        <BaseSelect v-model="auto.firework_auto_item_id" label="使用烟花" :options="options" />
-        <BaseInput v-model.number="auto.firework_auto_daily_limit" type="number" inputmode="numeric" :min="0" :max="20" label="每日自动放置上限（个）" />
-        <BaseInput v-model.number="auto.firework_auto_reserve" type="number" inputmode="numeric" :min="0" label="每种烟花库存保留（个）" />
+        <BaseSelect v-model="auto.firework_auto_item_id" label="使用烟花" :disabled="!auto.firework_auto_enabled" :options="options" />
+        <BaseInput v-model.number="auto.firework_auto_daily_limit" type="number" inputmode="numeric" :disabled="!auto.firework_auto_enabled" :min="0" :max="20" label="每日上限（个）" />
+        <BaseInput v-model.number="auto.firework_auto_reserve" type="number" inputmode="numeric" :disabled="!auto.firework_auto_enabled" :min="0" label="库存保留（个）" />
       </div>
     </div>
 
@@ -70,22 +69,23 @@ const options = [
       <div class="firework-switch">
         <BaseSwitch v-model="auto.firework_auto_enabled" label="自动向指定好友放置烟花" />
       </div>
-      <div v-if="auto.firework_auto_enabled" class="firework-body">
-        <div class="firework-targets">
-          <BaseInput
-            :model-value="targets"
-            label="指定好友 GID"
-            name="firework-friends"
-            autocomplete="off"
-            :spellcheck="false"
-            placeholder="输入好友 GID，逗号或空格分隔…"
-            @update:model-value="updateTargets"
-          />
-        </div>
+      <div class="firework-body" :class="{ 'is-dimmed': !auto.firework_auto_enabled }">
+        <BaseInput
+          :model-value="targets"
+          label="指定好友 GID"
+          name="firework-friends"
+          autocomplete="off"
+          :spellcheck="false"
+          :disabled="!auto.firework_auto_enabled"
+          placeholder="输入好友 GID，逗号或空格分隔…"
+          @update:model-value="updateTargets"
+        />
         <div class="firework-grid">
-          <BaseSelect v-model="auto.firework_auto_item_id" label="使用烟花" :options="options" />
-          <BaseInput v-model.number="auto.firework_auto_daily_limit" type="number" inputmode="numeric" :min="0" :max="20" label="每日自动放置上限（个）" />
-          <BaseInput v-model.number="auto.firework_auto_reserve" type="number" inputmode="numeric" :min="0" label="每种烟花库存保留（个）" />
+          <div class="firework-grid__span">
+            <BaseSelect v-model="auto.firework_auto_item_id" label="使用烟花" :disabled="!auto.firework_auto_enabled" :options="options" />
+          </div>
+          <BaseInput v-model.number="auto.firework_auto_daily_limit" type="number" inputmode="numeric" :disabled="!auto.firework_auto_enabled" :min="0" :max="20" label="每日上限（个）" />
+          <BaseInput v-model.number="auto.firework_auto_reserve" type="number" inputmode="numeric" :disabled="!auto.firework_auto_enabled" :min="0" label="库存保留（个）" />
         </div>
       </div>
       <p class="firework-note">
@@ -99,43 +99,53 @@ const options = [
 .firework-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
   min-width: 0;
+  container-type: inline-size;
 }
 
 .firework-switch {
   display: flex;
   align-items: center;
-  min-height: 36px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--ui-surface-soft);
 }
 
 .firework-switch :deep(.base-switch) {
-  width: auto;
+  width: 100%;
+  flex-direction: row-reverse;
+  justify-content: space-between;
   gap: 10px;
 }
 
 .firework-switch :deep(.base-switch__label) {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13.5px;
+  line-height: 1.38;
+  text-align: left;
 }
 
 .firework-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-left: 14px;
-  border-left: 2px solid color-mix(in srgb, var(--ui-primary) 35%, var(--ui-border));
+  gap: 10px;
+  min-width: 0;
+  transition: opacity 0.16s ease;
 }
 
-.firework-targets {
-  max-width: 560px;
+.firework-body.is-dimmed {
+  opacity: 0.52;
 }
 
 .firework-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 220px));
-  gap: 12px 16px;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px 10px;
+  align-items: end;
 }
 
 .firework-note {
@@ -145,7 +155,17 @@ const options = [
   color: var(--ui-muted);
 }
 
-@media (max-width: 760px) {
+@container (max-width: 430px) {
+  .firework-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .firework-grid > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 300px) {
   .firework-grid {
     grid-template-columns: minmax(0, 1fr);
   }

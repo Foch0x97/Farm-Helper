@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountResource } from '@/composables/useAccountResource'
 
 const { data, loading, busy, error, load, act } = useAccountResource<any>('/api/friends/rankings')
@@ -20,9 +21,7 @@ async function readMore() {
 <template>
   <section class="feature-surface">
     <header class="feature-heading">
-      <div><h2>好友排行榜</h2><p>根据当前账号可读取的好友资料排序，范围不包含游戏全服。未读取的资料不按零计算。</p></div><BaseButton variant="secondary" :loading="loading" :disabled="busy" @click="load">
-        刷新
-      </BaseButton>
+      <div><h2>好友排行榜</h2><p>根据当前账号可读取的好友资料排序，范围不包含游戏全服。未读取的资料不按零计算。</p></div><RefreshButton title="刷新排行榜" :loading="loading" :disabled="busy" @click="load" />
     </header><BaseSelect v-model="kind" label="排行指标" :options="columns" /><p v-if="error" role="alert" class="feature-error">
       {{ error }}
     </p><div v-if="isCareer" class="feature-actions">

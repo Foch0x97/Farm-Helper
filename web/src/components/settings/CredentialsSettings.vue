@@ -99,7 +99,7 @@ async function save() {
         <p class="credentials-detail">
           保存后需重新登录。
         </p>
-        <BaseButton type="submit" variant="primary" :loading="saving" :disabled="Boolean(loginPath)">
+        <BaseButton type="submit" variant="primary" size="sm" :loading="saving" :disabled="Boolean(loginPath)">
           保存登录信息
         </BaseButton>
       </footer>
@@ -109,6 +109,9 @@ async function save() {
 
 <style scoped>
 .credentials-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   scroll-margin-top: 1.25rem;
 }
 
@@ -123,13 +126,16 @@ async function save() {
   color: var(--ui-ink);
 }
 
-.credentials-form,
-.credentials-fields {
-  display: grid;
+.credentials-form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   gap: 0.875rem;
 }
 
 .credentials-fields {
+  display: grid;
+  gap: 0.875rem;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
@@ -139,6 +145,7 @@ async function save() {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+  margin-top: auto;
   padding-top: 0.875rem;
   border-top: 1px solid var(--ui-border);
 }

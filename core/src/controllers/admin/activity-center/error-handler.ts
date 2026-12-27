@@ -22,6 +22,7 @@ const ACTIVITY_ERROR_MESSAGES: Record<string, string> = {
     '1034181': '游戏服务器判定该商品已达到购买上限',
     '1033014': '当前已有特殊天气，暂时无法召唤降雨',
     '1000019': '雷电徽章不足，无法推进研究',
+    '1000026': '当前账号尚未解锁该功能（可能等级未达到开启条件）',
     '1034018': '天气采集瓶不足，无法采集',
     '1034040': '当前这轮雷雨已经采过，下轮雷雨可再次采集',
 };
@@ -36,6 +37,7 @@ function activityErrorResponse(error: any): { code: string; message: string } {
     if (rawMessage.includes('指定节令当前不可领取')) return { code: 'SOLAR_TERM_UNAVAILABLE', message: '当前节令奖励暂不可领取，请在开放后再试' };
     if (rawMessage.includes('服务端未发现星座活动')) return { code: 'CONSTELLATION_UNAVAILABLE', message: '观星礼录活动暂未开放或已经结束' };
     if (rawMessage.includes('服务端未发现可用游记')) return { code: 'PASS_UNAVAILABLE', message: '千星游记活动暂未开放或已经结束' };
+    if (rawMessage.includes('服务端未返回川蜀纪行活动')) return { code: 'TRAVEL_ACTIVITY_NOT_OPEN', message: '当前账号未开放川蜀纪行（可能尚未达到解锁等级或活动已结束）' };
     if (rawMessage.includes('服务端未发现指定节令')) return { code: 'SOLAR_TERM_NOT_FOUND', message: '未找到该节令活动，请刷新页面后再试' };
     if (rawMessage.includes('当前赛季未发现活动商店')) return { code: 'SHOP_UNAVAILABLE', message: '星砂商店暂未开放，请稍后再来看看' };
     if (rawMessage.includes('当前赛季数据为空')) return { code: 'SEASON_UNAVAILABLE', message: '当前活动数据暂未开放，请稍后刷新重试' };

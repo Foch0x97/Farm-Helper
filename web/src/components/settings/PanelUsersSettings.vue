@@ -12,6 +12,7 @@ import BaseDateTimeInput from '@/components/ui/BaseDateTimeInput.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useToastStore } from '@/stores/toast'
 import SettingsSectionHeader from './SettingsSectionHeader.vue'
 
@@ -196,9 +197,7 @@ onMounted(loadUsers)
             <span class="i-carbon-bullhorn mr-1" aria-hidden="true" />
             发布公告
           </BaseButton>
-          <BaseButton size="sm" variant="secondary" :loading="loading" @click="loadUsers">
-            刷新
-          </BaseButton>
+          <RefreshButton :loading="loading" @click="loadUsers" />
         </div>
       </SettingsSectionHeader>
       <div class="mt-3 flex flex-wrap items-end gap-2">

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="eggShell" x1="20" y1="10" x2="46" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fffdf4"/>
+      <stop offset="0.65" stop-color="#ffe8a3"/>
+      <stop offset="1" stop-color="#f2b857"/>
+    </linearGradient>
+    <linearGradient id="nestBase" x1="12" y1="42" x2="52" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c98c44"/>
+      <stop offset="1" stop-color="#87521d"/>
+    </linearGradient>
+  </defs>
+  <path d="M12 43 C12 52 21 56 32 56 C43 56 52 52 52 43 C44 47 20 47 12 43 Z" fill="url(#nestBase)" stroke="#613711" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M32 9 C21 9 15 26 15 36 C15 44 22.5 48 32 48 C41.5 48 49 44 49 36 C49 26 43 9 32 9 Z" fill="url(#eggShell)" stroke="#9e6d24" stroke-width="2.5"/>
+  <ellipse cx="26" cy="24" rx="4" ry="7" transform="rotate(14 26 24)" fill="#ffffff" opacity="0.65"/>
+</svg>

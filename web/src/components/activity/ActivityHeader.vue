@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { NButton } from 'naive-ui/es/button'
 import { NConfigProvider } from 'naive-ui/es/config-provider'
 import { computed } from 'vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { createNaiveThemeOverrides } from '@/ui/naive-theme'
 
 const props = defineProps<{
@@ -74,11 +74,7 @@ const meta = computed(() => {
           <img v-if="currencyImage" :src="currencyImage" alt="">
           <b>{{ balance || '--' }}</b>
         </div>
-        <NButton v-if="showRefresh" secondary circle :loading="loading" title="刷新活动数据" aria-label="刷新活动数据" @click="$emit('refresh')">
-          <template #icon>
-            <span class="i-carbon-renew" />
-          </template>
-        </NButton>
+        <RefreshButton v-if="showRefresh" icon-only :loading="loading" title="刷新活动数据" @click="$emit('refresh')" />
         <button
           type="button"
           class="activity-header__back"

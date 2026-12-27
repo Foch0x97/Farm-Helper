@@ -4,13 +4,16 @@ import ActivityBackBar from '@/components/activity/ActivityBackBar.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
+import BaseSelect from '@/components/ui/BaseSelect.vue'
+import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useAccountResource } from '@/composables/useAccountResource'
+import { useSettingStore } from '@/stores/setting'
 import { useToastStore } from '@/stores/toast'
 import { formatRewardItems } from '@/utils/reward-toast'
 
 defineEmits<{ back: [] }>()
 
-type WinterTab = 'wish' | 'shop' | 'share' | 'tasks'
+type WinterTab = 'wish' | 'shop' | 'share' | 'auto' | 'tasks'
 
 interface PendingAction {
   title: string
@@ -21,6 +24,7 @@ interface PendingAction {
 }
 
 const toast = useToastStore()
+const settingStore = useSettingStore()
 
 const { data, loading, busy, error, load, act, accountId } = useAccountResource<any>(
   '/api/activity-center/winter-wish',
@@ -36,14 +40,70 @@ const shareLogs = ref<any[]>([])
 const shareLogTab = ref<1 | 0>(1)
 const shareLogsLoaded = ref(false)
 const showPoolDetails = ref(false)
+const autoSaving = ref(false)
+const autoForm = ref({
+  winter_wish_auto_claim: false,
+  winter_wish_auto_draw: 0 as 0 | 1 | 10,
+  winter_wish_auto_max_tickets: 100,
+  winter_wish_auto_reserve_tickets: 0,
+  winter_wish_auto_exchange_id: '',
+  winter_wish_auto_reserve_stardust: 0,
+})
 
-watch(accountId, () => {
+function syncAutoFromStore() {
+  const auto = settingStore.settings?.automation || {}
+  autoForm.value = {
+    winter_wish_auto_claim: auto.winter_wish_auto_claim === true,
+    winter_wish_auto_draw: auto.winter_wish_auto_draw === 10 ? 10 : (auto.winter_wish_auto_draw === 1 ? 1 : 0),
+    winter_wish_auto_max_tickets: Math.max(10, Math.min(3000, Math.floor(Number(auto.winter_wish_auto_max_tickets) || 100))),
+    winter_wish_auto_reserve_tickets: Math.max(0, Math.floor(Number(auto.winter_wish_auto_reserve_tickets) || 0)),
+    winter_wish_auto_exchange_id: String(auto.winter_wish_auto_exchange_id || ''),
+    winter_wish_auto_reserve_stardust: Math.max(0, Math.floor(Number(auto.winter_wish_auto_reserve_stardust) || 0)),
+  }
+}
+
+watch(accountId, async (id) => {
   lastDrawRewards.value = []
   generatedShareCode.value = ''
   shareLogs.value = []
   shareLogsLoaded.value = false
   shopCategory.value = '全部'
-})
+  if (id) {
+    await settingStore.fetchSettings(id)
+    syncAutoFromStore()
+  }
+}, { immediate: true })
+
+async function saveAutoSettings() {
+  if (!accountId.value || autoSaving.value)
+    return
+  autoSaving.value = true
+  try {
+    const drawVal = autoForm.value.winter_wish_auto_draw === 10 ? 10 : (autoForm.value.winter_wish_auto_draw === 1 ? 1 : 0)
+    const maxRaw = Math.max(10, Math.min(3000, Math.floor(Number(autoForm.value.winter_wish_auto_max_tickets) || 100)))
+    const maxTickets = Math.max(10, Math.floor(maxRaw / 10) * 10)
+    const result = await settingStore.saveSettings(accountId.value, {
+      automation: {
+        winter_wish_auto_claim: autoForm.value.winter_wish_auto_claim === true,
+        winter_wish_auto_draw: drawVal,
+        winter_wish_auto_max_tickets: maxTickets,
+        winter_wish_auto_reserve_tickets: Math.max(0, Math.floor(Number(autoForm.value.winter_wish_auto_reserve_tickets) || 0)),
+        winter_wish_auto_exchange_id: String(autoForm.value.winter_wish_auto_exchange_id || '').trim(),
+        winter_wish_auto_reserve_stardust: Math.max(0, Math.floor(Number(autoForm.value.winter_wish_auto_reserve_stardust) || 0)),
+      },
+    })
+    if (result.ok || result.saved) {
+      syncAutoFromStore()
+      toast.success('雪乡围炉托管设置已保存')
+    }
+    else {
+      toast.error(result.error || '保存失败')
+    }
+  }
+  finally {
+    autoSaving.value = false
+  }
+}
 
 const endTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
@@ -64,11 +124,42 @@ const subtitleText = computed(() => {
 })
 
 const tabs: Array<{ key: WinterTab, label: string, icon: string }> = [
-  { key: 'wish', label: '祈愿', icon: 'i-carbon-star' },
+  { key: 'wish', label: '围炉祈愿', icon: 'i-carbon-star' },
   { key: 'shop', label: '兑换商店', icon: 'i-carbon-shopping-bag' },
   { key: 'share', label: '有福同享', icon: 'i-carbon-share' },
+  { key: 'auto', label: '预算托管', icon: 'i-carbon-settings-adjust' },
   { key: 'tasks', label: '掉落与规则', icon: 'i-carbon-list-checked' },
 ]
+
+const drawAutoOptions = [
+  { value: 0, label: '关闭自动祈愿' },
+  { value: 1, label: '单抽（每次 10 张祈愿券）' },
+  { value: 10, label: '十连（每次 100 张祈愿券）' },
+]
+
+const exchangeAutoOptions = computed(() => {
+  const goods = data.value?.shop?.goods || []
+  return [
+    { value: '', label: '不自动兑换' },
+    ...goods.map((item: any) => ({
+      value: String(item.id),
+      label: `${item.name}（${item.cost?.count ?? 0} ${item.cost?.name || '星尘'}）`,
+    })),
+  ]
+})
+
+const availableShareGifts = computed(() => (data.value?.share?.itemLinks || []).filter((row: any) => {
+  const limit = Number(row.claimLimit || 0)
+  return (!limit || Number(row.claimedCount || 0) < limit) && row.itemUid && String(row.itemUid) !== '0'
+}))
+
+const shareDisabledReason = computed(() => {
+  if (!data.value?.active)
+    return '活动未开放或已结束'
+  if (!availableShareGifts.value.length)
+    return '暂无可分享的有福同享礼包，每购买 50 张祈愿券可获得 1 个'
+  return ''
+})
 
 const shopCategories = computed(() => {
   const raw = (data.value?.shop?.goods || [])
@@ -98,9 +189,10 @@ function formatLogTime(ts: number | string | undefined) {
 }
 
 function requestDraw(count: 1 | 10) {
+  const ticketCost = count * 10
   pending.value = {
     title: '雪乡围炉祈愿',
-    message: `确认消耗祈愿券进行 ${count} 次祈愿？`,
+    message: `确认消耗 ${ticketCost} 张祈愿券进行 ${count} 次祈愿？`,
     path: '/api/activity-center/winter-wish/draw',
     body: { count },
     kind: 'draw',
@@ -301,7 +393,7 @@ function loadShareLogs(tab: 1 | 0) {
               :disabled="!data.wish?.actions?.canDraw"
               @click="requestDraw(1)"
             >
-              祈愿 1 次
+              祈愿 1 次（10 券）
             </BaseButton>
             <BaseButton
               variant="primary"
@@ -309,13 +401,16 @@ function loadShareLogs(tab: 1 | 0) {
               :disabled="!data.wish?.actions?.canDrawTen"
               @click="requestDraw(10)"
             >
-              祈愿 10 次
+              祈愿 10 次（100 券）
             </BaseButton>
           </div>
         </header>
 
         <p v-if="data.wish?.actions?.drawReason" class="feature-muted m-0">
           {{ data.wish.actions.drawReason }}
+        </p>
+        <p v-else class="feature-muted m-0">
+          单抽消耗 10 张祈愿券，十连消耗 100 张祈愿券；每累计祈愿 10 次额外赠送 1 次特殊祈愿。未使用的祈愿券活动结束后保留。
         </p>
 
         <div v-if="lastDrawRewards.length" class="winter-result-box">
@@ -476,10 +571,11 @@ function loadShareLogs(tab: 1 | 0) {
               size="sm"
               variant="primary"
               :loading="busy"
-              :disabled="!data.share?.active"
+              :disabled="!!shareDisabledReason"
+              :title="shareDisabledReason"
               @click="performShareAction('share')"
             >
-              生成我的分享码
+              分享有福同享礼包{{ availableShareGifts.length ? ` (${availableShareGifts.length})` : '' }}
             </BaseButton>
             <BaseButton
               v-if="data.share?.canClaimMilestones"
@@ -492,6 +588,13 @@ function loadShareLogs(tab: 1 | 0) {
             </BaseButton>
           </div>
         </header>
+
+        <p class="feature-muted m-0">
+          每购买 50 张祈愿券可获得 1 个有福同享礼包；分享给好友领取后，分享者获得 1 点福气值，好友随机获得 1～3 张祈愿券。单礼包最多被 5 位好友领取，每人每日最多领取 3 次他人礼包。
+        </p>
+        <p v-if="shareDisabledReason" class="text-xs text-[var(--ui-warn)] m-0">
+          {{ shareDisabledReason }}
+        </p>
 
         <div v-if="generatedShareCode" class="winter-share-code-box">
           <div class="min-w-0 flex-1">
@@ -577,7 +680,80 @@ function loadShareLogs(tab: 1 | 0) {
         </div>
       </section>
 
-      <!-- Tab 4: 掉落任务与规则 -->
+      <!-- Tab 4: 预算托管 -->
+      <section v-else-if="activeTab === 'auto'" class="feature-surface space-y-4">
+        <header class="feature-heading">
+          <div>
+            <h3>雪乡围炉预算托管</h3>
+            <p class="feature-muted m-0">
+              每 15 分钟检查一次活动状态，按每日预算上限与背包保留量执行，超出额度自动停止。
+            </p>
+          </div>
+          <BaseButton variant="primary" size="sm" :loading="autoSaving" @click="saveAutoSettings">
+            保存托管设置
+          </BaseButton>
+        </header>
+
+        <div class="winter-auto-grid">
+          <div class="winter-auto-card">
+            <h4 class="winter-subhead">
+              有福同享免费领奖
+            </h4>
+            <BaseSwitch v-model="autoForm.winter_wish_auto_claim" label="自动领取每日奖励与已达标福气档位" />
+          </div>
+
+          <div class="winter-auto-card space-y-3">
+            <h4 class="winter-subhead">
+              围炉祈愿预算
+            </h4>
+            <BaseSelect
+              v-model="autoForm.winter_wish_auto_draw"
+              label="自动祈愿档位"
+              :options="drawAutoOptions"
+            />
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <BaseInput
+                v-model.number="autoForm.winter_wish_auto_max_tickets"
+                type="number"
+                :min="10"
+                :max="3000"
+                :step="10"
+                label="每日最多消耗祈愿券（10 的倍数）"
+                :disabled="autoForm.winter_wish_auto_draw === 0"
+              />
+              <BaseInput
+                v-model.number="autoForm.winter_wish_auto_reserve_tickets"
+                type="number"
+                :min="0"
+                :max="9999999"
+                label="背包至少保留祈愿券"
+                :disabled="autoForm.winter_wish_auto_draw === 0"
+              />
+            </div>
+          </div>
+
+          <div class="winter-auto-card space-y-3">
+            <h4 class="winter-subhead">
+              雪乡星尘兑换
+            </h4>
+            <BaseSelect
+              v-model="autoForm.winter_wish_auto_exchange_id"
+              label="自动兑换目标商品"
+              :options="exchangeAutoOptions"
+            />
+            <BaseInput
+              v-model.number="autoForm.winter_wish_auto_reserve_stardust"
+              type="number"
+              :min="0"
+              :max="9999999"
+              label="背包至少保留雪乡星尘"
+              :disabled="!autoForm.winter_wish_auto_exchange_id"
+            />
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 5: 掉落任务与规则 -->
       <section v-else class="feature-surface space-y-4">
         <div class="space-y-2">
           <h3 class="m-0 text-base font-semibold">
@@ -796,20 +972,36 @@ function loadShareLogs(tab: 1 | 0) {
 }
 
 .winter-filter-pill {
-  padding: 4px 12px;
+  padding: 5px 13px;
   border-radius: 999px;
   border: 1px solid var(--ui-border);
-  background: transparent;
-  color: var(--ui-ink);
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted);
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .winter-filter-pill--active {
-  border-color: var(--ui-primary);
-  background: color-mix(in srgb, var(--ui-primary) 14%, transparent);
-  color: var(--ui-primary);
+  border-color: var(--ui-border-strong, var(--ui-border));
+  background: var(--ui-selected-bg, #fff);
+  color: var(--ui-ink);
   font-weight: 600;
+  box-shadow: var(--ui-shadow-xs, 0 1px 4px rgba(15, 23, 42, 0.08));
+}
+
+.winter-auto-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.winter-auto-card {
+  padding: 16px;
+  border: 1px solid var(--ui-border);
+  border-radius: 14px;
+  background: var(--ui-surface-soft);
 }
 
 .winter-shop-grid {

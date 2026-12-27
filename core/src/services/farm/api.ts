@@ -257,6 +257,31 @@ async function fertilize(landIds: number[], fertilizerId: number = NORMAL_FERTIL
 }
 
 /**
+ * 自动施肥批量模式：一次请求提交全部地块，返回实际生效地块数。
+ */
+async function fertilizeBatchAuto(
+    landIds: number[],
+    fertilizerId: number = NORMAL_FERTILIZER_ID,
+    propagateErrors: boolean = false,
+): Promise<number> {
+    if (!Array.isArray(landIds) || landIds.length === 0) return 0;
+    try {
+        const reply = await fertilizeBatch(landIds, fertilizerId);
+        const updated = new Set<number>((Array.isArray(reply?.land) ? reply.land : []).map((land: any) => toNum(land?.id)));
+        return landIds.filter(landId => updated.has(landId)).length;
+    } catch (error) {
+        if (isSkippableFertilizeLandError(error)) {
+            log('施肥', `批量施肥：地块当前不能施肥，已跳过`, {
+                module: 'farm', event: '施肥', result: 'skip', code: getGatewayErrorCode(error),
+            });
+        } else if (propagateErrors) {
+            throw error;
+        }
+        return 0;
+    }
+}
+
+/**
  * 有机肥循环施肥:
  * 按地块顺序循环施肥，失败或达到单次操作上限时停止。
  */
@@ -389,6 +414,7 @@ module.exports = {
     fertilizeOne,
     fertilizeBatch,
     fertilize,
+    fertilizeBatchAuto,
     isSkippableFertilizeLandError,
     fertilizeOrganicLoop,
     removePlant,

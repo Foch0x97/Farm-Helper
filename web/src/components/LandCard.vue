@@ -585,7 +585,7 @@ function markMutantIconFailed(effect: any) {
 .land-card:hover:not(.land-card--selection-disabled):not(.land-card--selected) { border-color:var(--ui-border-strong); box-shadow:none; }
 
 /* Land type stays in its badge. The surface is reserved for selection and readiness. */
-[class*="soil-level-"] { background:var(--ui-surface-solid); border-color:var(--ui-border); color:var(--ui-ink); }
+[class*="soil-level-"] { background:color-mix(in srgb, var(--glass-card) 72%, var(--ui-surface-soft)); border-color:var(--ui-border); color:var(--ui-ink); }
 .land-card {
   min-height: 176px;
   border-width: 1px;
@@ -616,18 +616,18 @@ function markMutantIconFailed(effect: any) {
     var(--ui-shadow-sm);
 }
 .farm-progress {
-  width:100%; overflow:hidden; border-radius:4px; height:4px;
-  border:0;
-  background: rgba(113, 125, 116, 0.12);
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--progress-radius, 999px);
+  height: var(--progress-height, 6px);
+  border: 0;
+  background: var(--progress-track);
   box-shadow: none;
 }
-.farm-progress::before,
-.farm-progress::after,
-.farm-progress-fill::after {
-  display: none;
-}
 .farm-progress-fill {
-  height:100%; border-radius:inherit; background:var(--ui-teal);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--progress-fill);
   box-shadow: none;
 }
 .badge-water,
@@ -778,7 +778,7 @@ function markMutantIconFailed(effect: any) {
 .dark .land-card {
   border-color: var(--ui-border);
   color: var(--ui-ink);
-  background: var(--ui-surface-solid);
+  background: color-mix(in srgb, var(--glass-card) 72%, var(--ui-surface-soft));
   box-shadow: none;
 }
 .dark .land-card.land-locked { border-color:var(--ui-border); background:var(--ui-surface-soft); }

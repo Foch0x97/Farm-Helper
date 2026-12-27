@@ -324,7 +324,7 @@ const rounds = computed(() => {
 }
 
 .pen__rounds i.is-done {
-  background: linear-gradient(90deg, #9fd17d, var(--ui-primary));
+  background: var(--progress-fill);
 }
 
 .pen__foot {
@@ -379,7 +379,7 @@ const rounds = computed(() => {
 }
 
 .dark .pen__rounds i.is-done {
-  background: linear-gradient(90deg, #6fae5a, var(--ui-primary));
+  background: var(--progress-fill);
 }
 
 .dark .pen__foot {

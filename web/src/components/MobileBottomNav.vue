@@ -7,48 +7,100 @@ import { useAppStore } from '@/stores/app'
 const route = useRoute()
 const app = useAppStore()
 
-// 与侧栏使用同一份名称和图标，只在底栏放最常用的页面。
-const MOBILE_ITEMS: Array<[string, string?]> = [['dashboard', '概览'], ['personal', '我的'], ['friends', '好友']]
-const items = computed(() => MOBILE_ITEMS.flatMap(([name, shortLabel]) => {
+// 与原型移动端架构及侧栏保持一致：概览 / 农田(牧场) / 策略 / 导航（展开全部菜单）。
+const items = computed(() => {
   const inRanch = route.meta.gameSpace === 'ranch'
-  const item = getSpaceMenu(inRanch).find(item => item.name === `${inRanch ? 'ranch-' : ''}${name}`)
-  return item ? [{ path: `/${item.path}`, label: shortLabel || item.label, icon: item.icon }] : []
-}))
+  const entries: Array<[string, string]> = inRanch
+    ? [['dashboard', '概览'], ['personal', '牧场'], ['Configuration', '策略']]
+    : [['dashboard', '概览'], ['personal', '农田'], ['Configuration', '策略']]
+  return entries.flatMap(([name, shortLabel]) => {
+    const targetName = inRanch ? `ranch-${name}` : name
+    const item = getSpaceMenu(inRanch).find(entry => entry.name === targetName)
+    return item ? [{ name: item.name, path: `/${item.path}`, label: shortLabel, icon: item.icon, iconImg: item.iconImg }] : []
+  })
+})
+
+function isActive(item: { name: string, path: string }) {
+  if (route.name === item.name)
+    return true
+  if (item.name === 'Configuration' || item.name === 'ranch-Configuration')
+    return route.path === item.path || route.path.startsWith(`${item.path}/`)
+  return false
+}
 </script>
 
 <template>
-  <nav class="mobile-bottom-nav lg:hidden" aria-label="主要导航">
+  <nav v-liquid-pill="'18px'" v-liquid-glass="'top-edge'" class="mobile-bottom-nav lg:hidden" aria-label="主要导航">
     <RouterLink
       v-for="item in items"
       :key="item.path"
       :to="item.path"
       class="mobile-bottom-nav__item"
-      exact-active-class="mobile-bottom-nav__item--active"
+      :class="{ 'mobile-bottom-nav__item--active': isActive(item) }"
+      :aria-current="isActive(item) ? 'page' : undefined"
     >
-      <span :class="item.icon" class="mobile-bottom-nav__icon" aria-hidden="true" />
+      <img v-if="item.iconImg" :src="item.iconImg" alt="" width="20" height="20" class="mobile-bottom-nav__img" aria-hidden="true">
+      <span v-else :class="item.icon" class="mobile-bottom-nav__icon" aria-hidden="true" />
       <span>{{ item.label }}</span>
     </RouterLink>
     <button type="button" class="mobile-bottom-nav__item" :aria-expanded="app.sidebarOpen" aria-controls="app-sidebar" @click="app.openSidebar">
-      <span class="mobile-bottom-nav__icon i-carbon-menu" aria-hidden="true" /><span>导航</span>
+      <img src="/nav-icons/nav-menu.svg" alt="" width="20" height="20" class="mobile-bottom-nav__img" aria-hidden="true"><span>导航</span>
     </button>
   </nav>
 </template>
 
 <style scoped>
 .mobile-bottom-nav {
-  position: fixed;
+  position: relative;
+  isolation: isolate;
+  flex: 0 0 auto;
   z-index: 35;
-  right: 0;
-  bottom: 0;
-  left: 0;
   display: none;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  min-height: 66px;
-  padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom));
-  border: 1px solid rgba(58, 86, 68, 0.12);
+  gap: 6px;
+  min-height: 62px;
+  padding: 6px 10px max(8px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--glass-border);
   border-radius: 0;
-  background: var(--ui-surface-solid);
-  box-shadow: none;
+  background: transparent;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.72),
+    0 -8px 24px rgba(18, 30, 24, 0.06);
+}
+
+.mobile-bottom-nav::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.24) 0%,
+      rgba(255, 255, 255, 0.04) 55%,
+      rgba(255, 255, 255, 0.1) 100%
+    ),
+    var(--chrome-bg);
+  backdrop-filter: var(--lg-element-filter, var(--glass-chrome-filter, var(--glass-filter)));
+  -webkit-backdrop-filter: var(--lg-element-filter, var(--glass-chrome-filter, var(--glass-filter)));
+}
+
+:global(.dark) .mobile-bottom-nav {
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.12),
+    0 -10px 26px rgba(0, 0, 0, 0.34);
+}
+
+:global(.dark) .mobile-bottom-nav::before {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.08) 0%,
+      rgba(255, 255, 255, 0.01) 55%,
+      rgba(255, 255, 255, 0.04) 100%
+    ),
+    var(--chrome-bg);
 }
 
 @media (max-width: 1023px) {
@@ -58,30 +110,50 @@ const items = computed(() => MOBILE_ITEMS.flatMap(([name, shortLabel]) => {
 }
 
 .mobile-bottom-nav__item {
+  position: relative;
+  z-index: 1;
   display: flex;
   min-width: 0;
+  min-height: 48px;
   align-items: center;
   justify-content: center;
   flex-direction: column;
   gap: 3px;
-  border-radius: 8px;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
   color: var(--ui-muted);
-  font-size: 11px;
+  font-size: 11.5px;
+  font-weight: 500;
   line-height: 1.1;
   text-decoration: none;
+  cursor: pointer;
   transition:
-    color 0.16s ease,
-    background-color 0.16s ease;
+    color 160ms ease,
+    background-color 160ms ease;
 }
 
 .mobile-bottom-nav__icon {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
+}
+
+.mobile-bottom-nav__img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
 }
 
 .mobile-bottom-nav__item--active {
-  color: var(--ui-primary);
-  background: transparent;
+  color: var(--ui-selected-ink);
+  background: var(--ui-selected-bg);
+  font-weight: 600;
   box-shadow: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-bottom-nav__item {
+    transition: none;
+  }
 }
 </style>

@@ -127,6 +127,7 @@ async function loadProto(): Promise<void> {
         'CheckIntimacyWeeklyLimitRequest',
         'CheckIntimacyWeeklyLimitReply',
         'CloseFriendStats',
+        'CloseFriendPrivilegeSetting',
         'CloseFriend',
         'GetCloseFriendsRequest',
         'GetCloseFriendsReply',
@@ -155,6 +156,8 @@ async function loadProto(): Promise<void> {
         'ClaimCloseFriendRewardReply',
         'SetCloseFriendRemarkRequest',
         'SetCloseFriendRemarkReply',
+        'SetCloseFriendPrivilegeSettingRequest',
+        'SetCloseFriendPrivilegeSettingReply',
         'MarkCloseFriendApplicationsViewedRequest',
         'MarkCloseFriendApplicationsViewedReply',
         'MarkCloseFriendCandidatesViewedRequest',
@@ -215,6 +218,8 @@ async function loadProto(): Promise<void> {
     types.AllLandsReply = root.lookupType('gamepb.plantpb.AllLandsReply');
     types.HarvestRequest = root.lookupType('gamepb.plantpb.HarvestRequest');
     types.HarvestReply = root.lookupType('gamepb.plantpb.HarvestReply');
+    types.CheckCanHelpRequest = root.lookupType('gamepb.plantpb.CheckCanHelpRequest');
+    types.CheckCanHelpReply = root.lookupType('gamepb.plantpb.CheckCanHelpReply');
     types.WaterLandRequest = root.lookupType('gamepb.plantpb.WaterLandRequest');
     types.WaterLandReply = root.lookupType('gamepb.plantpb.WaterLandReply');
     types.WeedOutRequest = root.lookupType('gamepb.plantpb.WeedOutRequest');

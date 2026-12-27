@@ -1,42 +1,44 @@
 import type { GlobalThemeOverrides } from 'naive-ui'
-import type { ThemeAccent } from './theme-palette'
-import { themePalettes } from './theme-palette'
+import type { SurfaceTheme, ThemeAccent } from './theme-palette'
+import { surfaceThemes, themePalettes } from './theme-palette'
 
 /** 深色模式下的通用色，与 style.css 中 .dark 的 --ui-* 变量保持一致。 */
 const DARK_COMMON = {
   // 深色下字重统一减 40，避免浅色字在深底上发胖。
   fontWeight: '360',
   fontWeightStrong: '560',
-  primaryColor: '#0066cc',
-  primaryColorHover: '#1479df',
-  primaryColorPressed: '#0054a8',
-  primaryColorSuppl: '#75baff',
+  primaryColor: '#287a50',
+  primaryColorHover: '#32875b',
+  primaryColorPressed: '#206340',
+  primaryColorSuppl: '#83d2a1',
   infoColor: '#82b6d6',
-  successColor: '#0066cc',
+  successColor: '#287a50',
   warningColor: '#e2ab5f',
   errorColor: '#ee858b',
-  bodyColor: '#161617',
-  cardColor: '#242426',
-  modalColor: '#242426',
-  popoverColor: '#2c2c2e',
-  inputColor: '#242426',
+  bodyColor: '#101513',
+  cardColor: 'rgba(24, 30, 27, 0.92)',
+  modalColor: 'rgba(24, 30, 27, 0.96)',
+  popoverColor: 'rgba(28, 35, 31, 0.96)',
+  inputColor: 'rgba(255, 255, 255, 0.05)',
   tableColor: 'transparent',
-  tableHeaderColor: '#2c2c2e',
-  textColorBase: '#f5f5f7',
-  textColor1: '#f5f5f7',
-  textColor2: '#b0b0b5',
-  textColor3: '#a1a1a6',
-  placeholderColor: '#a1a1a6',
-  borderColor: 'rgba(255, 255, 255, 0.09)',
-  dividerColor: 'rgba(255, 255, 255, 0.07)',
-  hoverColor: 'rgba(255, 255, 255, 0.06)',
-  boxShadow1: '0 1px 3px rgba(0, 0, 0, 0.32)',
-  boxShadow2: '0 8px 24px rgba(0, 0, 0, 0.36)',
-  boxShadow3: '0 20px 56px rgba(0, 0, 0, 0.48)',
+  tableHeaderColor: 'rgba(255, 255, 255, 0.05)',
+  textColorBase: '#eef1ed',
+  textColor1: '#eef1ed',
+  textColor2: '#b6bdb6',
+  textColor3: '#9aa39b',
+  placeholderColor: '#9aa39b',
+  borderColor: 'rgba(255, 255, 255, 0.11)',
+  dividerColor: 'rgba(255, 255, 255, 0.08)',
+  hoverColor: 'rgba(255, 255, 255, 0.07)',
+  boxShadow1: '0 2px 8px rgba(0, 0, 0, 0.28)',
+  boxShadow2: '0 10px 28px rgba(0, 0, 0, 0.36)',
+  boxShadow3: '0 22px 60px rgba(0, 0, 0, 0.5)',
 }
 
-export function createNaiveThemeOverrides(dark = false, accent: ThemeAccent = 'green'): GlobalThemeOverrides {
-  const light = createLightOverrides()
+export function createNaiveThemeOverrides(dark = false, accent: ThemeAccent = 'green', surface: SurfaceTheme = 'frost'): GlobalThemeOverrides {
+  const safeSurface = surfaceThemes[surface] ? surface : 'frost'
+  const s = surfaceThemes[safeSurface]
+  const light = createLightOverrides(s.lightBg)
   const palette = themePalettes[accent]
   const primary = { primaryColor: palette.fill, primaryColorHover: palette.hover, primaryColorPressed: palette.pressed, primaryColorSuppl: dark ? palette.text : palette.fill }
   light.common = { ...light.common, ...primary, successColor: '#287a50' }
@@ -45,13 +47,22 @@ export function createNaiveThemeOverrides(dark = false, accent: ThemeAccent = 'g
     return light
   return {
     ...light,
-    common: { ...light.common, ...DARK_COMMON, ...primary, successColor: '#65c477' },
+    common: {
+      ...light.common,
+      ...DARK_COMMON,
+      ...primary,
+      bodyColor: s.darkBg,
+      cardColor: `rgba(${s.darkGlassRgb}, 0.92)`,
+      modalColor: `rgba(${s.darkGlassRgb}, 0.96)`,
+      popoverColor: `rgba(${s.darkGlassRgb}, 0.97)`,
+      successColor: '#65c477',
+    },
     Tabs: { ...light.Tabs, tabColorSegment: 'var(--ui-segment-selected)' },
     DataTable: {
-      borderColor: 'rgba(255, 255, 255, 0.07)',
-      thColor: '#2c2c2e',
-      thColorHover: '#262c34',
-      tdColorHover: 'rgba(255, 255, 255, 0.03)',
+      borderColor: 'rgba(255, 255, 255, 0.08)',
+      thColor: 'rgba(255, 255, 255, 0.05)',
+      thColorHover: 'rgba(255, 255, 255, 0.08)',
+      tdColorHover: 'rgba(255, 255, 255, 0.04)',
     },
     // Naive 深色主题的实心按钮默认用深色字；填充色已调深，统一用白字，与浅色模式一致。
     Button: {
@@ -95,36 +106,36 @@ export function createNaiveThemeOverrides(dark = false, accent: ThemeAccent = 'g
       textColorFocusInfo: '#ffffff',
     },
     Switch: { ...light.Switch, railColorActive: palette.fill },
-    Modal: { boxShadow: '0 24px 64px rgba(0, 0, 0, 0.45)' },
+    Modal: { boxShadow: '0 24px 64px rgba(0, 0, 0, 0.48)' },
   }
 }
 
-function createLightOverrides(): GlobalThemeOverrides {
+function createLightOverrides(bodyBg: string): GlobalThemeOverrides {
   return {
     common: {
-      primaryColor: '#0066cc',
-      primaryColorHover: '#1479df',
-      primaryColorPressed: '#0054a8',
-      primaryColorSuppl: '#0066cc',
+      primaryColor: '#287a50',
+      primaryColorHover: '#32875b',
+      primaryColorPressed: '#206340',
+      primaryColorSuppl: '#287a50',
       infoColor: '#0066cc',
-      successColor: '#0066cc',
-      warningColor: '#c58b3f',
-      errorColor: '#c95f66',
-      bodyColor: '#f5f5f7',
-      cardColor: '#ffffff',
-      modalColor: '#ffffff',
-      popoverColor: '#ffffff',
-      inputColor: '#ffffff',
+      successColor: '#287a50',
+      warningColor: '#b57618',
+      errorColor: '#c94a52',
+      bodyColor: bodyBg,
+      cardColor: 'rgba(255, 255, 255, 0.94)',
+      modalColor: 'rgba(255, 255, 255, 0.97)',
+      popoverColor: 'rgba(255, 255, 255, 0.97)',
+      inputColor: 'rgba(255, 255, 255, 0.85)',
       tableColor: 'transparent',
-      tableHeaderColor: '#f5f5f7',
-      textColorBase: '#1d1d1f',
-      textColor1: '#1d1d1f',
-      textColor2: '#636366',
-      textColor3: '#737378',
-      borderColor: '#d2d2d7',
-      dividerColor: '#e5e5ea',
-      borderRadius: '8px',
-      borderRadiusSmall: '6px',
+      tableHeaderColor: 'rgba(20, 32, 26, 0.04)',
+      textColorBase: '#1f2924',
+      textColor1: '#1f2924',
+      textColor2: '#55635c',
+      textColor3: '#687870',
+      borderColor: '#dfe6e2',
+      dividerColor: '#e6ece9',
+      borderRadius: '10px',
+      borderRadiusSmall: '8px',
       heightSmall: '36px',
       heightMedium: '40px',
       heightLarge: '44px',
@@ -132,9 +143,9 @@ function createLightOverrides(): GlobalThemeOverrides {
       fontFamilyMono: '"Cascadia Mono", "SFMono-Regular", Consolas, monospace',
       fontWeight: '400',
       fontWeightStrong: '600',
-      boxShadow1: '0 2px 10px rgba(55, 75, 61, 0.06)',
-      boxShadow2: '0 12px 32px rgba(55, 75, 61, 0.1)',
-      boxShadow3: '0 24px 64px rgba(55, 75, 61, 0.14)',
+      boxShadow1: '0 2px 10px rgba(38, 37, 34, 0.05)',
+      boxShadow2: '0 12px 32px rgba(38, 37, 34, 0.09)',
+      boxShadow3: '0 24px 64px rgba(38, 37, 34, 0.14)',
     },
     Button: {
       heightSmall: '36px',
@@ -142,7 +153,7 @@ function createLightOverrides(): GlobalThemeOverrides {
       heightLarge: '44px',
       borderRadiusSmall: '9px',
       borderRadiusMedium: '10px',
-      borderRadiusLarge: '11px',
+      borderRadiusLarge: '12px',
       fontSizeSmall: '13px',
       fontSizeMedium: '14px',
       fontSizeLarge: '15px',
@@ -162,9 +173,9 @@ function createLightOverrides(): GlobalThemeOverrides {
       },
     },
     Card: {
-      borderRadius: '8px',
+      borderRadius: '16px',
       titleFontWeight: '600',
-      boxShadow: '0 10px 30px rgba(55, 75, 61, 0.08)',
+      boxShadow: '0 10px 30px rgba(38, 37, 34, 0.07)',
     },
     Tabs: {
       tabColorSegment: 'var(--ui-segment-selected)',
@@ -172,20 +183,20 @@ function createLightOverrides(): GlobalThemeOverrides {
       tabFontWeightActive: '600',
     },
     DataTable: {
-      borderColor: 'rgba(58, 86, 68, 0.1)',
-      thColor: '#f5f5f7',
-      thColorHover: '#ededf0',
-      tdColorHover: '#f5f5f7',
+      borderColor: 'rgba(38, 37, 34, 0.08)',
+      thColor: 'rgba(38, 37, 34, 0.035)',
+      thColorHover: 'rgba(38, 37, 34, 0.06)',
+      tdColorHover: 'rgba(38, 37, 34, 0.03)',
     },
     Dialog: {
-      borderRadius: '12px',
+      borderRadius: '16px',
     },
     Modal: {
-      boxShadow: '0 24px 64px rgba(55, 75, 61, 0.16)',
+      boxShadow: '0 24px 64px rgba(38, 37, 34, 0.16)',
     },
     Switch: {
-      railColorActive: '#0066cc',
-      boxShadowFocus: '0 0 0 3px rgba(67, 141, 99, 0.16)',
+      railColorActive: '#287a50',
+      boxShadowFocus: '0 0 0 3px rgba(40, 122, 80, 0.18)',
     },
   }
 }

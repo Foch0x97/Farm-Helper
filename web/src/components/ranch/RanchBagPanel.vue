@@ -8,6 +8,7 @@ import RanchAmountDialog from '@/components/ranch/RanchAmountDialog.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
 
@@ -153,11 +154,7 @@ watch(currentAccountId, () => {
       </h2>
       <div class="flex items-center gap-2">
         <span v-if="items.length" class="text-sm text-gray-500">共 {{ items.length }} 种物品</span>
-        <NButton circle quaternary size="small" title="刷新背包" aria-label="刷新背包" :loading="loading" @click="refresh">
-          <template #icon>
-            <span class="i-carbon-renew" />
-          </template>
-        </NButton>
+        <RefreshButton icon-only title="刷新背包" :loading="loading" @click="refresh" />
       </div>
     </div>
 

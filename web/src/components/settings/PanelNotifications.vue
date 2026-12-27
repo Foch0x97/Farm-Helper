@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import api, { getApiErrorMessage } from '@/api'
 import BaseButton from '@/components/ui/BaseButton.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import YybScanLogin from '@/components/YybScanLogin.vue'
 import { useNotificationStore } from '@/stores/notifications'
 
@@ -22,6 +23,18 @@ const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
 const options = { skipErrorToast: true }
+
+function notificationIcon(type?: string) {
+  if (type === 'renewal')
+    return { icon: 'i-carbon-renew', tone: 'text-[var(--ui-warning)] bg-[var(--ui-warning-soft)]' }
+  if (type === 'update')
+    return { icon: 'i-carbon-upgrade', tone: 'text-[var(--ui-primary)] bg-[var(--ui-primary-soft)]' }
+  if (type === 'announcement')
+    return { icon: 'i-carbon-bullhorn', tone: 'text-[var(--ui-blue)] bg-[var(--ui-blue-soft)]' }
+  if (type === 'error' || type === 'alert')
+    return { icon: 'i-carbon-warning-alt', tone: 'text-[var(--ui-danger)] bg-[var(--ui-danger-soft)]' }
+  return { icon: 'i-carbon-notification', tone: 'text-[var(--ui-primary)] bg-[var(--ui-primary-soft)]' }
+}
 
 async function load(force = false) {
   loading.value = true
@@ -106,9 +119,7 @@ watch(show, (visible) => {
       <div class="my-3 flex flex-wrap items-center justify-between gap-2 text-sm">
         <span>{{ unread }} 条未读</span>
         <div class="flex gap-2">
-          <BaseButton size="sm" variant="secondary" :disabled="loading || busy" @click="load()">
-            刷新
-          </BaseButton>
+          <RefreshButton :disabled="loading || busy" :loading="loading" @click="load()" />
           <BaseButton size="sm" variant="secondary" :disabled="!unread || loading || busy" @click="markRead()">
             全部已读
           </BaseButton>
@@ -124,22 +135,31 @@ watch(show, (visible) => {
         暂无通知
       </p>
       <ul v-else class="max-h-[50vh] overflow-y-auto divide-y divide-[var(--ui-border)]">
-        <li v-for="message in messages" :key="message.id" class="py-3 space-y-1">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="text-sm font-medium">
-              {{ message.title }}
-            </h3>
-            <BaseButton v-if="message.readAt === null" size="sm" variant="text" :disabled="busy" @click="markRead(message.id)">
-              标为已读
+        <li v-for="message in messages" :key="message.id" class="flex items-start gap-3 py-3">
+          <span
+            class="mt-0.5 h-8 w-8 flex shrink-0 items-center justify-center rounded-lg text-base"
+            :class="notificationIcon(message.type).tone"
+            aria-hidden="true"
+          >
+            <span :class="notificationIcon(message.type).icon" />
+          </span>
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-medium text-[var(--ui-ink)]">
+                {{ message.title }}
+              </h3>
+              <BaseButton v-if="message.readAt === null" size="sm" variant="text" :disabled="busy" @click="markRead(message.id)">
+                标为已读
+              </BaseButton>
+            </div>
+            <p class="whitespace-pre-line text-sm text-[var(--ui-ink)]">
+              {{ message.text }}
+            </p>
+            <BaseButton v-if="message.type === 'renewal' && message.accountId" size="sm" variant="secondary" :disabled="loading" @click="openRenewal(message.id)">
+              重新授权
             </BaseButton>
+            <time class="block text-xs text-[var(--ui-muted)]">{{ new Date(message.createdAt).toLocaleString() }}</time>
           </div>
-          <p class="whitespace-pre-line text-sm">
-            {{ message.text }}
-          </p>
-          <BaseButton v-if="message.type === 'renewal' && message.accountId" size="sm" variant="secondary" :disabled="loading" @click="openRenewal(message.id)">
-            重新授权
-          </BaseButton>
-          <time class="text-xs text-gray-500">{{ new Date(message.createdAt).toLocaleString() }}</time>
         </li>
       </ul>
     </template>

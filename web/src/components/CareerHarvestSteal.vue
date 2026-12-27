@@ -162,11 +162,18 @@ const isRanch = computed(() => props.career?.mature !== undefined)
 .career-tiles {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(76px, 1fr);
   gap: 10px;
   margin: 0;
 }
 
-@media (min-width: 640px) {
+@container widget (min-width: 360px) {
+  .career-tiles--farm {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container widget (min-width: 460px) {
   .career-tiles {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -180,9 +187,10 @@ const isRanch = computed(() => props.career?.mature !== undefined)
   display: flex;
   min-width: 0;
   flex-direction: column;
-  justify-content: flex-start;
-  gap: 4px;
+  justify-content: center;
+  gap: 5px;
   padding: 12px 14px;
+  border: 1px solid var(--ui-border);
   border-radius: 12px;
   background: var(--ui-surface-soft);
 }

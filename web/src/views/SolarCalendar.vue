@@ -7,6 +7,7 @@ import { storeToRefs } from 'pinia'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
 import { useToastStore } from '@/stores/toast'
 import { formatClaimToast } from '@/utils/reward-toast'
@@ -169,12 +170,7 @@ onUnmounted(() => sequence++)
   <div class="solar">
     <header class="page-toolbar">
       <span class="text-sm text-gray-500">按当前账号读取节令进度</span>
-      <NButton :loading="busy" :disabled="!currentAccountId || !connected" @click="request()">
-        <template #icon>
-          <span class="i-carbon-renew" />
-        </template>
-        刷新
-      </NButton>
+      <RefreshButton :loading="busy" :disabled="!currentAccountId || !connected" @click="request()" />
     </header>
 
     <div v-if="!currentAccountId || !connected" class="solar-empty">

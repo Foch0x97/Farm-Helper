@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="sAwning" x1="10" y1="12" x2="54" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff8d63"/>
+      <stop offset="1" stop-color="#d84d3a"/>
+    </linearGradient>
+    <linearGradient id="sWall" x1="14" y1="28" x2="50" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff4db"/>
+      <stop offset="1" stop-color="#f1d5a5"/>
+    </linearGradient>
+  </defs>
+  <rect x="14" y="27" width="36" height="26" rx="4" fill="url(#sWall)" stroke="#7c471b" stroke-width="2.5"/>
+  <path d="M10 26 L15 13 H49 L54 26 Z" fill="url(#sAwning)" stroke="#7c291d" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M10 26 C10 30.5 17 30.5 17 26 C17 30.5 24.5 30.5 24.5 26 C24.5 30.5 32 30.5 32 26 C32 30.5 39.5 30.5 39.5 26 C39.5 30.5 47 30.5 47 26 C47 30.5 54 30.5 54 26" fill="url(#sAwning)" stroke="#7c291d" stroke-width="2.3" stroke-linejoin="round"/>
+  <rect x="21" y="34" width="22" height="12" rx="3" fill="#ffe177" stroke="#8f5b12" stroke-width="2"/>
+  <circle cx="32" cy="40" r="3" fill="#fff8dc" stroke="#8f5b12" stroke-width="1.6"/>
+</svg>

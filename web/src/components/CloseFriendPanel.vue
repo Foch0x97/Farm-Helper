@@ -5,6 +5,7 @@ import ConfirmModal from '@/components/ConfirmModal.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountResource } from '@/composables/useAccountResource'
 import { useToastStore } from '@/stores/toast'
 
@@ -50,9 +51,7 @@ async function execute() {
 <template>
   <section class="feature-surface">
     <header class="feature-heading">
-      <div><h2>密友</h2><p>关系、亲密进度与申请均来自当前游戏账号。</p></div><BaseButton variant="secondary" :loading="loading" @click="load">
-        刷新
-      </BaseButton>
+      <div><h2>密友</h2><p>关系、亲密进度与申请均来自当前游戏账号。</p></div><RefreshButton title="刷新密友" :loading="loading" @click="load" />
     </header>
     <p v-if="error || data?.friendsError" class="feature-error" role="alert">
       {{ error || data?.friendsError }}

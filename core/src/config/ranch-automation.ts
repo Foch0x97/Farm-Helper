@@ -59,6 +59,8 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_shine_stock: false,
     ranch_shine_place: false,
     ranch_shine_claim: false,
+    // 自动打开牧场背包中的闪耀礼包（300001）。
+    ranch_open_shiny_gift: true,
     ranch_check_minutes: 5, // 兼容旧配置
     ranch_check_min_seconds: 300,
     ranch_check_max_seconds: 300,

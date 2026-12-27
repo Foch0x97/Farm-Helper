@@ -9,6 +9,7 @@ import RanchAmountDialog from '@/components/ranch/RanchAmountDialog.vue'
 import RanchAnimalCard from '@/components/ranch/RanchAnimalCard.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
 import { useToastStore } from '@/stores/toast'
@@ -344,7 +345,7 @@ async function reloadList() {
 
 <template>
   <div class="friends">
-    <div class="page-toolbar !mb-0">
+    <div class="page-toolbar panel-sticky panel-sticky--page !mb-0">
       <span class="friends__count">{{ showBlacklist ? `黑名单 ${blacklistGids.length} 位` : `共 ${friends.length} 位好友` }}</span>
       <div class="page-toolbar__actions">
         <label v-if="!showBlacklist" class="friends__search">
@@ -357,11 +358,13 @@ async function reloadList() {
           </template>
           {{ showBlacklist ? '返回好友' : '牧场黑名单' }}
         </NButton>
-        <NButton secondary circle :title="showBlacklist ? '刷新黑名单' : '刷新好友'" :aria-label="showBlacklist ? '刷新黑名单' : '刷新好友'" :loading="showBlacklist ? blacklistLoading : loading && !loadingGid" :disabled="showBlacklist ? blacklistBusy : disabled && !loading" @click="showBlacklist ? loadBlacklist() : reloadList()">
-          <template #icon>
-            <span class="i-carbon-renew" />
-          </template>
-        </NButton>
+        <RefreshButton
+          icon-only
+          :title="showBlacklist ? '刷新黑名单' : '刷新好友'"
+          :loading="showBlacklist ? blacklistLoading : loading && !loadingGid"
+          :disabled="showBlacklist ? blacklistBusy : disabled && !loading"
+          @click="showBlacklist ? loadBlacklist() : reloadList()"
+        />
       </div>
     </div>
 
@@ -414,6 +417,9 @@ async function reloadList() {
                 <span class="friend-name-row">
                   <strong class="friend-name" :title="entry.friend.name">{{ entry.friend.name }}</strong>
                   <span class="friend-gid">{{ entry.gid }}</span>
+                  <span v-if="Number(entry.friend.bigFarmLevel) > 0" class="f-tag f-tag--level">
+                    牧场 Lv.{{ Math.floor(Number(entry.friend.bigFarmLevel)) }}
+                  </span>
                 </span>
                 <span v-if="entry.statusId" :id="entry.statusId" class="friend-tags">
                   <span v-if="entry.blacklisted" class="f-tag f-tag--blocked">已拉黑</span>
@@ -513,20 +519,12 @@ async function reloadList() {
                       </template>
                       {{ entry.detail.cleanableHazards > 0 ? `一键清理 (${entry.detail.cleanableHazards})` : '一键清理' }}
                     </NButton>
-                    <NButton
-                      size="small"
-                      quaternary
-                      circle
+                    <RefreshButton
                       title="刷新好友牧场"
-                      aria-label="刷新好友牧场"
                       :loading="loadingGid === entry.gid"
                       :disabled="disabled"
                       @click="refreshFriend(entry.gid)"
-                    >
-                      <template #icon>
-                        <span class="i-carbon-renew" />
-                      </template>
-                    </NButton>
+                    />
                   </div>
                 </div>
               </div>
@@ -810,6 +808,13 @@ async function reloadList() {
   color: var(--ui-primary);
   background: var(--ui-primary-soft);
   font-weight: var(--fw-600);
+}
+
+.f-tag--level {
+  color: var(--ui-primary);
+  background: var(--ui-primary-soft);
+  font-weight: var(--fw-600);
+  font-variant-numeric: tabular-nums;
 }
 
 .f-tag--blocked {

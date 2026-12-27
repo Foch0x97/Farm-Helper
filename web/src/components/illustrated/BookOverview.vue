@@ -139,17 +139,17 @@ const width = computed(() => `${Math.max(0, Math.min(100, props.percent ?? 0))}%
 }
 
 .book-overview__track {
-  height: 6px;
+  height: var(--progress-height, 6px);
   overflow: hidden;
-  border-radius: 999px;
-  background: var(--ui-surface-soft);
+  border-radius: var(--progress-radius, 999px);
+  background: var(--progress-track);
 }
 
 .book-overview__track > span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--ui-primary);
+  background: var(--progress-fill);
   transition: width var(--spring-drag-duration) var(--spring-drag);
 }
 

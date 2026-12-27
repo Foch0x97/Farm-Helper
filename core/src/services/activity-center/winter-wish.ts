@@ -19,6 +19,7 @@ const WISH_DO_OPERATE = 106;
 const EXCHANGE_SHOP_OPERATE = 1;
 const TICKET_ITEM_ID = 1056;
 const STARDUST_ITEM_ID = 1055;
+const TICKET_COST_PER_WISH = 10;
 
 const SHARE_OPERATIONS = {
     share: { cmd: 70, field: 'share_reward_share' },
@@ -345,6 +346,15 @@ function normalizeShare(entry: any) {
         rewards: (row.rewards || []).map((reward: any) => itemDto(reward.id, reward.count)),
     }));
     const scoreItem = itemDto(summary.score_item_id, 0);
+    const itemLinks = (entry?.share_reward?.item_links || []).map((row: any) => ({
+        itemId: s(row.item_id),
+        itemUid: s(row.item_uid),
+        claimedCount: Number(s(row.claimed_count)),
+        claimLimit: Number(s(row.claim_limit)),
+    }));
+    const availableLinkCount = itemLinks.filter((row: any) => (
+        (!row.claimLimit || row.claimedCount < row.claimLimit) && row.itemUid && row.itemUid !== '0'
+    )).length;
     return {
         activityId: SHARE_ACTIVITY_ID,
         active,
@@ -360,16 +370,12 @@ function normalizeShare(entry: any) {
         firstShareAwarded: Boolean(summary.daily?.first_share_awarded),
         dailyRewardClaimed: Boolean(summary.daily?.daily_reward_claimed),
         canClaimDaily: active && !summary.daily?.daily_reward_claimed,
-        canShare: active && !summary.daily?.first_share_awarded,
+        canShare: active && availableLinkCount > 0,
         canResolve: active && claimedCount < claimLimit,
         canClaimMilestones: active && milestones.some((row: any) => row.state === 2),
         milestones,
-        itemLinks: (entry?.share_reward?.item_links || []).map((row: any) => ({
-            itemId: s(row.item_id),
-            itemUid: s(row.item_uid),
-            claimedCount: Number(s(row.claimed_count)),
-            claimLimit: Number(s(row.claim_limit)),
-        })),
+        itemLinks,
+        availableLinkCount,
         logs: [],
     };
 }
@@ -419,9 +425,9 @@ async function getWinterWishActivity() {
     const active = (!startTime || now >= startTime) && (!endTime || now <= endTime);
     const wish: any = normalizeWish(wishEntry, balances, pool);
     wish.actions = {
-        canDraw: active && wish.ticketBalance >= 1 && (wish.dailyLimit <= 0 || wish.dailyWishCount < wish.dailyLimit),
-        canDrawTen: active && wish.ticketBalance >= 10 && (wish.dailyLimit <= 0 || wish.dailyRemaining == null || wish.dailyRemaining >= 10),
-        drawReason: !active ? '活动未开放或已结束' : (wish.dailyLimit > 0 && wish.dailyWishCount >= wish.dailyLimit ? '今日祈愿次数已达上限' : (wish.ticketBalance <= 0 ? '祈愿券不足' : '')),
+        canDraw: active && wish.ticketBalance >= TICKET_COST_PER_WISH && (wish.dailyLimit <= 0 || wish.dailyWishCount < wish.dailyLimit),
+        canDrawTen: active && wish.ticketBalance >= TICKET_COST_PER_WISH * 10 && (wish.dailyLimit <= 0 || wish.dailyRemaining == null || wish.dailyRemaining >= 10),
+        drawReason: !active ? '活动未开放或已结束' : (wish.dailyLimit > 0 && wish.dailyWishCount >= wish.dailyLimit ? '今日祈愿次数已达上限' : (wish.ticketBalance < TICKET_COST_PER_WISH ? `祈愿券不足（单抽需 ${TICKET_COST_PER_WISH} 张）` : '')),
     };
     return {
         serverTime: now,
@@ -454,8 +460,9 @@ async function drawWinterWish(countInput: any) {
         if (before.wish.dailyLimit > 0 && before.wish.dailyWishCount + count > before.wish.dailyLimit) {
             fail('WISH_DAILY_LIMIT', '今日祈愿次数不足');
         }
-        if (before.wish.ticketBalance < count) {
-            fail('WISH_TICKET_NOT_ENOUGH', '祈愿券不足，无法完成祈愿');
+        const ticketCost = count * TICKET_COST_PER_WISH;
+        if (before.wish.ticketBalance < ticketCost) {
+            fail('WISH_TICKET_NOT_ENOUGH', `祈愿券不足：${count} 次祈愿需要 ${ticketCost} 张祈愿券`);
         }
         const request = types.WinterWishOperateRequest.create({
             activity_id: WISH_ACTIVITY_ID,
@@ -562,9 +569,29 @@ async function operateWinterWishShare(actionInput: unknown, input: any = {}) {
         if (action === 'milestones' && !share.canClaimMilestones) fail('SHARE_MILESTONE_UNAVAILABLE', '当前没有可领取的档位奖励');
 
         const arkToken = action === 'resolve' ? extractArkToken(String(SHARE_ACTIVITY_ID), input) : '';
+        let shareLink: any = null;
+        if (action === 'share') {
+            const links = Array.isArray(share.itemLinks) ? share.itemLinks : [];
+            const isAvailable = (row: any) => (!row.claimLimit || row.claimedCount < row.claimLimit) && row.itemUid && row.itemUid !== '0';
+            const inputUid = input?.itemUid ?? input?.item_uid;
+            const inputId = input?.itemId ?? input?.item_id;
+            if (inputUid !== undefined && inputUid !== null && String(inputUid).trim() !== '') {
+                const uid = String(inputUid).trim();
+                const id = inputId !== undefined && inputId !== null ? String(inputId).trim() : '';
+                const found = links.find((row: any) => row.itemUid === uid && (!id || row.itemId === id));
+                if (!found) fail('SHARE_REWARD_ITEM_NOT_FOUND', '未找到该有福同享礼包，请刷新后重试');
+                if (!isAvailable(found)) fail('SHARE_REWARD_ITEM_FULL', '该有福同享礼包已被领完');
+                shareLink = found;
+            } else {
+                shareLink = links.find(isAvailable) || null;
+                if (!shareLink) fail('SHARE_REWARD_NO_GIFT', '暂无可分享的有福同享礼包，每购买 50 张祈愿券可获得 1 个');
+            }
+        }
         const params = action === 'logs'
             ? { page: -1, page_size: 100, tab: input?.tab === 0 ? 0 : 1 }
-            : (action === 'resolve' ? { ark_token: arkToken } : {});
+            : (action === 'resolve'
+                ? { ark_token: arkToken }
+                : (shareLink ? { item_uid: shareLink.itemUid, item_id: shareLink.itemId } : {}));
 
         const body = Buffer.from(types.WinterWishOperateRequest.encode({
             activity_id: SHARE_ACTIVITY_ID,
@@ -582,7 +609,11 @@ async function operateWinterWishShare(actionInput: unknown, input: any = {}) {
 
         if (action === 'share') {
             const shareCode = shareCodeFromArk(rawResult.ark);
-            result = { granted_score: result.granted_score || '0', ...(shareCode ? { shareCode } : {}) };
+            result = {
+                granted_score: result.granted_score || '0',
+                ...(shareLink ? { itemUid: shareLink.itemUid, itemId: shareLink.itemId } : {}),
+                ...(shareCode ? { shareCode } : {}),
+            };
             message = shareCode ? '已生成好友分享码' : '分享成功';
         } else if (action === 'resolve') {
             const code = toNum(rawResult.result);

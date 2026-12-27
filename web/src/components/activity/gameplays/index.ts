@@ -3,7 +3,6 @@ import type { ActivityDirectoryItemDto, ActivityGameplayKey } from '@/stores/act
 import { stellarGameplay } from './stellar'
 
 const gameplayModules: Record<ActivityGameplayKey, ActivityGameplayModule> = {
-  'qingmei': { key: 'qingmei', defaultTab: 'qingmei', tabs: ['qingmei'] },
   'winterwish': { key: 'winterwish', defaultTab: 'winterwish', tabs: ['winterwish'] },
   'pet-travel': { key: 'pet-travel', defaultTab: 'pet-travel', tabs: ['pet-travel'] },
   'stellar': stellarGameplay,

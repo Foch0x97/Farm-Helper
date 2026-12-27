@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="badge" x1="10" y1="10" x2="54" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7ecbf7"/>
+      <stop offset="1" stop-color="#357ec2"/>
+    </linearGradient>
+  </defs>
+  <rect x="9" y="10" width="46" height="44" rx="12" fill="url(#badge)" stroke="#1e4e80" stroke-width="2.6"/>
+  <path d="M19 23 H45 M19 32 H45 M19 41 H45" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" opacity="0.9"/>
+  <circle cx="27" cy="23" r="4.5" fill="#ffe169" stroke="#8d590a" stroke-width="2"/>
+  <circle cx="38" cy="32" r="4.5" fill="#7be89b" stroke="#196635" stroke-width="2"/>
+  <circle cx="25" cy="41" r="4.5" fill="#ff9e85" stroke="#8a2c1c" stroke-width="2"/>
+</svg>

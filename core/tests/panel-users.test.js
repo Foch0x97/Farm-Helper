@@ -68,6 +68,17 @@ test('registration cards create one ordinary user and never consume a card on re
     assert.throws(() => store.register({ username: 'another', password: 'pass123', code: card.code }), { code: 'PANEL_VOUCHER_UNAVAILABLE' });
     assert.deepEqual(store.list().map(item => item.username), ['existing', 'newuser']);
     assert.equal(store.listVouchers().find(item => item.id === card.id).redeemedBy, user.id);
+
+    assert.throws(() => store.createVouchers({ type: 'registration', amount: 7, quota: 0, count: 1 }), { code: 'INVALID_PANEL_USER' });
+    assert.throws(() => store.createVouchers({ type: 'registration', amount: 7, quota: 1001, count: 1 }), { code: 'INVALID_PANEL_USER' });
+    const [multiQuotaCard] = store.createVouchers({ type: 'registration', amount: 30, quota: 4, count: 1 });
+    assert.equal(multiQuotaCard.quota, 4);
+    const { user: multiUser } = store.register({
+        username: 'MultiUser', password: 'pass123', code: multiQuotaCard.code, accountLimit: 999,
+    });
+    assert.equal(multiUser.accountLimit, 4);
+    assert.equal(multiUser.expiresAt, now + 30 * 86_400_000);
+    assert.equal(store.listVouchers().find(item => item.id === multiQuotaCard.id).quota, 4);
 });
 
 test('vouchers update entitlements once and expired users renew without reviving an old session', t => {
@@ -208,7 +219,7 @@ test('panel users and administrators can only access their own game accounts', a
     assert.equal(visible[0].loginSource, 'code');
     assert.equal((await ordinary('/api/admin/credentials', { method: 'POST' })).status, 401);
     const loginOptions = await (await ordinary('/api/settings/login-config')).json();
-    assert.deepEqual(Object.keys(loginOptions.data).sort(), ['qqCodeLogin', 'qqNativeQrLogin', 'wechatQrLogin']);
+    assert.deepEqual(Object.keys(loginOptions.data).sort(), ['qqCodeLogin', 'wechatQrLogin']);
     const remarkRequest = (id, name) => ordinary('/api/account/remark', {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-account-id': '1' },
         body: JSON.stringify({ id, name }),

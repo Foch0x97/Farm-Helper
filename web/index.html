@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-surface-theme="frost" data-bgstyle="mesh">
 <head>
     <meta charset="UTF-8" />
     <link id="app-favicon" rel="icon" type="image/png" href="/favicon.png?v=radish-20261212" />
     <link rel="apple-touch-icon" href="/icon.png?v=radish-20261212" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#f5f5f7" />
+    <meta name="theme-color" content="#f4f7f5" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="经典农场助手" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -13,14 +13,22 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <title>经典农场助手</title>
     <script>
-      // 首屏前应用主题，避免先白后黑的闪烁；与 stores/app.ts 使用同一个 theme_mode。
+      // 首屏前应用外观、材质主题与背景纹理，避免白屏闪烁。
       (function () {
         try {
-          var raw = localStorage.getItem('theme_mode') || 'light'
-          var mode = raw.replace(/"/g, '')
+          var rawMode = localStorage.getItem('theme_mode') || 'light'
+          var mode = rawMode.replace(/"/g, '')
           var dark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-          if (dark) document.documentElement.classList.add('dark')
-          document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+          var rawSurface = (localStorage.getItem('theme_surface') || 'frost').replace(/"/g, '')
+          if (rawSurface === 'mist') rawSurface = 'frost'
+          var surface = (rawSurface === 'frost' || rawSurface === 'sky' || rawSurface === 'slate' || rawSurface === 'twilight') ? rawSurface : 'frost'
+          var rawBgStyle = (localStorage.getItem('theme_bg_style') || 'mesh').replace(/"/g, '')
+          var bgStyle = (rawBgStyle === 'mesh' || rawBgStyle === 'bokeh' || rawBgStyle === 'grid' || rawBgStyle === 'aurora' || rawBgStyle === 'minimal') ? rawBgStyle : 'mesh'
+          var root = document.documentElement
+          root.dataset.surfaceTheme = surface
+          root.dataset.bgstyle = bgStyle
+          if (dark) root.classList.add('dark')
+          root.style.colorScheme = dark ? 'dark' : 'light'
           document.getElementById('app-favicon').href = dark ? '/favicon-dark.png?v=radish-20261212' : '/favicon.png?v=radish-20261212'
         } catch (e) {}
       })()

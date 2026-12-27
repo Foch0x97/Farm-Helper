@@ -12,6 +12,7 @@ type Gateway = Pick<typeof gateway, 'createLoginTask' | 'queryLoginStatus' | 'ge
 interface Task {
     owner: string;
     upstreamId: string;
+    mode: 'external' | 'companion';
     expiresAt: number;
     pending: boolean;
     consumed: boolean;
@@ -32,6 +33,10 @@ function mountQqLoginRoutes(app: Application, service: Gateway = gateway): void 
         return owner;
     }
 
+    function currentMode(): 'external' | 'companion' {
+        return store.getLoginSettings().qqQrMode === 'companion' ? 'companion' : 'external';
+    }
+
     function publicTask(id: string, task: gateway.QqLoginTask, expiresAt: number) {
         return { task_id: id, status: task.status, qr_image: task.qrImage, expires_at: expiresAt };
     }
@@ -41,6 +46,7 @@ function mountQqLoginRoutes(app: Application, service: Gateway = gateway): void 
         let upstream: gateway.QqLoginTask | undefined;
         try {
             const currentOwner = allowedOwner(req);
+            const mode = currentMode();
             if (creating.has(currentOwner)) throw new Error('已有二维码正在生成');
             for (const [id, task] of tasks) {
                 if (!task.pending && task.expiresAt <= Date.now()) tasks.delete(id);
@@ -56,9 +62,10 @@ function mountQqLoginRoutes(app: Application, service: Gateway = gateway): void 
             creating.add(owner);
             upstream = await service.createLoginTask();
             allowedOwner(req);
+            if (currentMode() !== mode) throw new Error('QQ 扫码方式已变更，请重新获取二维码');
             const id = randomBytes(32).toString('hex');
             const expiresAt = Math.min(upstream.expiresAt || Infinity, Date.now() + 180_000);
-            tasks.set(id, { owner, upstreamId: upstream.taskId, expiresAt, pending: false, consumed: false });
+            tasks.set(id, { owner, upstreamId: upstream.taskId, mode, expiresAt, pending: false, consumed: false });
             res.json({ ok: true, data: publicTask(id, upstream, expiresAt) });
         } catch (error) {
             if (upstream) void service.cancelLoginTask(upstream.taskId).catch(() => undefined);
@@ -75,7 +82,9 @@ function mountQqLoginRoutes(app: Application, service: Gateway = gateway): void 
                 const id = String(req.params.taskId || '');
                 const owner = allowedOwner(req);
                 const task = tasks.get(id);
-                if (!task || task.owner !== owner || task.expiresAt <= Date.now()) throw new Error('二维码已失效，请重新获取');
+                if (!task || task.owner !== owner || task.expiresAt <= Date.now() || task.mode !== currentMode()) {
+                    throw new Error('二维码已失效，请重新获取');
+                }
                 if (action === 'cancel') {
                     tasks.delete(id);
                     await service.cancelLoginTask(task.upstreamId);
@@ -87,7 +96,7 @@ function mountQqLoginRoutes(app: Application, service: Gateway = gateway): void 
                 const status = action === 'status' ? await service.queryLoginStatus(task.upstreamId) : null;
                 const result = action === 'code' ? await service.getMiniappCode(task.upstreamId) : null;
                 if (result) task.consumed = true;
-                if (tasks.get(id) !== task || task.expiresAt <= Date.now() || allowedOwner(req) !== owner)
+                if (tasks.get(id) !== task || task.expiresAt <= Date.now() || allowedOwner(req) !== owner || task.mode !== currentMode())
                     throw new Error('扫码任务已失效');
                 res.json({ ok: true, data: status ? publicTask(id, status, task.expiresAt) : { ...result, app_id: gateway.QQ_MINIAPP_APP_ID } });
             } catch (error) {

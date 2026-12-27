@@ -64,6 +64,7 @@ export interface AutomationConfig {
   ranch_shine_stock?: boolean
   ranch_shine_place?: boolean
   ranch_shine_claim?: boolean
+  ranch_open_shiny_gift?: boolean
   ranch_daily_benefit?: boolean
   ranch_check_minutes?: number
   ranch_check_min_seconds?: number
@@ -121,7 +122,10 @@ export interface AutomationConfig {
   friend_help_exp_limit?: boolean
   friend_help_protect_dog_only?: boolean
   friend_help_protect_dog_ignore_exp_limit?: boolean
+  friend_close_help_harvest?: boolean
+  friend_close_help_plant?: boolean
   fertilizer_gift?: boolean
+  open_companion_gift?: boolean
   fertilizer_buy_organic?: boolean
   fertilizer_buy_normal?: boolean
   mystery_shop_auto_buy?: boolean
@@ -141,7 +145,6 @@ export interface AutomationConfig {
   farm_auto_clean_interaction_items?: boolean
   farm_auto_ignite_fireworks?: boolean
   show_manual_fertilizer?: boolean
-  qingmei_auto_daily_seed?: boolean
   travel_auto_enabled?: boolean
   travel_auto_depart?: boolean
   travel_auto_claim_initial?: boolean
@@ -178,6 +181,12 @@ export interface AutomationConfig {
   close_friend_auto_item_id?: number
   close_friend_auto_daily_limit?: number
   close_friend_auto_reserve?: number
+  winter_wish_auto_claim?: boolean
+  winter_wish_auto_draw?: 0 | 1 | 10
+  winter_wish_auto_max_tickets?: number
+  winter_wish_auto_reserve_tickets?: number
+  winter_wish_auto_exchange_id?: string
+  winter_wish_auto_reserve_stardust?: number
 }
 
 export interface IntervalsConfig {

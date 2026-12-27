@@ -1,6 +1,8 @@
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import { getApiErrorMessage } from '@/api'
+import { vLiquidGlass } from '@/directives/liquid-glass'
+import { vLiquidPill } from '@/directives/liquid-pill'
 import { useToastStore } from '@/stores/toast'
 import App from './App.vue'
 import router from './router'
@@ -13,6 +15,8 @@ const pinia = createPinia()
 
 app.use(pinia)
 app.use(router)
+app.directive('liquid-pill', vLiquidPill)
+app.directive('liquid-glass', vLiquidGlass)
 
 // Global Error Handling
 const toast = useToastStore()
@@ -37,9 +41,10 @@ window.addEventListener('unhandledrejection', (event) => {
 
 window.onerror = (message, _source, _lineno, _colno, error) => {
   console.error('Global Error:', message, error)
-  if (String(message).includes('Script error'))
+  const text = String(message)
+  if (text.includes('Script error') || text.includes('ResizeObserver loop'))
     return
-  toast.error(`系统错误: ${getApiErrorMessage(error || message, String(message))}`)
+  toast.error(`系统错误: ${getApiErrorMessage(error || message, text)}`)
 }
 
 app.mount('#app')

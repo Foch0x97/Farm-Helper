@@ -184,7 +184,10 @@ message ShareRewardActorView {
     int64 level = 5;
 }
 
-message ShareRewardShareReq {}
+message ShareRewardShareReq {
+    int64 item_uid = 1;
+    int64 item_id = 2;
+}
 
 message ShareRewardShareRsp {
     ShareRewardArk ark = 1;
@@ -322,8 +325,8 @@ message WinterWishOperateRequest {
     ShareRewardGetLogsReq share_reward_get_logs = 155;
     ShareRewardResolveArkReq share_reward_resolve = 156;
     ShareRewardClaimDailyReq share_reward_claim_daily = 157;
-    WishDoReq wish_do = 1850;
-    WishGetHistoryReq wish_get_history = 1858;
+    WishDoReq wish_do = 231;
+    WishGetHistoryReq wish_get_history = 232;
 }
 
 message ActivityData {
@@ -485,8 +488,8 @@ message ActivityOperateReply {
     ShareRewardClaimDailyRsp share_reward_claim_daily = 157;
     UnlockGrowthFundRsp growth_fund_unlock = 175;
     ClaimGrowthFundRsp growth_fund_claim = 176;
-    WishDoRsp wish_do = 1852;
-    WishGetHistoryRsp wish_get_history = 1860;
+    WishDoRsp wish_do = 231;
+    WishGetHistoryRsp wish_get_history = 232;
 }
 
 message ActiviesChangeNotify {

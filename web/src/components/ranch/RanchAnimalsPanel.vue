@@ -9,6 +9,8 @@ import RanchAnimalCard from '@/components/ranch/RanchAnimalCard.vue'
 import RanchFeedMenu from '@/components/ranch/RanchFeedMenu.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useRanchStore } from '@/stores/ranch'
 
 const { state, loading } = storeToRefs(useRanchStore())
@@ -82,11 +84,11 @@ const feedHint = computed(() => {
 })
 
 const summary = computed(() => [
-  { key: 'harvest', label: '可收获', icon: 'i-farm-egg text-amber-600 dark:text-amber-400', value: animals.value.filter(({ animal }) => animal.canHarvest).length },
-  { key: 'produce', label: '可生产', icon: 'i-carbon-circle-dash text-green-600 dark:text-green-400', value: animals.value.filter(({ animal }) => animal.canProduce).length },
+  { key: 'harvest', label: '可收获', tone: 'ready', value: animals.value.filter(({ animal }) => animal.canHarvest).length },
+  { key: 'produce', label: '可生产', tone: 'produce', value: animals.value.filter(({ animal }) => animal.canProduce).length },
   // 数的是「因缺草卡住成长」的动物只数，不是牧草库存，和下方 stock 里的「牧草」不是同一个量。
-  { key: 'blocked', label: '因缺草受阻', unit: '只', icon: 'i-carbon-warning-alt text-amber-600 dark:text-amber-400', value: animals.value.filter(({ animal }) => animal.grassBlocked).length },
-  { key: 'clean', label: '待清理', icon: 'i-carbon-clean text-violet-500 dark:text-violet-300', value: hazards.value },
+  { key: 'blocked', label: '因缺草受阻', unit: '只', tone: 'warn', value: animals.value.filter(({ animal }) => animal.grassBlocked).length },
+  { key: 'clean', label: '待清理', tone: 'clean', value: hazards.value },
 ].map(item => ({ unit: '', ...item })))
 const stock = computed(() => [
   { key: 'grass', label: '牧草', image: RANCH_IMAGE(7001), value: formatCount(state.value?.grass ?? 0) },
@@ -166,7 +168,8 @@ const quickActionHandlers = {
         <div class="ranch-head panel-sticky">
           <div class="ranch-heading">
             <h3 class="flex items-center gap-2 whitespace-nowrap text-lg font-bold">
-              <span class="i-farm-paw text-green-600" /> 动物详情
+              <img src="/nav-icons/ranch-pasture.svg" alt="" width="20" height="20" class="h-5 w-5 shrink-0">
+              <span>动物详情</span>
               <small class="ranch-head__count">{{ animals.length }} / {{ capacity }}</small>
             </h3>
             <div v-if="!selecting" class="ranch-mobile-actions">
@@ -181,14 +184,10 @@ const quickActionHandlers = {
                 <RanchAnimalActions class="ranch-popover-actions" v-bind="quickActionProps" v-on="quickActionHandlers" />
               </NPopover>
             </div>
-            <NButton circle quaternary title="刷新牧场" aria-label="刷新牧场" :loading="loading" :disabled="disabled" @click="refresh">
-              <template #icon>
-                <span class="i-carbon-renew" />
-              </template>
-            </NButton>
+            <RefreshButton icon-only title="刷新牧场" :loading="loading" :disabled="disabled" @click="refresh" />
           </div>
           <div class="ranch-actions">
-            <NButton class="ranch-batch-toggle" :type="selecting ? 'default' : 'primary'" :secondary="!selecting" :disabled="disabled || !animals.length" @click="toggleBatch">
+            <NButton size="small" class="ranch-batch-toggle" :type="selecting ? 'default' : 'primary'" :secondary="!selecting" :disabled="disabled || !animals.length" @click="toggleBatch">
               <span class="i-carbon-checkbox-checked" aria-hidden="true" />{{ selecting ? '退出选择' : '批量操作' }}
             </NButton>
             <RanchAnimalActions v-if="!selecting" class="ranch-desktop-actions" v-bind="quickActionProps" v-on="quickActionHandlers" />
@@ -197,8 +196,8 @@ const quickActionHandlers = {
 
         <div class="ranch-summary">
           <div class="ranch-summary__states">
-            <span v-for="item in summary" :key="item.key" class="ranch-state" :class="{ 'is-zero': !item.value }">
-              <span :class="item.icon" aria-hidden="true" />{{ item.label }}<b>{{ item.value }}{{ item.unit }}</b>
+            <span v-for="item in summary" :key="item.key" class="ranch-state" :class="[`tone-${item.tone}`, { 'is-zero': !item.value }]">
+              <i class="ranch-state__dot" aria-hidden="true" />{{ item.label }}<b>{{ item.value }}{{ item.unit }}</b>
             </span>
           </div>
           <div class="ranch-summary__stock">
@@ -237,14 +236,16 @@ const quickActionHandlers = {
         </div>
 
         <div class="p-4 sm:p-5">
-          <div v-if="!animals.length" class="ranch-empty">
-            <span class="i-farm-paw" aria-hidden="true" />
-            <strong>还没有饲养动物</strong>
-            <p>在牧场商店购买幼崽，到背包里放养到窝或棚。</p>
+          <EmptyState
+            v-if="!animals.length"
+            icon="i-farm-paw"
+            title="还没有饲养动物"
+            description="在牧场商店购买幼崽，到背包里放养到窝或棚。"
+          >
             <BaseButton variant="secondary" size="sm" to="/ranch/game-mall">
               去牧场商店
             </BaseButton>
-          </div>
+          </EmptyState>
           <template v-else>
             <section v-for="group in penGroups" :key="group.type" class="ranch-pen" :aria-label="`${group.name}的动物`">
               <header class="ranch-pen__head">
@@ -373,12 +374,37 @@ const quickActionHandlers = {
 .ranch-state {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 10px 3px 8px;
+  gap: 6px;
+  padding: 3px 10px 3px 9px;
+  border: 1px solid var(--ui-border);
   border-radius: 999px;
   color: var(--ui-muted);
   background: var(--ui-surface-soft);
   font-variant-numeric: tabular-nums;
+}
+
+.ranch-state__dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ui-subtle);
+}
+
+.ranch-state.tone-ready .ranch-state__dot {
+  background: var(--ui-primary-fill);
+}
+
+.ranch-state.tone-produce .ranch-state__dot {
+  background: #2f9e8f;
+}
+
+.ranch-state.tone-warn .ranch-state__dot {
+  background: #d9822b;
+}
+
+.ranch-state.tone-clean .ranch-state__dot {
+  background: #6f8695;
 }
 
 .ranch-state b {

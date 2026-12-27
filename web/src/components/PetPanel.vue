@@ -6,10 +6,11 @@ import { NInputNumber } from 'naive-ui/es/input-number'
 import { NModal } from 'naive-ui/es/modal'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import PetMaturityGuard from '@/components/PetMaturityGuard.vue'
+import BaseButton from '@/components/ui/BaseButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
 import { useBagStore } from '@/stores/bag'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { usePetStore } from '@/stores/pet'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
@@ -243,9 +244,9 @@ watch(currentAccountId, () => {
   <div class="personal-panel pet-page">
     <!-- 工具栏：外层页签已经写着“宠物”，这里只放统计与操作 -->
     <div class="pet-toolbar">
-      <span class="pet-toolbar__count">
-        <template v-if="snapshot">已获得 <b>{{ ownedCount }}</b> / {{ dogs.length }} 只宠物</template>
-      </span>
+      <BaseButton variant="secondary" size="sm" to="/farm/config?tab=automation&section=pet">
+        宠物托管设置
+      </BaseButton>
       <NButton
         class="pet-toolbar__logs" size="small" secondary :loading="protectLogsLoading"
         title="守护记录" aria-label="守护记录"
@@ -256,23 +257,14 @@ watch(currentAccountId, () => {
         </template>
         <span class="pet-toolbar__label">守护记录</span>
       </NButton>
-      <NButton
-        circle quaternary size="small" title="刷新宠物信息" aria-label="刷新宠物信息" :loading="loading || statusLoading"
-        :disabled="!currentAccountId || !isConnected || !tokenRef" @click="refreshPetInfo"
-      >
-        <template #icon>
-          <span class="i-carbon-renew" />
-        </template>
-      </NButton>
+      <RefreshButton
+        icon-only
+        title="刷新宠物信息"
+        :loading="loading || statusLoading"
+        :disabled="!currentAccountId || !isConnected || !tokenRef"
+        @click="refreshPetInfo"
+      />
     </div>
-
-    <PetMaturityGuard
-      v-if="currentAccountId"
-      :account-id="currentAccountId"
-      :dogs="petStore.accountId === currentAccountId ? dogs : []"
-      :connected="isConnected"
-      @fed="refreshPetInfo"
-    />
 
     <EmptyState v-if="loading || statusLoading" title="正在读取宠物信息" icon="i-svg-spinners-90-ring-with-bg" />
     <EmptyState v-else-if="!currentAccountId" title="请先选择账号" description="选择账号后查看宠物与狗粮" icon="i-farm-paw" />
@@ -469,20 +461,8 @@ p {
 .pet-toolbar {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-}
-
-.pet-toolbar__count {
-  min-width: 0;
-  flex: 1;
-  color: var(--ui-muted);
-  font-size: 13px;
-}
-
-.pet-toolbar__count b {
-  color: var(--ui-ink);
-  font-weight: var(--fw-650);
-  font-variant-numeric: tabular-nums;
 }
 
 /* —— 通用小件 —— */
@@ -778,17 +758,17 @@ p {
 }
 
 .pet-bowl__track {
-  height: 6px;
+  height: var(--progress-height, 6px);
   overflow: hidden;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--ui-ink) 8%, transparent);
+  border-radius: var(--progress-radius, 999px);
+  background: var(--progress-track);
 }
 
 .pet-bowl__track span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--ui-primary);
+  background: var(--progress-fill);
   transition: width var(--spring-drag-duration) var(--spring-drag);
 }
 

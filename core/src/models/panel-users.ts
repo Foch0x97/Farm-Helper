@@ -34,6 +34,7 @@ interface Voucher {
     suffix: string;
     type: VoucherType | 'registration';
     amount: number;
+    quota?: number;
     createdAt: number;
     voidedAt?: number;
     redeemedAt?: number;
@@ -265,8 +266,14 @@ function createPanelUserStore(filePath = getDataFile('panel-users.json'), now = 
             const voucher = findAvailableVoucher(data, input.code);
             if (voucher.type !== 'registration') throw userError('请使用管理员发放的注册卡');
             const time = now();
+            const initialQuota = typeof voucher.quota === 'number' && Number.isSafeInteger(voucher.quota) && voucher.quota >= 1
+                ? voucher.quota
+                : 1;
             const user = newUser(data, {
-                username: input.username, password: input.password, expiresAt: time + voucher.amount * DAY_MS,
+                username: input.username,
+                password: input.password,
+                expiresAt: time + voucher.amount * DAY_MS,
+                accountLimit: initialQuota,
             }, reservedName);
             voucher.redeemedAt = time;
             voucher.redeemedBy = user.id;
@@ -396,17 +403,30 @@ function createPanelUserStore(filePath = getDataFile('panel-users.json'), now = 
                 || typeof count !== 'number' || !Number.isSafeInteger(count) || count < 1 || count > 100) {
                 throw userError('请选择卡密类型，填写正整数面额及 1–100 张生成数量');
             }
+            let registrationQuota: number | undefined;
+            if (type === 'registration') {
+                const rawQuota = Object.hasOwn(input, 'quota') && input.quota !== undefined ? input.quota : 1;
+                if (typeof rawQuota !== 'number' || !Number.isSafeInteger(rawQuota) || rawQuota < 1 || rawQuota > 1000) {
+                    throw userError('注册卡初始账号额度须为 1–1000 的正整数');
+                }
+                registrationQuota = rawQuota;
+            }
             const data = read();
             const issued = Array.from({ length: count }, () => {
                 const code = randomBytes(16).toString('hex').toUpperCase();
                 const voucher: Voucher = {
                     id: randomUUID(), hash: voucherHash(code), suffix: code.slice(-4),
-                    type, amount, createdAt: now(),
+                    type, amount,
+                    ...(registrationQuota !== undefined ? { quota: registrationQuota } : {}),
+                    createdAt: now(),
                 };
                 data.vouchers.push(voucher);
                 return { ...publicVoucher(voucher), code: code.match(/.{8}/g)!.join('-') };
             });
-            save(data, auditChange('生成卡密', undefined, actor, `${type} ×${count}`));
+            const detail = type === 'registration'
+                ? `${type} ${amount}天/额度${registrationQuota} ×${count}`
+                : `${type} ×${count}`;
+            save(data, auditChange('生成卡密', undefined, actor, detail));
             return issued;
         },
         voidVoucher(id: string, actor = ADMIN_OWNER_ID) {

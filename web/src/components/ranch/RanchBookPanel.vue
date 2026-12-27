@@ -12,6 +12,7 @@ import BookToolbar from '@/components/illustrated/BookToolbar.vue'
 import { formatCount, useRanchActions, useRanchLoader } from '@/components/ranch/ranch-shared'
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
 import { useToastStore } from '@/stores/toast'
@@ -163,11 +164,7 @@ async function scrollToNext() {
             <NButton v-if="isGiant && hasUnreadGiant" secondary :loading="clearing" :disabled="disabled" @click="clearGiantNew">
               全部已读
             </NButton>
-            <NButton secondary :loading="loading" :disabled="clearing" aria-label="刷新图鉴" title="刷新图鉴" @click="refresh">
-              <template #icon>
-                <span class="i-carbon-renew" />
-              </template>
-            </NButton>
+            <RefreshButton icon-only title="刷新图鉴" :loading="loading" :disabled="clearing" @click="refresh" />
           </template>
           <template v-if="isGiant && book.mutations?.length">
             <span class="book-chip-label">出现规则</span>

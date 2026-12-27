@@ -6,6 +6,7 @@ import { computed } from 'vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import { formatCount, useRanchActions, useRanchLoader } from '@/components/ranch/ranch-shared'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useRanchStore } from '@/stores/ranch'
 
 interface LabAnimal {
@@ -41,7 +42,7 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'nu
           <h2>动物培育</h2>
           <p>松果 {{ lab.pineconeRemaining }} 次 · 点券 {{ lab.couponRemaining }} 次<template v-if="lab.resetAt"> · {{ dateFormat.format(lab.resetAt) }} 重置</template></p>
         </div>
-        <NButton size="small" secondary :loading="loading" :disabled="disabled" @click="refresh">刷新</NButton>
+        <RefreshButton :loading="loading" :disabled="disabled" @click="refresh" />
       </header>
       <ul>
         <li v-for="animal in lab.animals" :key="animal.id" class="lab-row">

@@ -40,16 +40,22 @@ const query = defineModel<string>('query', { default: '' })
   display: flex;
   align-items: center;
   gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  background: var(--chrome-bg);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--ui-shadow-sm);
 }
 
 @media (min-width: 1024px) {
   .book-toolbar {
     position: sticky;
     top: var(--sticky-top, 0px);
-    z-index: 5;
-    margin-block: -8px;
-    padding-block: 8px;
-    background: var(--chrome-bg);
+    z-index: 8;
   }
 }
 

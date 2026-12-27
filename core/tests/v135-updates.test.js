@@ -125,38 +125,6 @@ test('mystery shop policy filters by item type, seed tier, and specific seed ids
     assert.equal(second.push, undefined);
 });
 
-test('qingmei daily seed automation claims once per game day when enabled', async () => {
-    const { runQingMeiDailySeedAutomation, resetQingMeiDailySeedState } = require('../dist/services/qingmei-auto');
-    resetQingMeiDailySeedState();
-    let claims = 0;
-    const disabled = await runQingMeiDailySeedAutomation(() => ({ qingmei_auto_daily_seed: false }), () => true);
-    assert.equal(disabled.status, 'disabled');
-
-    const first = await runQingMeiDailySeedAutomation(
-        () => ({ qingmei_auto_daily_seed: true }),
-        () => true,
-        {
-            getCurrent: async () => ({ dailySeed: { claimed: false } }),
-            claim: async () => { claims++; return { rewards: [{ name: '黑布林种子', count: 2 }] }; },
-            getDateKey: () => '2026-12-23',
-        },
-    );
-    assert.equal(first.status, 'claimed');
-    assert.equal(claims, 1);
-
-    const again = await runQingMeiDailySeedAutomation(
-        () => ({ qingmei_auto_daily_seed: true }),
-        () => true,
-        {
-            getCurrent: async () => ({ dailySeed: { claimed: false } }),
-            claim: async () => { claims++; return {}; },
-            getDateKey: () => '2026-12-23',
-        },
-    );
-    assert.equal(again.status, 'done_today');
-    assert.equal(claims, 1);
-});
-
 test('rare shop auto treats daily gold budget 0 as unlimited', () => {
     const src = fs.readFileSync(path.join(__dirname, '../src/services/rare-shop-auto.ts'), 'utf8');
     assert.ok(src.includes('limits: dailyGoldLimit > 0 ? { \'1001\': dailyGoldLimit } : undefined'));

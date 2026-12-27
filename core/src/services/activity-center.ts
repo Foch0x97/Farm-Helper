@@ -14,7 +14,6 @@ const { getActivityWindows } = require('./activity-windows');
 const { buildActivityGameplayBindings, resolveActivityGameplays, isPetTravelActivity } = require('./activity-gameplay-registry');
 const { reportActivityShare } = require('./share');
 const { createStellarActivityService } = require('./activity-center/stellar');
-const { createQingMeiActivityService } = require('./activity-center/qingmei');
 const { createWinterWishActivityService } = require('./activity-center/winter-wish');
 const {
     mergeConstellationStates,
@@ -259,34 +258,6 @@ const {
     getActivityCenterSnapshot,
 });
 
-const {
-    getCurrentQingMeiActivity,
-    claimQingMeiDailySeed,
-    startQingMeiBrew,
-    continueQingMeiBrew,
-    settleQingMeiBrew,
-} = createQingMeiActivityService({
-    types,
-    sendMsgAsync,
-    GatewayError,
-    getBag,
-    getBagItems,
-    getMutantEffectsByIds,
-    getActivityWindows,
-    getSystemDateKey,
-    reportActivityShare,
-    int64String,
-    int64Number,
-    bytesToText,
-    itemDto,
-    textContent,
-    businessError,
-    positiveDecimal,
-    activityWindowIsActive,
-    serializeMutation,
-    getActivityCenterSnapshot,
-});
-
 
 function readBagBalances(bagReply: any, currencyIds: string[]): Map<string, string> {
     const requestedIds = new Set(currencyIds);
@@ -317,8 +288,8 @@ async function settleRequest(operation: () => Promise<any>): Promise<SettledEntr
     }
 }
 
-function buildActivityDirectory(windows: any[], season: any, shop: any, solarTerms: any, constellation: any, qingMei: any = null) {
-    const gameplayBindings = buildActivityGameplayBindings({ season, shop, solarTerms, constellation, qingMei });
+function buildActivityDirectory(windows: any[], season: any, shop: any, solarTerms: any, constellation: any) {
+    const gameplayBindings = buildActivityGameplayBindings({ season, shop, solarTerms, constellation });
     const groups: any[] = [];
     for (const window of windows) {
         const id = String(window?.id || '').trim();
@@ -366,11 +337,9 @@ async function buildActivityCenterSnapshot(shopOverride: any = null) {
     const seasonResult = await settleRequest(querySeason);
     const solarResult = await settleRequest(querySolarTerms);
     const activityListResult = await settleRequest(getActivityWindows);
-    const qingMeiResult = await settleRequest(getCurrentQingMeiActivity);
     const rawSeason = settledValue(seasonResult);
     const season = rawSeason ? normalizeSeason(rawSeason) : null;
     const solarTerms = solarResult.status === 'fulfilled' ? normalizeSolarTerms(solarResult.value) : null;
-    const qingMei = settledValue(qingMeiResult);
 
     let shopResult: SettledEntry;
     if (shopOverride) {
@@ -388,25 +357,22 @@ async function buildActivityCenterSnapshot(shopOverride: any = null) {
     const activityWindows = settledValue(activityListResult) || [];
     return {
         serverTime: getServerTimeSec(),
-        activities: buildActivityDirectory(activityWindows, season, shop, solarTerms, constellation, qingMei),
+        activities: buildActivityDirectory(activityWindows, season, shop, solarTerms, constellation),
         season,
         constellation,
         shop,
         solarTerms,
-        qingMei,
         capabilities: {
             claimPass: actions.claimPass.supported,
             lightConstellation: actions.lightConstellation.supported,
             claimSolar: actions.claimSolar.supported,
             exchange: actions.exchange.supported,
-            qingMei: !!qingMei,
         },
         actions,
         errors: {
             season: settledError(seasonResult),
             shop: settledError(shopResult),
             solarTerms: settledError(solarResult),
-            qingMei: settledError(qingMeiResult),
             activities: settledError(activityListResult),
         },
     };
@@ -626,9 +592,4 @@ module.exports = {
     exchangeStarSandGoods,
     lightConstellation,
     claimSolarTerm,
-    getCurrentQingMeiActivity,
-    claimQingMeiDailySeed,
-    startQingMeiBrew,
-    continueQingMeiBrew,
-    settleQingMeiBrew,
 };

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api, { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
@@ -14,8 +14,6 @@ const userStore = useUserStore()
 const route = useRoute()
 const router = useRouter()
 const appVersion = __APP_VERSION__
-const gameVersion = ref('')
-const wxGameVersion = ref('')
 const username = ref('')
 const password = ref('')
 const totp = ref('')
@@ -236,25 +234,11 @@ async function submit(renewing: boolean) {
     loading.value = false
   }
 }
-
-async function fetchGameVersion() {
-  try {
-    const res = await api.get('/api/game-version')
-    if (res.data.ok)
-      gameVersion.value = res.data.clientVersion
-    wxGameVersion.value = res.data.wxClientVersion || ''
-  }
-  catch (e) {
-    console.error('获取游戏版本失败:', e)
-  }
-}
-
-onMounted(fetchGameVersion)
 </script>
 
 <template>
   <main class="login-container">
-    <section class="login-card">
+    <section v-liquid-glass class="login-card">
       <header class="logo-area">
         <BrandMark class="logo-icon" :size="58" />
         <div>
@@ -355,11 +339,10 @@ onMounted(fetchGameVersion)
       <footer class="card-footer">
         <div class="footer-info">
           <span>Web v{{ appVersion }}</span>
-          <span v-if="gameVersion">QQ {{ gameVersion }}</span>
-          <span v-if="wxGameVersion">微信 {{ wxGameVersion }}</span>
         </div>
-        <a href="https://github.com/Foch0x97/Farm-Helper" target="_blank" rel="noopener noreferrer" class="github-link" aria-label="GitHub">
-          <span class="i-carbon-logo-github" />
+        <a href="https://github.com/Foch0x97/Farm-Helper" target="_blank" rel="noopener noreferrer" class="repo-link">
+          <span class="i-carbon-logo-github" aria-hidden="true" />
+          <span>Farm-Helper</span>
         </a>
       </footer>
     </section>
@@ -406,25 +389,66 @@ onMounted(fetchGameVersion)
   overflow: hidden;
   padding: 28px 18px;
   color: var(--ui-ink);
-  background-color: var(--ui-bg);
-
+  background: transparent;
 }
-
-
 
 .login-card {
   position: relative;
+  isolation: isolate;
   z-index: 1;
   width: min(430px, 100%);
-  padding: 30px;
-  border: 1px solid var(--ui-border);
-  border-radius: 18px;
-  background: var(--ui-surface-solid);
+  padding: 32px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--ui-radius-card);
+  background: transparent;
   box-shadow:
-    0 12px 50px rgba(0, 0, 0, 0.07),
-    inset 0 1px 0 var(--glass-highlight);
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.82),
+    inset 1px 0 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0.5px rgba(0, 0, 0, 0.06),
+    var(--ui-shadow-lg);
+}
 
+.login-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.3) 0%,
+      rgba(255, 255, 255, 0.05) 48%,
+      rgba(255, 255, 255, 0.14) 100%
+    ),
+    var(--chrome-bg);
+  backdrop-filter: var(--lg-element-filter, var(--glass-chrome-filter, var(--glass-filter)));
+  -webkit-backdrop-filter: var(--lg-element-filter, var(--glass-chrome-filter, var(--glass-filter)));
+}
 
+:global(.dark) .login-card {
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.18),
+    inset 1px 0 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0.5px rgba(0, 0, 0, 0.28),
+    var(--ui-shadow-lg);
+}
+
+:global(.dark) .login-card::before {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.09) 0%,
+      rgba(255, 255, 255, 0.015) 48%,
+      rgba(255, 255, 255, 0.05) 100%
+    ),
+    var(--chrome-bg);
+}
+
+.login-card > * {
+  position: relative;
+  z-index: 1;
 }
 
 .logo-area {
@@ -500,16 +524,23 @@ onMounted(fetchGameVersion)
 }
 
 .login-card :deep(.base-input) {
-  height: 42px;
+  height: 40px;
   border-color: var(--ui-border);
   border-radius: 10px;
   color: var(--ui-ink);
-  background: color-mix(in srgb, var(--ui-surface-strong) 70%, transparent);
+  background: color-mix(in srgb, var(--ui-surface-strong) 72%, transparent);
 }
 
 .login-card :deep(.base-input:focus) {
-  border-color: rgba(67, 141, 99, 0.55);
-  box-shadow: 0 0 0 3px rgba(67, 141, 99, 0.1);
+  border-color: var(--ui-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-primary) 16%, transparent);
+}
+
+.login-card :deep(.base-button) {
+  height: 40px;
+  min-height: 40px;
+  border-radius: 10px;
+  font-size: 14px;
 }
 
 .form-hint {
@@ -549,30 +580,42 @@ onMounted(fetchGameVersion)
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   margin-top: 22px;
-  padding-top: 17px;
+  padding-top: 16px;
   border-top: 1px solid var(--ui-border);
   color: var(--ui-subtle);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .footer-info {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 4px 10px;
+  font-variant-numeric: tabular-nums;
 }
 
-.github-link {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border-radius: 8px;
+.repo-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 7px;
   color: var(--ui-muted);
+  font-size: 11.5px;
+  font-weight: var(--fw-500);
   text-decoration: none;
+  transition:
+    color 150ms ease,
+    background-color 150ms ease;
 }
 
-.github-link:hover {
+.repo-link > .i-carbon-logo-github {
+  font-size: 14px;
+}
+
+.repo-link:hover {
   color: var(--ui-primary);
   background: var(--ui-primary-soft);
 }

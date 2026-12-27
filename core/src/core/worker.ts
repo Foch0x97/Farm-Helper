@@ -217,8 +217,6 @@ let noticeQueued=false;
 let nextNoticeAt=0;
 let nextSolarCheckAt = 0;
 let solarQueued = false;
-let nextQingMeiCheckAt = 0;
-let qingMeiQueued = false;
 function queueSolarAutomation(): void {
  const generation = runtimeGeneration;
  const canRun = () => loginReady && businessLoopsReady && !automationIsPaused() && generation === runtimeGeneration && isGatewayHealthyForBusiness(getGatewayLoad());
@@ -226,18 +224,6 @@ function queueSolarAutomation(): void {
  solarQueued = true; nextSolarCheckAt = Date.now() + 5 * 60_000;
  void runExclusiveAutomationTask('solar_calendar', () => require('../services/solar-calendar-auto').runSolarAutomation(getAutomation,canRun), {detached:true})
  .catch(() => logWarn('任务','节令自动任务未确认，请在任务中心和日历核对',{module:'task',event:'节令自动任务'})).finally(()=>{solarQueued=false;});
-}
-function queueQingMeiDailySeed(): void {
- const generation = runtimeGeneration;
- const canRun = () => loginReady && businessLoopsReady && !automationIsPaused() && generation === runtimeGeneration && isGatewayHealthyForBusiness(getGatewayLoad());
- if (qingMeiQueued || Date.now() < nextQingMeiCheckAt || getAutomation().qingmei_auto_daily_seed !== true || !canRun()) return;
- qingMeiQueued = true; nextQingMeiCheckAt = Date.now() + 15 * 60_000;
- void runExclusiveAutomationTask('qingmei_daily_seed', () => runWithRequestClass('farm', () => require('../services/qingmei-auto').runQingMeiDailySeedAutomation(getAutomation, canRun)), { detached: true })
-  .then((res: any) => {
-   if (res?.status === 'inactive') nextQingMeiCheckAt = Date.now() + 30 * 60_000;
-  })
-  .catch(() => {})
-  .finally(() => { qingMeiQueued = false; });
 }
 function startDailyRoutineTimer(runImmediately: boolean = true): void {
     stopDailyRoutineTimer();
@@ -248,7 +234,6 @@ function startDailyRoutineTimer(runImmediately: boolean = true): void {
         if (!loginReady) return;
         queueFarmRewardClaims();
         queueSolarAutomation();
-        queueQingMeiDailySeed();
         const today = getSystemDateKey();
         if (today === lastDailyRunDate) {
             const email = getEmailDailyState();
@@ -338,6 +323,7 @@ function suspendBusinessLoops(): void {
     workerScheduler.clear('rare_shop_interval');
     require('../services/travel-auto').stopTravelTimer(workerScheduler);
     require('../services/close-friend-auto').stopCloseFriendTimer(workerScheduler);
+    require('../services/winter-wish-auto').stopWinterWishTimer(workerScheduler);
     workerScheduler.clear('pet_auto_feed');
     workerScheduler.clear('fertilizer_immediate_after_save');
     scheduleAutomationResume();
@@ -360,12 +346,11 @@ function startBusinessLoops(): void {
     startDailyRoutineTimer(false);
     nextFarmRewardCheckAt = 0;
     queueFarmRewardClaims();
-    nextQingMeiCheckAt = 0;
-    queueQingMeiDailySeed();
     startMysteryShopTimer();
     scheduleRareShop();
     require('../services/travel-auto').startTravelTimer(workerScheduler, () => loginReady && !automationIsPaused());
     require('../services/close-friend-auto').startCloseFriendTimer(workerScheduler, () => loginReady && !automationIsPaused());
+    require('../services/winter-wish-auto').startWinterWishTimer(workerScheduler, () => loginReady && !automationIsPaused());
     const generation = runtimeGeneration;
     const feedPet = () => {
         const isCurrent = () => loginReady && !automationIsPaused() && generation === runtimeGeneration;
@@ -429,9 +414,6 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
 
     const prevAuto = getAutomation();
     const accountId = process.env.FARM_ACCOUNT_ID || '';
-    if (snapshot && snapshot.systemTimeZone !== undefined) {
-        updateRuntimeConfig({ timeZone: snapshot.systemTimeZone });
-    }
     if (!loginReady && snapshot && snapshot.systemServerUrl !== undefined) {
         updateRuntimeConfig({ serverUrl: String(snapshot.systemServerUrl || '') });
     }
@@ -490,10 +472,6 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                 nextSolarCheckAt = 0;
                 queueSolarAutomation();
             }
-            if (prevAuto.qingmei_auto_daily_seed !== true && nextAuto.qingmei_auto_daily_seed === true) {
-                nextQingMeiCheckAt = 0;
-                queueQingMeiDailySeed();
-            }
             if (prevAuto.daily_report !== nextAuto.daily_report
                 || prevAuto.daily_report_hour !== nextAuto.daily_report_hour
                 || prevAuto.activity_deadline_notify !== nextAuto.activity_deadline_notify) {
@@ -537,6 +515,14 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                 () => loginReady && !automationIsPaused(),
                 closeFriendAuto.closeFriendAutoConfigChanged(prevAuto, nextAuto),
             );
+            const winterWishAuto = require('../services/winter-wish-auto');
+            if (winterWishAuto.winterWishConfigChanged(prevAuto, nextAuto)) {
+                winterWishAuto.startWinterWishTimer(
+                    workerScheduler,
+                    () => loginReady && !automationIsPaused(),
+                    { afterSave: true },
+                );
+            }
         }
     }
 
@@ -633,11 +619,10 @@ async function startBot(config: any): Promise<void> {
     shutdownStarted = false;
     runtimeGeneration += 1;
 
-    const { code, platform, systemTimeZone, systemServerUrl, systemClientVersion, systemWxClientVersion, systemDeviceInfo } = config;
+    const { code, platform, systemServerUrl, systemClientVersion, systemWxClientVersion, systemDeviceInfo } = config;
     ranchAccountKey = String(config.accountKey || config.accountId || '');
     configureAccountLedger(String(config.accountKey || ''));
 
-    if (systemTimeZone !== undefined) updateRuntimeConfig({ timeZone: systemTimeZone });
     if (systemServerUrl !== undefined) updateRuntimeConfig({ serverUrl: String(systemServerUrl || '') });
     if (systemDeviceInfo) updateRuntimeConfig({ deviceInfo: systemDeviceInfo });
     if (systemWxClientVersion !== undefined) updateRuntimeConfig({ wxClientVersion: String(systemWxClientVersion || '') });

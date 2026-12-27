@@ -6,6 +6,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import { formatCount } from '@/components/ranch/ranch-shared'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 
 const props = defineProps<{ accountId: string, connected: boolean }>()
 const automation = defineModel<AutomationConfig>({ required: true })
@@ -129,9 +130,7 @@ function drop(key: PriorityKey, target: number) {
       <h5 class="text-sm font-semibold">
         背包幼崽优先顺序
       </h5>
-      <NButton quaternary circle size="small" aria-label="刷新幼崽库存" title="刷新幼崽库存" :disabled="!connected || loading" @click="refreshRevision++">
-        <span class="i-carbon-renew" aria-hidden="true" />
-      </NButton>
+      <RefreshButton compact title="刷新幼崽库存" :loading="loading" :disabled="!connected || loading" @click="refreshRevision++" />
     </div>
     <p v-if="!connected" class="cub-priority__state">
       账号未在线，暂时无法读取库存

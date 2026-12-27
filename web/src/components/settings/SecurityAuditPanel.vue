@@ -7,6 +7,7 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseDateTimeInput from '@/components/ui/BaseDateTimeInput.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import {
   formatAuditFullTimestamp,
   formatAuditTimestamp,
@@ -124,9 +125,7 @@ onMounted(() => {
       <span v-if="rejectedCount > 0" class="audit-stat-pill audit-stat-pill--warn">
         {{ rejectedCount }} 条拒绝
       </span>
-      <BaseButton size="sm" variant="secondary" :loading="loading" @click="load(false)">
-        刷新
-      </BaseButton>
+      <RefreshButton :loading="loading" @click="load(false)" />
     </SettingsSectionHeader>
 
     <form class="audit-toolbar" @submit.prevent="load(false)">

@@ -1,4 +1,4 @@
-import { WxAuthorizationExpired, refreshWxCredentials, fetchWxLoginBuffer } from '../services/wx-login/credentials';
+import { WxAuthorizationExpired, extractWxErrorDiagnostics, refreshWxCredentials, fetchWxLoginBuffer } from '../services/wx-login/credentials';
 import { getNativeWxLoginCode } from '../services/wx-login/native-protocol';
 import { scanStore, ScanStore } from '../services/yyb-scan-store';
 
@@ -6,6 +6,8 @@ type Phase = 'waiting' | 'refreshing' | 'connecting' | 'online' | 'stopped' | 'f
 type ChannelHealth = 'healthy' | 'warning' | 'expired' | 'restricted';
 const RECOVERY_SCAN_MS = 30_000;
 const DEGRADED_ALERT_THRESHOLD = 2;
+/** login_buffer 阶段连续返回 -101 达到此次数后，升级为授权失效并停止自动连回。 */
+const LOGIN_BUFFER_RESCAN_FAILURES = 3;
 interface Recovery { phase: Phase; attempts: number; offlineSince: number; transient: boolean; manual: boolean; }
 interface RenewalHealth { consecutiveFailures: number; lastError: string; lastStage: string; lastErrorAt: number; degradedAlerted: boolean; }
 export interface ReconnectConfig { enabled?: boolean; reconnectDelayMin?: number; reconnectMaxAttempts?: number; }
@@ -36,6 +38,7 @@ interface Options {
 export class YybScanReconnect {
     private states = new Map<string, Recovery>();
     private healthMap = new Map<string, RenewalHealth>();
+    private loginBufferRejections = new Map<string, number>();
     private stopped = new Set<string>();
     private busy = new Set<string>();
     private closed = false;
@@ -98,11 +101,24 @@ export class YybScanReconnect {
             };
         } catch { return { available: false, enabled: false, phase: 'storage_error', attempts: 0, nextAt: 0, pending: false }; }
     }
-    cancel(id: string): void { this.states.delete(id); this.stopped.add(id); }
+    cancel(id: string): void { this.states.delete(id); this.loginBufferRejections.delete(id); this.stopped.add(id); }
     resume(id: string): void { this.cancel(id); this.stopped.delete(id); }
-    close(): void { this.closed = true; if (this.timer) this.clearTimer(this.timer); this.states.clear(); this.healthMap.clear(); }
+    close(): void { this.closed = true; if (this.timer) this.clearTimer(this.timer); this.states.clear(); this.healthMap.clear(); this.loginBufferRejections.clear(); }
     private clearRenewalHealth(id: string): void {
         this.healthMap.delete(id);
+        this.loginBufferRejections.delete(id);
+    }
+    private noteLoginBufferRejection(id: string, stage: string, error: unknown): boolean {
+        const diag = extractWxErrorDiagnostics(error);
+        const isLoginBufferStage = diag.stage === 'login_buffer' || stage === '获取登录票据';
+        if (!isLoginBufferStage || diag.code !== -101) return false;
+        const count = (this.loginBufferRejections.get(id) || 0) + 1;
+        if (count < LOGIN_BUFFER_RESCAN_FAILURES) {
+            this.loginBufferRejections.set(id, count);
+            return false;
+        }
+        this.loginBufferRejections.delete(id);
+        return true;
     }
     private recordRenewalFailure(id: string, stage: string, message: string, shouldAlert = true): void {
         const entry = this.healthMap.get(id) || { consecutiveFailures: 0, lastError: '', lastStage: '', lastErrorAt: 0, degradedAlerted: false };
@@ -277,13 +293,21 @@ export class YybScanReconnect {
             } catch (error: any) {
                 if (!current()) return;
                 const channel = auth.credentials?.provider === 'pcmgr' ? 'PCMgr' : auth.credentials?.provider === 'gameassist' ? '手游助手' : '应用宝';
-                if (error instanceof WxAuthorizationExpired) {
+                const escalated = this.noteLoginBufferRejection(id, stage, error);
+                if (error instanceof WxAuthorizationExpired || escalated) {
                     const wasExpired = !!this.vault.get(id)?.needsScan;
                     this.vault.update(id, sessionId, { needsScan: true });
                     this.clearRenewalHealth(id);
                     if (!wasExpired) this.options.notify(id, 'wx_authorization_expired');
+                    if (escalated) {
+                        this.options.log(id, `${channel} 连续 ${LOGIN_BUFFER_RESCAN_FAILURES} 次换取登录票据被拒（-101），已停止自动连回，请在面板重新扫码`);
+                        this.cancel(id);
+                        return;
+                    }
                 } else {
-                    this.recordRenewalFailure(id, stage, `${channel} ${stage}失败`, true);
+                    const diag = extractWxErrorDiagnostics(error);
+                    const detail = diag.code !== null ? `${channel} ${stage}失败（代码 ${diag.code}）` : `${channel} ${stage}失败`;
+                    this.recordRenewalFailure(id, stage, detail, true);
                 }
                 const reason = error instanceof WxAuthorizationExpired ? '授权已失效' : `${stage}失败`;
                 this.options.log(id, `${channel} ${reason}，尝试已保存的 Code`);

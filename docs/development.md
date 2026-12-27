@@ -35,11 +35,13 @@ Farm-Helper/
 │       ├── stores/             # 账号状态、日志和页面数据
 │       └── views/              # 各功能页面
 ├── packages/session-contract/  # 服务间消息、运行路径和进程锁
+├── napcat/                     # 可选 Docker 伴生 NapCat 容器与内置 qq-miniapp-openauth 插件
 ├── tools/                      # 部署管理、Windows 图形化启动器、资源下载和协议分析
-│   ├── win-launcher/           # Windows 单文件无黑框图形化启动器源码（WPF + 原生通知 + 系统托盘）
+│   ├── win-launcher/           # Windows 单文件无黑框图形化启动器源码（WPF + 4 套材质 + 原生通知 + 系统托盘）
 │   └── build-win-gui.cjs       # Windows 单文件图形化 Farm-Helper.exe 打包脚本
-├── docs/                       # 专题文档和截图
-├── docker-compose.yml          # 双服务部署配置
+├── docs/                       # 功能说明、专题文档和脱敏截图
+├── DESIGN.md                   # WebUI 双端与 Windows 启动器统一设计标准
+├── docker-compose.yml          # 双服务及可选 napcat profile 部署配置
 ├── pnpm-workspace.yaml         # 工作区配置
 └── package.json                # 构建、测试和打包入口
 ```
@@ -84,7 +86,7 @@ pnpm build
 
 更新游戏配置前，可以用本地工具核对候选数据的新增、移除和字段变化。详见[游戏配置校验说明](tools.md#替换前校验)。
 
-农场图鉴使用 [Illustrated.json](../core/src/gameConfig/Illustrated.json) 的果实 ID、分类和排序字段。超变图鉴的等级加成来自 [BuffCfg.json](../core/src/gameConfig/BuffCfg.json) 中的「超变升级」条目。默认客户端配置版本已更新至 `1.18.2.25_20261218`，相关配置与贴图更新方法见[工具说明](tools.md)。
+农场图鉴使用 [Illustrated.json](../core/src/gameConfig/Illustrated.json) 的果实 ID、分类和排序字段。超变图鉴的等级加成来自 [BuffCfg.json](../core/src/gameConfig/BuffCfg.json) 中的「超变升级」条目。默认客户端配置版本已更新至 `1.18.3.29_20261223`，相关配置与贴图更新方法见[工具说明](tools.md)。
 
 | 配置字段 | 含义 |
 | --- | --- |

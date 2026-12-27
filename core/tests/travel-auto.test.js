@@ -15,12 +15,13 @@ const noopSleep = async () => {};
 const { createAutomaticSpending } = require('../dist/services/automatic-spending');
 const { setOnlineTravelPeers } = require('../dist/services/travel-auto');
 
-test('自动同游只接受白名单，优先同用户在线账号，补购准确缺口并跨重启保留预算', async () => {
+test('自动同游只接受白名单，优先同用户在线账号且不消耗/补购食物；单宠出发按预算补购准确缺口并跨重启保留预算', async () => {
     let rows = [], state = baseTripState({
         foods: [{ id: '8010011', name: '测试食物', unlocked: true, owned: 1, level: 1, travelMinutes: 240, price: 10000,
             shop: { goodsId: '30001', price: 10000, currencyId: '1001', oneBuyCount: 99 } }],
     });
     const config = { travel_auto_enabled: true, travel_auto_join: true, travel_auto_invite_uids: ['10001', '10002'],
+        travel_auto_food_count: 2,
         travel_auto_buy_food: true, travel_auto_buy_allow_gold: true, travel_auto_budget_enabled: true,
         travel_auto_limits: { 1001: 10000 }, travel_auto_reserves: { 1001: 10000 } };
     const createBudget = () => createAutomaticSpending({ read: () => structuredClone(rows), write: value => { rows = value; }, day: () => '2026-12-17' });
@@ -38,19 +39,23 @@ test('自动同游只接受白名单，优先同用户在线账号，补购准�
     };
     setOnlineTravelPeers(['10002']);
     try {
+        // 1) 同游做客：直接派宠物出发，不触发食物补购，也不传 foodId/foodCount
         const first = await runTravelAutomation(config, deps);
         assert.equal(first.trip, 1);
-        assert.deepEqual(calls[0], ['buy', '30001', 1]);
-        assert.equal(calls[1][1].companionUid, '10002');
-        assert.equal(calls[1][1].foodCount, 2);
-        assert.equal(calls[1][1].inviteCode, 'online-peer');
+        assert.deepEqual(calls[0], ['place', { dogId: '90031', companionUid: '10002', inviteCode: 'online-peer' }]);
+
+        // 2) 关闭自动同游后走单宠出发：缺 1 份食物按预算补购 1 份并出发
+        const solo = await runTravelAutomation({ ...config, travel_auto_join: false }, deps);
+        assert.equal(solo.trip, 1);
+        assert.deepEqual(calls[1], ['buy', '30001', 1]);
+        assert.equal(calls[2][1].companionUid, undefined);
+        assert.equal(calls[2][1].foodCount, 2);
+
+        // 3) 重启后单宠今日金币预算已满，不再购买或出发
         state.foods[0].owned = 1;
         budget = createBudget();
-        await runTravelAutomation(config, deps);
-        assert.equal(calls.length, 2, '重启后预算已满，不再购买或出发');
-        state.foods[0].owned = 2;
         await runTravelAutomation({ ...config, travel_auto_join: false }, deps);
-        assert.equal(calls.at(-1)[1].companionUid, undefined, '关闭自动同游后仍可单独出发');
+        assert.equal(calls.length, 3, '重启后预算已满，不再购买或出发');
     } finally { setOnlineTravelPeers([]); }
 });
 

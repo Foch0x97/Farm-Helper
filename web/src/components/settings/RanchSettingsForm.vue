@@ -214,7 +214,38 @@ async function confirmSaveAll() {
         重新读取牧场设置
       </BaseButton>
       <template v-else>
+        <div
+          v-if="props.panel === 'strategy'"
+          class="ranch-strategy-pair ranch-strategy-pair--top"
+          :class="{ 'ranch-strategy-pair--single': model.automation?.ranch_strategy === 'bag_priority' }"
+        >
+          <AutomationSettingsForm
+            v-model="model"
+            in-ranch
+            :panel="props.panel"
+            hide-save
+            :ranch-animal-options="ranchAnimalOptions"
+            :ranch-animal-options-loading="animalOptionsLoading"
+            :ranch-animal-options-error="animalOptionsError"
+            :account-id="currentAccountId"
+            :connected="currentAccountConnected"
+            :saving="saving"
+            :fertilizer-land-type-options="props.fertilizerLandTypeOptions"
+            :fertilizer-options="props.fertilizerOptions"
+            @reload-animals="loadAnimalOptions"
+          />
+          <StrategySettingsCard title="操作延迟" icon="i-carbon-timer" tone="amber">
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <BaseInput v-model.number="model.automation.ranch_stocking_delay_seconds" label="补栏间隔（秒）" type="number" min="0" max="60" step="1" />
+              <BaseInput v-model.number="model.automation.ranch_steal_delay_seconds" label="偷取产物间隔（秒）" type="number" min="0" max="300" step="1" />
+            </div>
+            <p class="m-0 text-xs text-[var(--ui-muted)]">
+              操作间隔用于两次连续的自动补栏或偷取产物，设为 0 时关闭额外间隔。
+            </p>
+          </StrategySettingsCard>
+        </div>
         <AutomationSettingsForm
+          v-else
           v-model="model"
           in-ranch
           :panel="props.panel"
@@ -259,34 +290,24 @@ async function confirmSaveAll() {
                   <BaseSwitch v-model="model.automation.ranch_quiet_continue_own" label="静默时继续自家巡查" :disabled="!model.automation.ranch_quiet_enabled" />
                 </div>
                 <p class="m-0 text-xs text-[var(--ui-muted)]">
-                  静默时暂停好友巡查。起止时间相同表示全天静默，以面板系统时区为准。
+                  静默时暂停好友巡查。起止时间相同表示全天静默，以北京时间为准。
                 </p>
               </div>
             </StrategySettingsCard>
           </div>
-
-          <StrategySettingsCard title="操作延迟" icon="i-carbon-timer" tone="amber">
-            <div class="grid grid-cols-1 max-w-xl gap-3 sm:grid-cols-2">
-              <BaseInput v-model.number="model.automation.ranch_stocking_delay_seconds" label="补栏间隔（秒）" type="number" min="0" max="60" step="1" />
-              <BaseInput v-model.number="model.automation.ranch_steal_delay_seconds" label="偷取产物间隔（秒）" type="number" min="0" max="300" step="1" />
-            </div>
-            <p class="m-0 text-xs text-[var(--ui-muted)]">
-              操作间隔用于两次连续的自动补栏或偷取产物，设为 0 时关闭额外间隔。
-            </p>
-          </StrategySettingsCard>
         </template>
         <SettingsSaveBar>
           <BaseButton
             v-if="canBulkSaveAccounts"
             variant="secondary"
-            size="sm"
+            size="md"
             :loading="bulkSaving"
             :disabled="saving || bulkSaving || waitingForAnimalOptions"
             @click="showBulkConfirm = true"
           >
             保存到所有账号
           </BaseButton>
-          <BaseButton variant="primary" size="sm" :loading="saving" :disabled="waitingForAnimalOptions || bulkSaving" @click="save">
+          <BaseButton variant="primary" size="md" :loading="saving" :disabled="waitingForAnimalOptions || bulkSaving" @click="save">
             {{ props.panel === 'strategy' ? '保存策略设置' : '保存自动控制' }}
           </BaseButton>
         </SettingsSaveBar>
@@ -310,6 +331,20 @@ async function confirmSaveAll() {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   align-items: stretch;
+}
+
+.ranch-strategy-pair--top {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+}
+
+.ranch-strategy-pair--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ranch-strategy-pair--top :deep(.auto-console),
+.ranch-strategy-pair--top :deep(.auto-ranch-strategy),
+.ranch-strategy-pair--top :deep(.strategy-card) {
+  height: 100%;
 }
 
 @media (max-width: 1099px) {

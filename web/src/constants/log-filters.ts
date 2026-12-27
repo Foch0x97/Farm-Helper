@@ -49,7 +49,7 @@ export const SUBMODULE_BY_TAG: Record<string, string> = {
 export const SUBMODULE_EVENTS: Record<string, string[]> = {
   'farm:land': ['farm_cycle', 'plant_seed', '土地推送通知', '种植种子', '农场循环', '铲除植物', '收获后状态分类'],
   'ranch:friend': ['ranch_cleanFriend', 'ranch_steal', 'ranch_produceFriend', '好友牧场清理', '牧场产物偷取'],
-  'ranch:warehouse': ['ranch_sell', 'ranch_feed', '出售牧场产物', '牧场罐头喂养'],
+  'ranch:warehouse': ['ranch_sell', 'ranch_feed', 'ranch_open-shine-gift', '出售牧场产物', '牧场罐头喂养'],
 }
 
 // 一级模块 -> 后端 module 参数（逗号分隔支持多选）；农场需含降级为子模块的 friend/warehouse
@@ -84,7 +84,6 @@ export const LOG_EVENTS: LogFilterOption[] = [
   { label: '月卡礼包', value: 'month_card_gift' },
   { label: '图鉴奖励', value: 'illustrated_rewards' },
   { label: '邮箱领取', value: 'email_rewards' },
-  { label: '以薯换福物品变动', value: '以薯换福物品变动' },
   { label: '出售成功', value: 'sell_success' },
   { label: '土地升级', value: 'upgrade_land' },
   { label: '土地解锁', value: 'unlock_land' },
@@ -122,6 +121,8 @@ export const LOG_EVENTS: LogFilterOption[] = [
   { label: '牧场任务', value: 'ranch_task_claim' },
   { label: '牧场分享礼包', value: 'ranch_daily_share' },
   { label: '牧场每日福利', value: 'ranch_daily_benefit' },
+  { label: '打开闪耀礼包', value: 'ranch_open-shine-gift' },
+  { label: '开启同气连枝礼包', value: 'open_companion_gift' },
 ]
 
 export const LOG_LEVELS: LogFilterOption[] = [

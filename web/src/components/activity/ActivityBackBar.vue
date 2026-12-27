@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RefreshButton from '@/components/ui/RefreshButton.vue'
+
 const {
   backLabel = '返回农场活动',
   icon = '',
@@ -41,17 +43,13 @@ const emit = defineEmits<{
 
     <div class="activity-back-bar__actions">
       <slot name="actions" />
-      <button
+      <RefreshButton
         v-if="showRefresh"
-        type="button"
-        class="activity-refresh-btn"
-        :disabled="loading || refreshDisabled"
         title="刷新活动数据"
-        aria-label="刷新活动数据"
+        :loading="loading"
+        :disabled="refreshDisabled"
         @click="emit('refresh')"
-      >
-        <span class="i-carbon-renew" :class="{ 'animate-spin': loading }" aria-hidden="true" />
-      </button>
+      />
       <button
         type="button"
         class="activity-back-btn"

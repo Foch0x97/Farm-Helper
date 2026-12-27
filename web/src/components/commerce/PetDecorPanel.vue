@@ -4,6 +4,7 @@ import { computed, shallowRef, watch } from 'vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountResource } from '@/composables/useAccountResource'
 import { useToastStore } from '@/stores/toast'
 import { formatPurchaseToast } from '@/utils/reward-toast'
@@ -77,26 +78,21 @@ async function confirmBuy() {
 
 <template>
   <section class="commerce-panel pet-decor-panel" aria-label="宠物装扮">
-    <header class="flex justify-end">
-      <div class="feature-actions">
-        <BaseButton variant="secondary" :loading="loading" :disabled="busy" @click="load">
-          刷新
-        </BaseButton>
-      </div>
-    </header>
+    <div class="subtab-bar">
+      <PageTabs v-model:value="sectionTab" compact inline aria-label="宠物装扮分类">
+        <NTab name="shop">
+          在售装扮 ({{ skins.length }})
+        </NTab>
+        <NTab name="fashion">
+          活动时装 ({{ fashion.length }})
+        </NTab>
+      </PageTabs>
+      <RefreshButton title="刷新宠物装扮" :loading="loading" :disabled="busy" @click="load" />
+    </div>
 
     <p v-if="error" role="alert" class="feature-error">
       {{ error }}
     </p>
-
-    <PageTabs v-model:value="sectionTab" compact inline aria-label="宠物装扮分类">
-      <NTab name="shop">
-        在售装扮 ({{ skins.length }})
-      </NTab>
-      <NTab name="fashion">
-        活动时装 ({{ fashion.length }})
-      </NTab>
-    </PageTabs>
 
     <div v-if="loading && !data" class="feature-muted" role="status" aria-live="polite">
       正在读取宠物装扮数据…

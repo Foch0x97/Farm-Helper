@@ -6,11 +6,13 @@ withDefaults(defineProps<{
   tone?: 'default' | 'error'
   /** 嵌在卡片里使用时去掉边框与背景。 */
   bare?: boolean
-}>(), { icon: 'i-carbon-information', tone: 'default', bare: false })
+  /** 紧凑模式，适合概览小卡片离线/空数据状态。 */
+  compact?: boolean
+}>(), { icon: 'i-carbon-information', tone: 'default', bare: false, compact: false })
 </script>
 
 <template>
-  <div class="empty-state" :class="{ 'empty-state--bare': bare, 'empty-state--error': tone === 'error' }" role="status">
+  <div class="empty-state" :class="{ 'empty-state--bare': bare, 'empty-state--compact': compact, 'empty-state--error': tone === 'error' }" role="status">
     <span class="empty-state__badge" aria-hidden="true">
       <span class="empty-state__icon" :class="icon" />
     </span>
@@ -46,6 +48,32 @@ withDefaults(defineProps<{
   border: 0;
   background: transparent;
   box-shadow: none;
+}
+
+.empty-state--compact {
+  padding: 18px 14px;
+  gap: 4px;
+  margin-block: auto;
+}
+
+.empty-state--compact .empty-state__badge {
+  width: 38px;
+  height: 38px;
+  margin-bottom: 4px;
+  border-radius: 12px;
+}
+
+.empty-state--compact .empty-state__icon {
+  font-size: 18px;
+}
+
+.empty-state--compact .empty-state__title {
+  font-size: 13.5px;
+}
+
+.empty-state--compact .empty-state__description {
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .empty-state__badge {

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { Ref, VNode } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
-import { defineComponent, Fragment, h, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, useAttrs, useSlots, watch } from 'vue'
+import { defineComponent, Fragment, h, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, useAttrs, useSlots, watch, withDirectives } from 'vue'
+import { vLiquidPill } from '@/directives/liquid-pill'
 
 defineOptions({ inheritAttrs: false })
 
@@ -83,7 +84,10 @@ const AccessibleTabs = defineComponent({
     onUpdated(() => {
       void nextTick(scheduleReveal)
     })
-    return () => h('div', { 'class': ['page-tabs', attrs.class], 'role': 'tablist', 'aria-label': attrs['aria-label'] || '页面分类' }, accessibleTabs(slots.default?.() || []))
+    return () => withDirectives(
+      h('div', { 'class': ['page-tabs', attrs.class], 'role': 'tablist', 'aria-label': attrs['aria-label'] || '页面分类' }, accessibleTabs(slots.default?.() || [])),
+      [[vLiquidPill, '999px']],
+    )
   },
 })
 
@@ -109,6 +113,19 @@ watch(target, () => {
 .page-tabs-scroll.is-compact .page-tabs {
   min-width: 0;
   margin-top: 0;
+  gap: 3px;
+  padding: 3px;
+  border-color: var(--glass-border);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+}
+.page-tabs-scroll.is-compact .page-tabs :deep(.page-tab) {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 0;
+  font-size: 13px;
+  gap: 6px;
 }
 .page-tabs-scroll {
   min-width: 0;
@@ -127,7 +144,7 @@ watch(target, () => {
   margin-top: 14px;
   padding: 4px;
   border: 1px solid var(--ui-border);
-  border-radius: 11px;
+  border-radius: 999px;
   background: var(--ui-bg-soft);
 }
 .page-tabs-scroll::-webkit-scrollbar {
@@ -145,7 +162,7 @@ watch(target, () => {
   min-height: 36px;
   padding: 7px 16px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 999px;
   color: var(--ui-muted);
   font-size: 14px;
   font-weight: 500;
@@ -156,14 +173,19 @@ watch(target, () => {
     background-color 140ms ease,
     color 140ms ease;
 }
-.page-tabs :deep(.page-tab:hover:not(:disabled)) {
-  color: var(--ui-ink);
-  background: color-mix(in srgb, var(--ui-segment-selected) 55%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .page-tabs :deep(.page-tab:hover:not(.is-active):not([aria-selected='true']):not(:disabled)) {
+    color: var(--ui-ink);
+    background: rgba(255, 255, 255, 0.34);
+  }
+  :global(.dark) .page-tabs :deep(.page-tab:hover:not(.is-active):not([aria-selected='true']):not(:disabled)) {
+    background: rgba(255, 255, 255, 0.08);
+  }
 }
 .page-tabs :deep(.page-tab.is-active) {
-  color: var(--ui-ink);
-  background: var(--ui-segment-selected);
-  box-shadow: var(--ui-segment-shadow);
+  color: var(--ui-selected-ink);
+  background: var(--ui-selected-bg);
+  box-shadow: inset 0 0 0 1px var(--ui-selected-border), var(--ui-selected-shadow);
   font-weight: 600;
 }
 .page-tabs :deep(.page-tab:focus-visible) {
@@ -175,9 +197,21 @@ watch(target, () => {
   opacity: 0.5;
 }
 @media (max-width: 639px) {
+  .page-tabs-scroll {
+    scrollbar-width: none;
+  }
+  .page-tabs-scroll::-webkit-scrollbar {
+    display: none;
+  }
+  .page-tabs {
+    margin-top: 8px;
+    padding: 3px;
+    border-radius: 999px;
+  }
   .page-tabs :deep(.page-tab) {
-    min-height: 40px;
-    padding-inline: 12px;
+    min-height: 34px;
+    padding: 5px 10px;
+    font-size: 12.5px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

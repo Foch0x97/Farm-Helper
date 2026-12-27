@@ -39,14 +39,7 @@ const props = withDefaults(defineProps<{
 const statusStore = useStatusStore()
 const accountStore = useAccountStore()
 const toastStore = useToastStore()
-const logTimeZone = ref('')
-onMounted(async () => {
-  try {
-    const response = await api.get('/api/settings/system-config', { skipErrorToast: true })
-    logTimeZone.value = response.data.data?.current?.timeZone || ''
-  }
-  catch { /* Keep server-formatted times if timezone lookup is unavailable. */ }
-})
+const CHINA_TIME_ZONE = 'Asia/Shanghai'
 const { logs: statusLogs, realtimeConnected, realtimeLogsEnabled } = storeToRefs(statusStore)
 const { currentAccountId } = storeToRefs(accountStore)
 
@@ -58,11 +51,13 @@ const eventLabelMap = buildEventLabelMap()
 const logContainer = ref<HTMLElement | null>(null)
 const autoScroll = ref(true)
 const clearingLogs = ref(false)
+const moreFiltersOpen = ref(false)
 
 const filter = reactive({ module: '', submodule: '', event: '', keyword: '', level: '' })
 const hasActiveLogFilter = computed(() =>
   !!(filter.module || filter.submodule || filter.event || filter.keyword || filter.level),
 )
+const hasAdvancedLogFilter = computed(() => !!(filter.submodule || filter.event))
 
 // 二级子模块选项：有父模块时跟随父模块；无父模块时展示全部子模块（去重）
 const submoduleOptions = computed(() => {
@@ -139,8 +134,8 @@ function getEventLabel(event?: string) {
 }
 
 function logDateKey(log: any): string {
-  if (Number.isFinite(log?.ts) && logTimeZone.value)
-    return new Intl.DateTimeFormat('en-CA', { timeZone: logTimeZone.value, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(log.ts))
+  if (Number.isFinite(log?.ts))
+    return new Intl.DateTimeFormat('en-CA', { timeZone: CHINA_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(log.ts))
   const raw = String(log?.time || '')
   const d = raw ? new Date(raw.replace(' ', 'T')) : new Date()
   if (Number.isNaN(d.getTime()))
@@ -457,8 +452,8 @@ onBeforeUnmount(() => {
 useIntervalFn(loadLogs, 10000)
 
 function formatLogTime(timeStr: string, timestamp?: number) {
-  if (Number.isFinite(timestamp) && logTimeZone.value)
-    return new Intl.DateTimeFormat('zh-CN', { timeZone: logTimeZone.value, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date(timestamp!))
+  if (Number.isFinite(timestamp))
+    return new Intl.DateTimeFormat('zh-CN', { timeZone: CHINA_TIME_ZONE, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date(timestamp!))
   if (!timeStr)
     return ''
   const parts = String(timeStr).split(' ')
@@ -468,16 +463,32 @@ function formatLogTime(timeStr: string, timestamp?: number) {
 
 <template>
   <div class="run-log-panel min-h-0 flex flex-1 flex-col">
-    <div class="mb-4 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-      <h3 class="flex shrink-0 items-center gap-2 whitespace-nowrap text-lg font-bold">
-        <span class="i-carbon-document" /> <span>运行日志</span>
-      </h3>
+    <header class="ov-module__head run-log-head">
+      <div class="ov-module__title-group">
+        <h2>运行日志</h2>
+        <span class="ov-module__meta" :class="{ 'is-live': realtimeConnected && !hasActiveLogFilter }">
+          <i class="ov-status-dot" :class="{ 'is-live': realtimeConnected && !hasActiveLogFilter }" aria-hidden="true" />
+          {{ allLogs.length ? `共 ${allLogs.length} 条` : realtimeConnected ? '实时同步中' : '等待日志' }}
+        </span>
+      </div>
 
       <div class="run-log-filters">
         <BaseSelect v-model="filter.module" aria-label="日志模块" :options="modules" @change="onLogFilterChange" />
         <BaseSelect v-model="filter.level" aria-label="日志级别" :options="levels" @change="onLogFilterChange" />
         <BaseInput v-model="filter.keyword" aria-label="日志关键词" placeholder="关键词" clearable @keyup.enter="onLogSearchTrigger" @clear="onLogSearchTrigger" />
         <div class="run-log-filters__buttons">
+          <button
+            type="button"
+            class="run-log-tool-btn"
+            :class="{ 'is-active': moreFiltersOpen || hasAdvancedLogFilter }"
+            :aria-expanded="moreFiltersOpen"
+            title="更多筛选"
+            aria-label="更多筛选"
+            @click="moreFiltersOpen = !moreFiltersOpen"
+          >
+            <span class="i-carbon-filter" aria-hidden="true" />
+            <span v-if="hasAdvancedLogFilter" class="run-log-tool-btn__dot" aria-hidden="true" />
+          </button>
           <BaseButton variant="primary" class="run-log-filters__icon" title="搜索日志" aria-label="搜索日志" @click="onLogSearchTrigger">
             <span class="i-carbon-search" />
           </BaseButton>
@@ -488,17 +499,12 @@ function formatLogTime(timeStr: string, timestamp?: number) {
           </BaseButton>
         </div>
       </div>
-    </div>
+    </header>
 
-    <details class="mb-3 text-sm">
-      <summary class="cursor-pointer">
-        更多筛选
-      </summary>
-      <div class="grid mt-3 gap-3 sm:grid-cols-2">
-        <BaseSelect v-model="filter.submodule" aria-label="日志子模块" :options="submoduleOptions" @change="onLogFilterChange" />
-        <BaseSelect v-model="filter.event" aria-label="日志事件" :options="events" @change="onLogFilterChange" />
-      </div>
-    </details>
+    <div v-if="moreFiltersOpen" class="run-log-advanced">
+      <BaseSelect v-model="filter.submodule" aria-label="日志子模块" :options="submoduleOptions" @change="onLogFilterChange" />
+      <BaseSelect v-model="filter.event" aria-label="日志事件" :options="events" @change="onLogFilterChange" />
+    </div>
     <div v-if="activeFilterChips.length" class="run-log-chips">
       <span class="text-gray-400">筛选中</span>
       <button v-for="chip in activeFilterChips" :key="chip.key" class="run-log-chip" :title="`移除筛选：${chip.label}`" @click="removeFilter(chip.key)">
@@ -511,8 +517,10 @@ function formatLogTime(timeStr: string, timestamp?: number) {
 
     <div class="run-log-list" :class="listClass">
       <div ref="logContainer" class="run-log-scroll" @scroll="onLogScroll">
-        <div v-if="!allLogs.length" class="py-8 text-center text-gray-400">
-          暂无日志
+        <div v-if="!allLogs.length" class="run-log-empty ov-pane-empty">
+          <span class="i-carbon-document ov-pane-empty__icon" aria-hidden="true" />
+          <strong>暂无日志</strong>
+          <span>账号运行后将在此实时记录操作日志</span>
         </div>
         <template v-for="(group, index) in logGroups" :key="group.uid">
           <div v-if="showDateDivider(index)" class="run-log-date">
@@ -545,7 +553,14 @@ function formatLogTime(timeStr: string, timestamp?: number) {
   </div>
 </template>
 
+<style scoped src="@/styles/overview-modules.css"></style>
 <style scoped>
+.run-log-panel {
+  gap: 12px;
+}
+.run-log-head {
+  align-items: center;
+}
 .run-log-filters {
   display: grid;
   min-width: 0;
@@ -556,17 +571,58 @@ function formatLogTime(timeStr: string, timestamp?: number) {
   display: flex;
   grid-column: 1 / -1;
   justify-content: flex-end;
+  align-items: center;
   gap: 8px;
 }
 .run-log-filters__icon {
-  width: 38px;
-  min-width: 38px;
-  height: 38px;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
   padding: 0 !important;
+}
+.run-log-tool-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted);
+  font-size: 16px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+.run-log-tool-btn:hover,
+.run-log-tool-btn.is-active {
+  border-color: var(--ui-selected-border);
+  background: var(--ui-selected-bg);
+  color: var(--ui-selected-ink);
+}
+.run-log-tool-btn__dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ui-primary);
+}
+.run-log-advanced {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 639px) {
+  .run-log-advanced {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 @media (min-width: 640px) {
   .run-log-filters {
-    grid-template-columns: repeat(3, minmax(0, 8rem)) auto;
+    grid-template-columns: repeat(3, minmax(0, 8.25rem)) auto;
     align-items: center;
   }
   .run-log-filters__buttons {
@@ -578,7 +634,6 @@ function formatLogTime(timeStr: string, timestamp?: number) {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin-bottom: 10px;
   font-size: 12px;
 }
 .run-log-chip {
@@ -600,11 +655,14 @@ function formatLogTime(timeStr: string, timestamp?: number) {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: 6px;
-  border-radius: var(--ui-radius-control);
+  padding: 8px 10px;
   background: var(--ui-surface-soft);
   font-size: 13px;
   line-height: 1.55;
+}
+.run-log-empty {
+  height: 100%;
+  min-height: 100%;
 }
 .run-log-list {
   position: relative;
@@ -615,6 +673,14 @@ function formatLogTime(timeStr: string, timestamp?: number) {
   min-height: 360px;
   max-height: 360px;
   overflow: hidden;
+  border: 1px solid var(--ui-border);
+  border-radius: 14px;
+}
+:global(.overview-widget.has-custom-height) .run-log-list {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 120px;
+  max-height: none;
 }
 @media (max-width: 639px) {
   .run-log-list {

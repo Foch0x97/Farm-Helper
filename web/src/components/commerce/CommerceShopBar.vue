@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { NButton } from 'naive-ui/es/button'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 
 // 商城与神秘商人共用的信息栏：左侧状态，右侧货币余额与刷新。
 withDefaults(defineProps<{
@@ -42,11 +42,7 @@ defineEmits<{ refresh: [] }>()
         <CommerceItemImage :src="currency.image" :alt="currency.name" size="sm" />
         <b>{{ currency.amount === null ? '--' : currency.amount.toLocaleString() }}</b>
       </span>
-      <NButton secondary circle :loading="loading" :disabled="disabled" :title="refreshLabel" :aria-label="refreshLabel" @click="$emit('refresh')">
-        <template #icon>
-          <span class="i-carbon-renew" />
-        </template>
-      </NButton>
+      <RefreshButton icon-only :loading="loading" :disabled="disabled" :title="refreshLabel" @click="$emit('refresh')" />
     </div>
   </header>
 </template>

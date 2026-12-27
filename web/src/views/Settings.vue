@@ -80,6 +80,7 @@ const AccountSecurityPanel = defineAsyncComponent(() => import('@/components/set
 const OfficialResourcesPanel = defineAsyncComponent(() => import('@/components/settings/OfficialResourcesPanel.vue'))
 const RuntimeDiagnosticsPanel = defineAsyncComponent(() => import('@/components/settings/RuntimeDiagnosticsPanel.vue'))
 const SecurityAuditPanel = defineAsyncComponent(() => import('@/components/settings/SecurityAuditPanel.vue'))
+const RuntimeMonitorPanel = defineAsyncComponent(() => import('@/components/settings/RuntimeMonitorPanel.vue'))
 const tabStorageKey = computed(() => configuration.value ? 'configuration-active-tab' : 'general-settings-active-tab')
 const activeTab = computed(() => {
   const stored = localStorage.getItem(tabStorageKey.value) ?? localStorage.getItem('settings-active-tab')
@@ -1094,6 +1095,20 @@ const defaultFarmAutomation = {
   friend_help_exp_limit: false,
   friend_help_protect_dog_ignore_exp_limit: true,
   friend_help_protect_dog_only: false,
+  friend_close_help_harvest: false,
+  friend_close_help_plant: false,
+  open_companion_gift: false,
+  pet_maturity_guard: false,
+  pet_guard_dog_id: 0,
+  pet_guard_lead_seconds: 10,
+  pet_guard_max_seconds: 120,
+  pet_guard_recall_seconds: 5,
+  pet_auto_feed: false,
+  pet_feed_keep_days: 10,
+  pet_auto_buy_food: false,
+  pet_buy_food_item_id: 90004,
+  pet_buy_food_min_count: 1,
+  pet_buy_food_count: 1,
   fertilizer_gift: false,
   fertilizer_buy_organic: false,
   fertilizer_buy_normal: false,
@@ -1119,7 +1134,6 @@ const defaultFarmAutomation = {
   skip_own_weed_bug: false,
   farm_auto_clean_interaction_items: false,
   farm_auto_ignite_fireworks: false,
-  qingmei_auto_daily_seed: false,
   fertilizer_multi_season: false,
   fertilizer_land_types: [...defaultFertilizerLandTypes],
   fertilizer_smart_seconds: 300,
@@ -1174,6 +1188,18 @@ function normalizeFarmAutomationFields(auto: Record<string, any>) {
   auto.close_friend_auto_item_id = [0, 5005, 6011].includes(cfItem) ? cfItem : 0
   auto.close_friend_auto_daily_limit = normalizeInt(auto.close_friend_auto_daily_limit, 0, 0, 50)
   auto.close_friend_auto_reserve = normalizeInt(auto.close_friend_auto_reserve, 0, 0, 1_000_000)
+  auto.pet_maturity_guard = auto.pet_maturity_guard === true
+  auto.pet_guard_dog_id = normalizeInt(auto.pet_guard_dog_id, 0, 0, 1_000_000)
+  auto.pet_guard_lead_seconds = normalizeInt(auto.pet_guard_lead_seconds, 10, 5, 300)
+  auto.pet_guard_max_seconds = normalizeInt(auto.pet_guard_max_seconds, 120, 1, 3600)
+  auto.pet_guard_recall_seconds = normalizeInt(auto.pet_guard_recall_seconds, 5, 0, 300)
+  auto.pet_auto_feed = auto.pet_auto_feed === true
+  auto.pet_feed_keep_days = normalizeInt(auto.pet_feed_keep_days, 10, 1, 30)
+  auto.pet_auto_buy_food = auto.pet_auto_buy_food === true
+  const petFoodItem = normalizeInt(auto.pet_buy_food_item_id, 90004, 1, 1_000_000)
+  auto.pet_buy_food_item_id = [90004, 90005, 90006].includes(petFoodItem) ? petFoodItem : 90004
+  auto.pet_buy_food_min_count = normalizeInt(auto.pet_buy_food_min_count, 1, 1, 100)
+  auto.pet_buy_food_count = normalizeInt(auto.pet_buy_food_count, 1, 1, 100)
 }
 
 const localAutomationSettings = ref({
@@ -1257,10 +1283,14 @@ async function saveAutomationSettings() {
   const accountId = currentAccountId.value
   if (!accountId)
     return
+  const source = localAutomationSettings.value
+  if (!inRanch.value && source.automation.pet_maturity_guard && !Number(source.automation.pet_guard_dog_id || 0)) {
+    toast.error('开启资本模式时，请先在「宠物托管」中选择守护宠物')
+    return
+  }
   automationSaving.value = true
   try {
-    const source = localAutomationSettings.value
-    const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('pet_') && !key.startsWith('journey_') && !key.startsWith('qingmei_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
+    const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('journey_') && !key.startsWith('winter_wish_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
     const payload = inRanch.value ? { automation } : { ...JSON.parse(JSON.stringify(source)), automation }
     if (!inRanch.value) {
       normalizeFarmAutomationFields(payload.automation)
@@ -1324,7 +1354,7 @@ function buildStrategyPayload() {
 
 function buildAutomationPayload() {
   const source = localAutomationSettings.value
-  const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('pet_') && !key.startsWith('journey_') && !key.startsWith('qingmei_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
+  const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => !key.startsWith('journey_') && !key.startsWith('winter_wish_') && key !== 'travel_auto_claim_pass' && key.startsWith('ranch_') === inRanch.value))
   const payload = inRanch.value ? { automation } : { ...JSON.parse(JSON.stringify(source)), automation }
   if (!inRanch.value) {
     normalizeFarmAutomationFields(payload.automation)
@@ -1661,7 +1691,7 @@ onBeforeUnmount(() => {
         </NTab>
       </PageTabs>
 
-      <div v-if="!configuration && !canManageUsers" class="settings-body personal-settings space-y-6">
+      <div v-if="!configuration && !canManageUsers" class="settings-body personal-settings space-y-4">
         <NotificationSettingsPanel />
         <AccountSecurityPanel />
         <RuntimeEnvironmentSettings />
@@ -1699,9 +1729,9 @@ onBeforeUnmount(() => {
             <div>加载中...</div>
           </div>
 
-          <div v-else-if="accounts.length === 0" class="farm-card rounded-2xl bg-white py-12 text-center shadow-md dark:bg-gray-800">
-            <div class="i-carbon-user-avatar mb-4 inline-block text-4xl text-gray-400" />
-            <p class="mb-4 text-gray-500">
+          <div v-else-if="accounts.length === 0" class="farm-card py-12 text-center">
+            <div class="i-carbon-user-avatar mb-4 inline-block text-4xl text-[var(--ui-subtle)]" />
+            <p class="mb-4 text-[var(--ui-muted)]">
               暂无账号
             </p>
             <BaseButton
@@ -1717,13 +1747,10 @@ onBeforeUnmount(() => {
             <div
               v-for="acc in accounts"
               :key="acc.id"
-              class="cursor-pointer border cartoon-card rounded-2xl bg-white p-3 shadow-md transition-all duration-200 dark:bg-gray-800 sm:p-4"
+              class="cursor-pointer border cartoon-card p-3 transition-colors duration-200 sm:p-4"
               :class="String(currentAccountId) === String(acc.id)
-                ? 'ring-2'
+                ? 'is-account-selected'
                 : 'border-transparent'"
-              :style="String(currentAccountId) === String(acc.id)
-                ? { borderColor: 'var(--theme-primary)', backgroundColor: 'rgba(var(--theme-primary-rgb, 59, 130, 246), 0.1)' }
-                : {}"
               @click="selectAccount(acc)"
             >
               <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
@@ -1943,22 +1970,22 @@ onBeforeUnmount(() => {
                 </div>
 
                 <div v-if="localStrategySettings.plantingStrategy === 'bag_priority'" class="space-y-3">
-                  <div class="max-w-sm">
+                  <div class="grid grid-cols-1 items-end gap-3 md:grid-cols-2">
                     <BaseSelect
                       v-model="localStrategySettings.bagSeedFallbackStrategy"
                       label="第二优先策略"
                       :options="BAG_FALLBACK_STRATEGY_OPTIONS"
                       @change="handleBagFallbackStrategyChange"
                     />
-                  </div>
-                  <div class="config-inline-switch">
-                    <BaseSwitch
-                      v-model="localStrategySettings.bagSeedMultiLandReservationEnabled"
-                      label="为高优先级多格种子预留土地"
-                    />
-                    <p class="config-inline-switch__note">
-                      开启后可能暂时留空部分土地，直到排在前面的多格种子凑齐连续布局；默认关闭。
-                    </p>
+                    <div class="config-inline-switch">
+                      <BaseSwitch
+                        v-model="localStrategySettings.bagSeedMultiLandReservationEnabled"
+                        label="为高优先级多格种子预留土地"
+                      />
+                      <p class="config-inline-switch__note">
+                        开启后可能暂时留空部分土地，直到排在前面的多格种子凑齐连续布局；默认关闭。
+                      </p>
+                    </div>
                   </div>
                   <div class="border border-amber-200 rounded-lg bg-amber-50/70 p-3 space-y-3 dark:border-amber-800/50 dark:bg-amber-900/20">
                     <div class="flex flex-wrap items-start justify-between gap-3">
@@ -2179,7 +2206,7 @@ onBeforeUnmount(() => {
               <BaseButton
                 v-if="canBulkSaveAccounts"
                 variant="secondary"
-                size="sm"
+                size="md"
                 :loading="bulkSaving && bulkSaveTarget === 'strategy'"
                 :disabled="strategySaving || bulkSaving"
                 @click="bulkSaveTarget = 'strategy'"
@@ -2188,7 +2215,7 @@ onBeforeUnmount(() => {
               </BaseButton>
               <BaseButton
                 variant="primary"
-                size="sm"
+                size="md"
                 :loading="strategySaving"
                 @click="saveStrategySettings"
               >
@@ -2270,6 +2297,11 @@ onBeforeUnmount(() => {
               </template>
             </AutomationSettingsForm>
           </template>
+        </div>
+
+        <!-- 运行监控 -->
+        <div v-else-if="activeTab === 'monitor'" class="space-y-4">
+          <RuntimeMonitorPanel :space="inRanch ? 'ranch' : 'farm'" />
         </div>
 
         <!-- 系统设置 -->
@@ -2539,7 +2571,7 @@ onBeforeUnmount(() => {
   padding: 10px 12px;
   border: 1px solid var(--ui-border);
   border-radius: 12px;
-  background: var(--ui-surface-solid);
+  background: var(--ui-surface-soft);
 }
 
 .pause-dock__head {
@@ -2607,6 +2639,12 @@ onBeforeUnmount(() => {
   gap: 12px;
 }
 
+.is-account-selected {
+  border-color: var(--ui-selected-border) !important;
+  background: var(--ui-selected-bg) !important;
+  box-shadow: var(--ui-selected-shadow) !important;
+}
+
 .strategy-interval-row {
   display: flex;
   flex-direction: column;
@@ -2614,7 +2652,7 @@ onBeforeUnmount(() => {
   padding: 10px 12px;
   border: 1px solid var(--ui-border);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--ui-bg-soft) 55%, var(--ui-surface-solid));
+  background: var(--ui-surface-soft);
 }
 
 .strategy-interval-row__label {
@@ -2630,7 +2668,7 @@ onBeforeUnmount(() => {
   padding: 12px 14px;
   border: 1px solid var(--ui-border);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--ui-bg-soft) 55%, var(--ui-surface-solid));
+  background: var(--ui-surface-soft);
   min-width: 0;
 }
 
@@ -2697,11 +2735,17 @@ onBeforeUnmount(() => {
 .system-tool-card {
   scroll-margin-top: 20px;
 }
-.system-settings-layout,
-.system-settings-support {
+.system-settings-layout {
   display: grid;
   min-width: 0;
-  gap: 20px;
+  gap: 16px;
+}
+.system-settings-support {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 16px;
+  height: 100%;
 }
 .system-settings-layout {
   container: system-settings / inline-size;
@@ -2709,13 +2753,16 @@ onBeforeUnmount(() => {
 .system-settings-primary {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  gap: 20px;
+  align-items: stretch;
+  gap: 16px;
   min-width: 0;
 }
 .system-environment-card,
 .system-settings-support > * {
   min-width: 0;
+}
+.system-settings-support > :last-child {
+  flex: 1 1 auto;
 }
 @container system-settings (min-width: 1000px) {
   .system-settings-primary:not(.system-settings-primary--single) {

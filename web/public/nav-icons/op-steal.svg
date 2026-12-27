@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="berryBody" x1="18" y1="18" x2="48" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff8a65"/>
+      <stop offset="1" stop-color="#d8432e"/>
+    </linearGradient>
+    <linearGradient id="leafTop" x1="20" y1="8" x2="44" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#96e868"/>
+      <stop offset="1" stop-color="#2f913d"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 18 C24 10 14 14 16 22 C23 24 29 22 32 18 Z" fill="url(#leafTop)" stroke="#23662c" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M32 18 C40 10 50 14 48 22 C41 24 35 22 32 18 Z" fill="url(#leafTop)" stroke="#23662c" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M32 18 V11" stroke="#2f7d32" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="32" cy="36" r="18" fill="url(#berryBody)" stroke="#8e281a" stroke-width="2.5"/>
+  <ellipse cx="25" cy="29" rx="5.5" ry="3.2" transform="rotate(-30 25 29)" fill="#ffffff" opacity="0.45"/>
+  <circle cx="43" cy="22" r="5.5" fill="#ffd95a" stroke="#a67210" stroke-width="2"/>
+  <path d="M43 19.3 V24.7 M40.3 22 H45.7" stroke="#8a5a08" stroke-width="2" stroke-linecap="round"/>
+</svg>

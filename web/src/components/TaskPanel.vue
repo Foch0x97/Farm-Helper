@@ -3,7 +3,7 @@ import { storeToRefs } from 'pinia'
 import { computed, watch } from 'vue'
 import DailyOverview from '@/components/DailyOverview.vue'
 import GameTaskList from '@/components/GameTaskList.vue'
-import BaseButton from '@/components/ui/BaseButton.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
 import { useStatusStore } from '@/stores/status'
 
@@ -22,10 +22,14 @@ watch([currentAccountId, connected], refresh, { immediate: true })
 
 <template>
   <div class="min-w-0 space-y-4">
-    <div class="flex justify-end">
-      <BaseButton variant="secondary" :loading="dailyGiftsLoading" :disabled="!connected" @click="refresh">
-        刷新{{ props.mode === 'gifts' ? '礼包状态' : '游戏任务' }}
-      </BaseButton>
+    <div :class="$slots.toolbar ? 'subtab-bar' : 'flex justify-end'">
+      <slot name="toolbar" />
+      <RefreshButton
+        :title="props.mode === 'gifts' ? '刷新礼包状态' : '刷新游戏任务'"
+        :loading="dailyGiftsLoading"
+        :disabled="!connected"
+        @click="refresh"
+      />
     </div>
     <p v-if="dailyGiftsError" class="feature-error" role="alert">
       {{ dailyGiftsError }}

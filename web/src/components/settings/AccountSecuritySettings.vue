@@ -320,53 +320,54 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="security-stack">
+  <div class="security-layout">
     <h2 class="sr-only">
       账户安全
     </h2>
-    <CredentialsSettings v-if="userStore.userInfo" />
-    <!-- 二次验证（管理员与普通用户通用） -->
-    <section class="feature-surface" aria-label="二次验证设置">
-      <SettingsSectionHeader title="二次验证（验证器动态码）" icon="i-carbon-security" description="支持 Google Authenticator、Microsoft Authenticator 等标准 TOTP 验证器，开启后登录需输入 6 位动态数字。">
-        <span class="status-pill" :class="`tone-${totpBadge.tone}`">
-          {{ totpBadge.label }}
-        </span>
-      </SettingsSectionHeader>
+    <div class="security-grid" :class="{ 'is-admin': isAdmin }">
+      <CredentialsSettings v-if="userStore.userInfo" />
+      <!-- 二次验证（管理员与普通用户通用） -->
+      <section class="feature-surface security-card" aria-label="二次验证设置">
+        <SettingsSectionHeader title="二次验证（验证器动态码）" icon="i-carbon-security" description="支持 Google Authenticator、Microsoft Authenticator 等标准 TOTP 验证器，开启后登录需输入 6 位动态数字。">
+          <span class="status-pill" :class="`tone-${totpBadge.tone}`">
+            {{ totpBadge.label }}
+          </span>
+        </SettingsSectionHeader>
 
-      <p v-if="totpError" role="alert" class="feature-error mt-3">
-        {{ totpError }}
-      </p>
-
-      <div v-if="totpLoading" class="security-muted mt-4">
-        正在读取安全状态…
-      </div>
-
-      <!-- 环境变量托管 -->
-      <div v-else-if="totpStatus.envManaged" class="security-callout mt-4">
-        <span class="security-callout-icon i-carbon-information" aria-hidden="true" />
-        <p class="m-0">
-          当前管理员二次验证由部署环境变量托管，登录时需输入验证器中的 6 位动态码。如需更换密钥，请在部署环境中更新配置后重启服务。
+        <p v-if="totpError" role="alert" class="feature-error">
+          {{ totpError }}
         </p>
-      </div>
 
-      <!-- 未开启 -> 初始引导 -->
-      <div v-else-if="!totpStatus.enabled && !setupData" class="security-action-bar mt-4">
-        <div class="security-summary">
-          <p class="security-summary-title">
-            尚未绑定验证器
-          </p>
-          <p class="security-summary-sub">
-            点击开启后将离线生成一次性绑定二维码，扫码并输入当前密码与 6 位动态码即可生效。
+        <div v-if="totpLoading" class="security-muted">
+          正在读取安全状态…
+        </div>
+
+        <!-- 环境变量托管 -->
+        <div v-else-if="totpStatus.envManaged" class="security-callout">
+          <span class="security-callout-icon i-carbon-information" aria-hidden="true" />
+          <p class="m-0">
+            当前管理员二次验证由部署环境变量托管，登录时需输入验证器中的 6 位动态码。如需更换密钥，请在部署环境中更新配置后重启服务。
           </p>
         </div>
-        <BaseButton variant="primary" :loading="totpBusy" @click="startTotpSetup">
-          <span class="i-carbon-qr-code mr-1.5" aria-hidden="true" />
-          开启二次验证
-        </BaseButton>
-      </div>
 
-      <!-- 绑定流程 -->
-      <div v-else-if="setupData" class="totp-setup-grid mt-4">
+        <!-- 未开启 -> 初始引导 -->
+        <div v-else-if="!totpStatus.enabled && !setupData" class="security-action-bar">
+          <div class="security-summary">
+            <p class="security-summary-title">
+              尚未绑定验证器
+            </p>
+            <p class="security-summary-sub">
+              点击开启后将离线生成一次性绑定二维码，扫码并输入当前密码与 6 位动态码即可生效。
+            </p>
+          </div>
+          <BaseButton variant="primary" size="sm" :loading="totpBusy" @click="startTotpSetup">
+            <span class="i-carbon-qr-code mr-1.5" aria-hidden="true" />
+            开启二次验证
+          </BaseButton>
+        </div>
+
+        <!-- 绑定流程 -->
+        <div v-else-if="setupData" class="totp-setup-grid">
         <div class="qr-column">
           <div class="qr-frame">
             <img :src="qrDataUrl" alt="验证器绑定二维码" class="qr-image" width="176" height="176">
@@ -417,10 +418,10 @@ onMounted(async () => {
           </div>
 
           <div class="setup-actions">
-            <BaseButton type="submit" variant="primary" :loading="totpBusy">
+            <BaseButton type="submit" variant="primary" size="sm" :loading="totpBusy">
               验证并开启
             </BaseButton>
-            <BaseButton type="button" variant="secondary" :disabled="totpBusy" @click="cancelTotpSetup">
+            <BaseButton type="button" variant="secondary" size="sm" :disabled="totpBusy" @click="cancelTotpSetup">
               取消
             </BaseButton>
           </div>
@@ -428,7 +429,7 @@ onMounted(async () => {
       </div>
 
       <!-- 已开启 -->
-      <div v-else class="mt-4 space-y-4">
+      <div v-else class="space-y-4">
         <div class="security-action-bar">
           <div class="security-summary">
             <p class="security-summary-title">
@@ -476,10 +477,10 @@ onMounted(async () => {
             />
           </div>
           <div class="setup-actions">
-            <BaseButton type="submit" variant="danger" :loading="totpBusy">
+            <BaseButton type="submit" variant="danger" size="sm" :loading="totpBusy">
               确认关闭
             </BaseButton>
-            <BaseButton type="button" variant="secondary" :disabled="totpBusy" @click="cancelDisableForm">
+            <BaseButton type="button" variant="secondary" size="sm" :disabled="totpBusy" @click="cancelDisableForm">
               取消
             </BaseButton>
           </div>
@@ -488,22 +489,22 @@ onMounted(async () => {
     </section>
 
     <!-- 管理员专属登录入口（仅超级管理员可见） -->
-    <section v-if="isAdmin" class="feature-surface" aria-label="管理员专属登录入口">
+    <section v-if="isAdmin" class="feature-surface security-card security-card--entry" aria-label="管理员专属登录入口">
       <SettingsSectionHeader title="管理员专属登录入口" icon="i-carbon-locked" description="手动开启后，仅可通过自定义路径页面登录超级管理员账号；普通登录页（/login）继续供普通用户登录与注册。">
         <span class="status-pill" :class="`tone-${entryBadge.tone}`">
           {{ entryBadge.label }}
         </span>
       </SettingsSectionHeader>
 
-      <p v-if="entryError" role="alert" class="feature-error mt-3">
+      <p v-if="entryError" role="alert" class="feature-error">
         {{ entryError }}
       </p>
 
-      <div v-if="entryLoading" class="security-muted mt-4">
+      <div v-if="entryLoading" class="security-muted">
         正在读取入口配置…
       </div>
 
-      <form v-else class="mt-4 space-y-4" @submit.prevent="saveAdminEntry">
+      <form v-else class="space-y-4" @submit.prevent="saveAdminEntry">
         <BaseSwitch
           v-model="entryEnabledDraft"
           label="开启管理员专属登录入口"
@@ -566,15 +567,49 @@ onMounted(async () => {
         </div>
       </form>
     </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.security-stack {
+.security-layout {
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: 16px;
+}
+
+.security-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.security-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .security-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .security-grid.is-admin .security-card--entry {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1600px) {
+  .security-grid.is-admin {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .security-grid.is-admin .security-card--entry {
+    grid-column: auto;
+  }
 }
 
 .status-pill {
@@ -757,15 +792,21 @@ onMounted(async () => {
 
 .entry-path-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
 }
 
 .entry-input-wrap {
   min-width: 0;
-  flex: 1 1 280px;
+}
+
+.entry-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .entry-label {
@@ -825,14 +866,6 @@ onMounted(async () => {
   color: var(--ui-muted);
   font-size: 12px;
   line-height: 1.45;
-}
-
-.entry-inline-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  padding-top: 25px;
 }
 
 .entry-preview-box {
@@ -906,11 +939,6 @@ onMounted(async () => {
 
   .setup-fields {
     grid-template-columns: 1fr;
-  }
-
-  .entry-inline-actions {
-    width: 100%;
-    padding-top: 0;
   }
 }
 </style>

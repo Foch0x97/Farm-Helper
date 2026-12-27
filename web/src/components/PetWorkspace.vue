@@ -5,16 +5,19 @@ import { useRoute, useRouter } from 'vue-router'
 import PageTabs from '@/components/PageTabs.vue'
 import PetPanel from '@/components/PetPanel.vue'
 
+const PetDecorPanel = defineAsyncComponent(() => import('@/components/commerce/PetDecorPanel.vue'))
 const PetTravelPanel = defineAsyncComponent(() => import('@/components/PetTravelPanel.vue'))
 const route = useRoute()
 const router = useRouter()
+
 watch(() => route.query.petTab, (petTab) => {
   if (petTab === 'journey') {
     const { petTab: _petTab, ...query } = route.query
     void router.replace({ path: '/activity', query: { ...query, activity: 'pet-journey' }, hash: route.hash })
   }
 }, { immediate: true })
-const sections = ['care', 'travel'] as const
+
+const sections = ['care', 'decor', 'travel'] as const
 type PetSection = typeof sections[number]
 const section = computed<PetSection>({
   get: () => sections.includes(route.query.petTab as PetSection) ? route.query.petTab as PetSection : 'care',
@@ -28,11 +31,15 @@ const section = computed<PetSection>({
       <NTab name="care">
         <span class="inline-flex items-center gap-2"><span class="i-farm-paw" aria-hidden="true" />看护与喂食</span>
       </NTab>
+      <NTab name="decor">
+        <span class="inline-flex items-center gap-2"><span class="i-carbon-favorite" aria-hidden="true" />宠物装扮</span>
+      </NTab>
       <NTab name="travel">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-compass" aria-hidden="true" />宠物旅行</span>
       </NTab>
     </PageTabs>
     <PetPanel v-if="section === 'care'" />
+    <PetDecorPanel v-else-if="section === 'decor'" />
     <PetTravelPanel v-else />
   </div>
 </template>

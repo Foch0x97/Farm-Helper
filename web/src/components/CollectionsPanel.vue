@@ -15,6 +15,7 @@ import BookToolbar from '@/components/illustrated/BookToolbar.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { vLazySrc } from '@/directives/lazy-src'
 import { useAccountStore } from '@/stores/account'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useCollectionsStore } from '@/stores/collections'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
@@ -164,11 +165,7 @@ onBeforeUnmount(() => store.reset())
           <NButton secondary @click="rewardsOpen = true">
             评分奖励
           </NButton>
-          <NButton secondary :loading="loading" :disabled="!!pending" aria-label="刷新藏品" title="刷新藏品" @click="refresh">
-            <template #icon>
-              <span class="i-carbon-renew" />
-            </template>
-          </NButton>
+          <RefreshButton icon-only title="刷新藏品" :loading="loading" :disabled="!!pending" @click="refresh" />
         </template>
         <template v-if="data.currentBuffs.length">
           <span class="book-chip-label">当前加成</span>

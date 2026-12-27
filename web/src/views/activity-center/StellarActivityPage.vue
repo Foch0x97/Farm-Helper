@@ -72,7 +72,11 @@ watch(activeTab, (tab) => {
       </div>
       <template v-else>
         <div v-if="error" class="activity-message" role="status">
-          <span>{{ error }}</span><button type="button" :disabled="loading" @click="refreshActivity">
+          <span class="inline-flex min-w-0 items-center gap-2">
+            <span class="i-carbon-warning-alt shrink-0 text-base" aria-hidden="true" />
+            <span class="min-w-0 break-words">{{ error }}</span>
+          </span>
+          <button type="button" :disabled="loading" @click="refreshActivity">
             重试
           </button>
         </div>

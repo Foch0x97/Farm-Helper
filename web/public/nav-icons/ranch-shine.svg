@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="shineStar" x1="12" y1="10" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffe785"/>
+      <stop offset="0.55" stop-color="#f6ae3c"/>
+      <stop offset="1" stop-color="#9e6ce6"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 7 L38.5 23.5 L56 26 L42.5 37.5 L46.2 55 L32 45.8 L17.8 55 L21.5 37.5 L8 26 L25.5 23.5 Z" fill="url(#shineStar)" stroke="#6a3e12" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M32 18 L34.8 25.2 L42 28 L34.8 30.8 L32 38 L29.2 30.8 L22 28 L29.2 25.2 Z" fill="#fffdf2"/>
+  <circle cx="51" cy="14" r="3.5" fill="#ffe785" stroke="#6a3e12" stroke-width="1.6"/>
+  <circle cx="13" cy="15" r="2.6" fill="#c9a8ff" stroke="#4f2d84" stroke-width="1.5"/>
+</svg>

@@ -3,7 +3,7 @@ import axios from 'axios'
 import NProgress from 'nprogress'
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAppUpdateStore } from '@/stores/app-update'
-import { allMenuRoutes, legacyManagementRoutes } from './menu'
+import { allMenuRoutes, legacyFeatureRedirects, legacyManagementRoutes } from './menu'
 import { legacyConfigurationRoute } from './settings-tabs'
 import 'nprogress/nprogress.css'
 
@@ -13,6 +13,7 @@ type TokenCheckResult = 'valid' | 'unauthorized' | 'unavailable'
 
 const adminToken = useStorage('admin_token', '')
 let validatedToken = ''
+let validatedAdminToken = ''
 let validatingPromise: Promise<TokenCheckResult> | null = null
 
 async function ensureTokenValid(): Promise<TokenCheckResult> {
@@ -65,6 +66,10 @@ const router = createRouter({
         path: route.path,
         name: route.name,
         redirect: (to: any) => ({ name: route.target, query: { ...to.query, tab: route.tab }, hash: to.hash }),
+      })), ...legacyFeatureRedirects.map(route => ({
+        path: route.path,
+        name: route.name,
+        redirect: (to: any) => ({ name: route.target, query: { ...to.query, tab: route.tab }, hash: to.hash }),
       }))],
     },
     {
@@ -89,8 +94,18 @@ const router = createRouter({
   ],
 })
 
-router.beforeEach(async (to, _from) => {
-  NProgress.start()
+router.beforeEach(async (to, from) => {
+  const currentToken = String(adminToken.value || '').trim()
+  const isQueryOnlySwitch = Boolean(
+    from.name
+    && to.name === from.name
+    && to.path === from.path
+    && currentToken
+    && validatedToken === currentToken,
+  )
+  if (!isQueryOnlySwitch)
+    NProgress.start()
+
   const notice = to.query.renewalNotice
   const renewalQuery = typeof notice === 'string' && /^[a-f0-9-]{36}$/.test(notice) ? { renewalNotice: notice } : {}
 
@@ -106,10 +121,12 @@ router.beforeEach(async (to, _from) => {
       if (result === 'unauthorized') {
         adminToken.value = ''
         validatedToken = ''
+        validatedAdminToken = ''
       }
     }
     else {
       validatedToken = ''
+      validatedAdminToken = ''
     }
 
     if (to.name === 'admin-entry-login') {
@@ -132,6 +149,7 @@ router.beforeEach(async (to, _from) => {
 
   if (!adminToken.value) {
     validatedToken = ''
+    validatedAdminToken = ''
     return { name: 'login', query: renewalQuery }
   }
 
@@ -139,22 +157,32 @@ router.beforeEach(async (to, _from) => {
   if (result === 'unauthorized') {
     adminToken.value = ''
     validatedToken = ''
+    validatedAdminToken = ''
     return { name: 'login', query: renewalQuery }
   }
 
   if (to.meta.adminOnly) {
+    if (isQueryOnlySwitch && validatedAdminToken === currentToken)
+      return true
     try {
       const response = await axios.get('/api/user/me', { headers: { 'x-admin-token': adminToken.value } })
-      if (!response.data.ok || response.data.data?.role !== 'admin')
+      if (!response.data.ok || response.data.data?.role !== 'admin') {
+        validatedAdminToken = ''
         return { name: 'dashboard' }
+      }
+      validatedAdminToken = currentToken
     }
-    catch { return { name: 'dashboard' } }
+    catch {
+      validatedAdminToken = ''
+      return { name: 'dashboard' }
+    }
   }
   return true
 })
 
 router.afterEach(() => {
-  NProgress.done()
+  if (NProgress.isStarted())
+    NProgress.done()
 })
 
 export default router

@@ -48,8 +48,14 @@ export interface AutomationConfig extends RanchAutomationConfig {
   friend_bad: boolean;
   friend_help_protect_dog_only: boolean
   friend_help_protect_dog_ignore_exp_limit: boolean;
+  /** 密友关系等级 >= 4 且对方未关闭权限时，巡查好友顺带帮收成熟作物 */
+  friend_close_help_harvest: boolean;
+  /** 密友关系等级 >= 4 且对方未关闭权限时，巡查好友用自己背包种子帮种空地 */
+  friend_close_help_plant: boolean;
   task: boolean;
   fertilizer_gift: boolean;
+  /** 每日自动打开同气连枝礼包（101351，农场侧）。 */
+  open_companion_gift: boolean;
   fertilizer_buy_organic: boolean;
   fertilizer_buy_normal: boolean;
   mystery_shop_auto_buy: boolean;
@@ -75,7 +81,6 @@ export interface AutomationConfig extends RanchAutomationConfig {
   farm_auto_clean_interaction_items?: boolean;
   farm_auto_ignite_fireworks?: boolean;
   show_manual_fertilizer: boolean;
-  qingmei_auto_daily_seed?: boolean;
   travel_auto_enabled?: boolean;
   travel_auto_depart?: boolean;
   travel_auto_claim_initial?: boolean;
@@ -121,6 +126,12 @@ export interface AutomationConfig extends RanchAutomationConfig {
   close_friend_auto_item_id?: number;
   close_friend_auto_daily_limit?: number;
   close_friend_auto_reserve?: number;
+  winter_wish_auto_claim?: boolean;
+  winter_wish_auto_draw?: 0 | 1 | 10;
+  winter_wish_auto_max_tickets?: number;
+  winter_wish_auto_reserve_tickets?: number;
+  winter_wish_auto_exchange_id?: string;
+  winter_wish_auto_reserve_stardust?: number;
 }
 
 export interface IntervalConfig {
@@ -244,9 +255,12 @@ export interface SystemConfig {
 
 export type SavedSystemConfig = Omit<SystemConfig, 'platform'>;
 
+export type QqQrLoginMode = 'external' | 'companion';
+
 export interface LoginSettings {
   wechatQrLogin: boolean;
   qqQrLogin: boolean;
+  qqQrMode?: QqQrLoginMode;
   napCatEndpoint: string;
   napCatSignature: string;
 }

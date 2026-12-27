@@ -21,6 +21,7 @@ import {
   parseMysteryShopSeedIdsText,
 } from '@/utils/mystery-shop'
 import FireworkSettings from './FireworkSettings.vue'
+import PetCareAutoSettings from './PetCareAutoSettings.vue'
 import RanchConsumptionSettings from './RanchConsumptionSettings.vue'
 import RanchCubPriority from './RanchCubPriority.vue'
 import SettingsSaveBar from './SettingsSaveBar.vue'
@@ -42,8 +43,8 @@ export type AutomationSettingsFormModel = Pick<
   | 'autoAcceptHarvestStealSteal'
 > & { emailClaimHour: number | string }
 
-type FarmModuleKey = 'daily' | 'fertilizer' | 'travel' | 'friends' | 'mystery' | 'rare' | 'firework' | 'harvest-link'
-type RanchModuleKey = 'ranch-core' | 'ranch-supply' | 'ranch-friends' | 'ranch-limits'
+type FarmModuleKey = 'farm' | 'social' | 'pet'
+type RanchModuleKey = 'ranch-farm' | 'ranch-friends'
 type ModuleTone = 'green' | 'amber' | 'teal' | 'blue' | 'violet'
 
 interface WorkbenchModule {
@@ -51,6 +52,7 @@ interface WorkbenchModule {
   title: string
   subtitle: string
   icon: string
+  iconImg: string
   tone: ModuleTone
   summary: string
   active: boolean
@@ -92,7 +94,7 @@ const currentFertilizerLabel = computed(() => {
   return props.fertilizerOptions.find(opt => opt.value === current)?.label || ''
 })
 
-const ranchCoreSwitches = [
+const ranchCoreProduceSwitches = [
   ['ranch_harvest', '自动收获'],
   ['ranch_produce', '自动生产'],
   ['ranch_buy', '自动补栏（金券）'],
@@ -101,14 +103,27 @@ const ranchCoreSwitches = [
   ['ranch_upgrade', '自动升级建筑（金券）'],
   ['ranch_sell', '自动出售产物'],
   ['ranch_clean', '自动清理'],
+] as const
+
+const ranchCoreBenefitSwitches = [
   ['ranch_task', '自动领取任务奖励'],
   ['ranch_illustrated', '自动领取图鉴奖励'],
   ['ranch_share', '每日分享礼包'],
   ['ranch_daily_benefit', '每日商城福利'],
+] as const
+
+const ranchCoreShineSwitches = [
   ['ranch_shine_research', '自动培育（仅松果档）'],
   ['ranch_shine_stock', '自动放养闪耀幼崽'],
   ['ranch_shine_place', '自动放置闪耀动物'],
   ['ranch_shine_claim', '自动领取闪耀礼包'],
+  ['ranch_open_shiny_gift', '自动打开闪耀礼包'],
+] as const
+
+const ranchCoreAllSwitches = [
+  ...ranchCoreProduceSwitches,
+  ...ranchCoreBenefitSwitches,
+  ...ranchCoreShineSwitches,
 ] as const
 
 const ranchSupplySwitches = [
@@ -147,10 +162,27 @@ const ranchFeedStages = [
   { label: '成熟期 · 距收获 10 分钟内', value: 'near_harvest' },
 ]
 
-const farmModuleKeys: FarmModuleKey[] = ['daily', 'fertilizer', 'travel', 'friends', 'mystery', 'rare', 'firework', 'harvest-link']
-const ranchModuleKeys: RanchModuleKey[] = ['ranch-core', 'ranch-supply', 'ranch-friends', 'ranch-limits']
-const activeFarmModule = shallowRef<FarmModuleKey>('daily')
-const activeRanchModule = shallowRef<RanchModuleKey>('ranch-core')
+const farmModuleKeys: FarmModuleKey[] = ['farm', 'social', 'pet']
+const ranchModuleKeys: RanchModuleKey[] = ['ranch-farm', 'ranch-friends']
+const legacyFarmSectionMap: Record<string, FarmModuleKey> = {
+  'daily': 'farm',
+  'fertilizer': 'farm',
+  'mystery': 'farm',
+  'rare': 'farm',
+  'shops': 'farm',
+  'friends': 'social',
+  'close-friend': 'social',
+  'firework': 'social',
+  'harvest-link': 'social',
+  'travel': 'pet',
+}
+const legacyRanchSectionMap: Record<string, RanchModuleKey> = {
+  'ranch-core': 'ranch-farm',
+  'ranch-supply': 'ranch-farm',
+  'ranch-limits': 'ranch-farm',
+}
+const activeFarmModule = shallowRef<FarmModuleKey>('farm')
+const activeRanchModule = shallowRef<RanchModuleKey>('ranch-farm')
 
 const route = useRoute()
 const router = useRouter()
@@ -159,11 +191,17 @@ watch(
   ([section, inRanch, panel]) => {
     if (panel !== 'automation')
       return
-    const key = String(section || '').trim()
-    if (!inRanch && farmModuleKeys.includes(key as FarmModuleKey))
-      activeFarmModule.value = key as FarmModuleKey
-    else if (inRanch && ranchModuleKeys.includes(key as RanchModuleKey))
-      activeRanchModule.value = key as RanchModuleKey
+    const raw = String(section || '').trim()
+    if (!inRanch) {
+      const mapped = legacyFarmSectionMap[raw] || raw
+      if (farmModuleKeys.includes(mapped as FarmModuleKey))
+        activeFarmModule.value = mapped as FarmModuleKey
+    }
+    else {
+      const mapped = legacyRanchSectionMap[raw] || raw
+      if (ranchModuleKeys.includes(mapped as RanchModuleKey))
+        activeRanchModule.value = mapped as RanchModuleKey
+    }
   },
   { immediate: true },
 )
@@ -275,8 +313,8 @@ function countEnabled(flags: Array<unknown>) {
 }
 
 const ranchCoreSummary = computed(() => {
-  const on = countEnabled(ranchCoreSwitches.map(([k]) => settings.value.automation[k]))
-  return { text: `${on}/${ranchCoreSwitches.length}`, active: on > 0 }
+  const on = countEnabled(ranchCoreAllSwitches.map(([k]) => settings.value.automation[k]))
+  return { text: `${on}/${ranchCoreAllSwitches.length}`, active: on > 0 }
 })
 
 const ranchSupplySummary = computed(() => {
@@ -288,19 +326,21 @@ const ranchSupplySummary = computed(() => {
   return { text: `${on}/${total}`, active: on > 0 }
 })
 
+const ranchFarmTabSummary = computed(() => {
+  const on = countEnabled([
+    ...ranchCoreAllSwitches.map(([k]) => settings.value.automation[k]),
+    ...ranchSupplySwitches.map(([k]) => settings.value.automation[k]),
+    ...ranchFeedSwitches.map(([k]) => settings.value.automation[k]),
+  ])
+  const total = ranchCoreAllSwitches.length + ranchSupplySwitches.length + ranchFeedSwitches.length
+  return { text: `${on}/${total}`, active: on > 0 }
+})
+
 const ranchFriendSummary = computed(() => {
   if (!ranchFriendsEnabled.value)
     return { text: '已关闭', active: false }
   const on = countEnabled(ranchFriendSwitches.map(([k]) => settings.value.automation[k]))
   return { text: `${on}/${ranchFriendSwitches.length}`, active: on > 0 }
-})
-
-const ranchLimitsSummary = computed(() => {
-  const a = settings.value.automation
-  const active = Boolean(a.ranch_market_budget_enabled || a.ranch_market_all_goods || a.ranch_can_limits_enabled)
-  if (a.ranch_market_budget_enabled || a.ranch_can_limits_enabled)
-    return { text: '已设限额', active: true }
-  return { text: a.ranch_market_all_goods ? '全商品兑换' : '常规', active }
 })
 
 const farmDailySummary = computed(() => {
@@ -322,42 +362,8 @@ const farmDailySummary = computed(() => {
     a.activity_deadline_notify,
     a.sell,
     a.fertilizer_gift,
+    a.open_companion_gift,
     a.daily_report,
-  ]
-  const on = countEnabled(flags)
-  return { text: `${on}/${flags.length}`, active: on > 0 }
-})
-
-const travelSummary = computed(() => {
-  const a = settings.value.automation
-  if (!a.travel_auto_enabled)
-    return { text: '已关闭', active: false }
-  if (a.travel_auto_depart === false) {
-    const claimFlags = [
-      a.travel_auto_claim_initial,
-      a.travel_auto_claim_letter,
-      a.travel_auto_claim_settle,
-      a.travel_auto_claim_album,
-      a.travel_auto_activate_collection,
-      a.travel_auto_claim_card,
-    ]
-    return { text: `仅领奖 ${countEnabled(claimFlags)}/6`, active: true }
-  }
-  const count = Math.max(1, Math.min(9, Math.floor(Number(a.travel_auto_food_count) || 1)))
-  return { text: `${count}份/${count * 4}h`, active: true }
-})
-
-const friendSummary = computed(() => {
-  const a = settings.value.automation
-  const flags = [
-    a.friend_steal,
-    a.friend_help,
-    a.friend_help_protect_dog_only,
-    a.friend_bad,
-    a.friend_help_exp_limit,
-    a.friend_help_protect_dog_ignore_exp_limit,
-    a.friend_auto_accept,
-    a.close_friend_auto_enabled,
   ]
   const on = countEnabled(flags)
   return { text: `${on}/${flags.length}`, active: on > 0 }
@@ -379,129 +385,186 @@ const rareSummary = computed(() => {
   return { text: a.rare_shop_only_uncollected ? '仅买待解锁' : '自动购买', active: true }
 })
 
-const fireworkSummary = computed(() => {
-  const a = settings.value.automation
-  if (!a.firework_auto_enabled)
+const shopsSummary = computed(() => {
+  const activeCount = Number(mysterySummary.value.active) + Number(rareSummary.value.active)
+  if (activeCount === 0)
     return { text: '已关闭', active: false }
-  return { text: `${(a.firework_auto_gids || []).length} 位好友`, active: true }
+  if (activeCount === 2)
+    return { text: '双店开启', active: true }
+  return mysterySummary.value.active ? { text: '神秘商人', active: true } : { text: '稀有商店', active: true }
 })
 
-const farmModules = computed<WorkbenchModule[]>(() => {
-  const list: WorkbenchModule[] = [
-    {
-      key: 'daily',
-      title: '日常农场',
-      subtitle: '巡田、任务、收集、产出出售与日报',
-      icon: 'i-carbon-sprout',
-      tone: 'green',
-      summary: farmDailySummary.value.text,
-      active: farmDailySummary.value.active,
-    },
-    {
-      key: 'fertilizer',
-      title: '施肥管理',
-      subtitle: '施肥时机、适用土地与自动补购化肥',
-      icon: 'i-carbon-chemistry',
-      tone: 'amber',
-      summary: currentFertilizerLabel.value || '不施肥',
-      active: (settings.value.automation.fertilizer ?? 'none') !== 'none',
-    },
-    {
-      key: 'travel',
-      title: '宠物旅行',
-      subtitle: '出游宠物、食物份数、玩具、领奖与同游',
-      icon: 'i-carbon-compass',
-      tone: 'teal',
-      summary: travelSummary.value.text,
-      active: travelSummary.value.active,
-    },
-    {
-      key: 'friends',
-      title: '好友互动',
-      subtitle: '偷菜帮忙、自动通过申请与密友自动化',
-      icon: 'i-carbon-user-multiple',
-      tone: 'blue',
-      summary: friendSummary.value.text,
-      active: friendSummary.value.active,
-    },
-    {
-      key: 'mystery',
-      title: '神秘商人',
-      subtitle: '到货提醒、商品筛选与允许消费货币',
-      icon: 'i-carbon-store',
-      tone: 'violet',
-      summary: mysterySummary.value.text,
-      active: mysterySummary.value.active,
-    },
-    {
-      key: 'rare',
-      title: '稀有商店',
-      subtitle: '金币自动抢购与超变图鉴过滤',
-      icon: 'i-carbon-gem',
-      tone: 'blue',
-      summary: rareSummary.value.text,
-      active: rareSummary.value.active,
-    },
-    {
-      key: 'firework',
-      title: '烟花互动',
-      subtitle: '自动向指定好友放置烟花与库存保留',
-      icon: 'i-carbon-star',
-      tone: 'amber',
-      summary: fireworkSummary.value.text,
-      active: fireworkSummary.value.active,
-    },
-  ]
-  if (hasHarvestLinkSlot.value) {
-    list.push({
-      key: 'harvest-link',
-      title: '大小号联动',
-      subtitle: '小号成熟优先等待大号定向偷取',
-      icon: 'i-carbon-connection-signal',
-      tone: 'blue',
-      summary: props.harvestLinkSummary?.text || '账号关联',
-      active: Boolean(props.harvestLinkSummary?.active),
-    })
-  }
-  return list
+const farmTabSummary = computed(() => {
+  const a = settings.value.automation
+  const dailyOn = Number(farmDailySummary.value.text.split('/')[0] || 0)
+  const extraOn = countEnabled([
+    (a.fertilizer ?? 'none') !== 'none',
+    a.fertilizer_buy_organic,
+    a.fertilizer_buy_normal,
+    a.mystery_shop_auto_buy || a.mystery_shop_arrival_notify,
+    a.rare_shop_auto_buy,
+  ])
+  const totalOn = dailyOn + extraOn
+  return { text: totalOn > 0 ? `${totalOn} 项开启` : '已关闭', active: totalOn > 0 }
 })
+
+const socialTabSummary = computed(() => {
+  const a = settings.value.automation
+  const on = countEnabled([
+    a.friend_steal,
+    a.friend_help,
+    a.friend_bad,
+    a.friend_auto_accept,
+    a.friend_close_help_harvest,
+    a.friend_close_help_plant,
+    a.close_friend_auto_enabled,
+    a.firework_auto_enabled,
+  ])
+  const linked = hasHarvestLinkSlot.value && Boolean(props.harvestLinkSummary?.active)
+  return { text: on > 0 ? `${on} 项开启` : (linked ? '已联动' : '已关闭'), active: on > 0 || linked }
+})
+
+const travelSummary = computed(() => {
+  const a = settings.value.automation
+  if (!a.travel_auto_enabled)
+    return { text: '已关闭', active: false }
+  if (a.travel_auto_depart === false) {
+    const claimFlags = [
+      a.travel_auto_claim_initial,
+      a.travel_auto_claim_letter,
+      a.travel_auto_claim_settle,
+      a.travel_auto_claim_album,
+      a.travel_auto_activate_collection,
+      a.travel_auto_claim_card,
+    ]
+    return { text: `仅领奖 ${countEnabled(claimFlags)}/6`, active: true }
+  }
+  const count = Math.max(1, Math.min(9, Math.floor(Number(a.travel_auto_food_count) || 1)))
+  return { text: `${count}份/${count * 4}h`, active: true }
+})
+
+const petHostingSummary = computed(() => {
+  const a = settings.value.automation
+  const careOn = Boolean(a.pet_maturity_guard || a.pet_auto_feed || a.pet_auto_buy_food)
+  const travelOn = travelSummary.value.active
+  if (careOn && travelOn)
+    return { text: '看护+旅行', active: true }
+  if (careOn) {
+    if (a.pet_maturity_guard && (a.pet_auto_feed || a.pet_auto_buy_food))
+      return { text: '看护+喂食', active: true }
+    return { text: a.pet_maturity_guard ? '资本模式' : '自动喂食', active: true }
+  }
+  return travelSummary.value
+})
+
+const ranchMarketSummary = computed(() => {
+  const a = settings.value.automation
+  if (a.ranch_market_budget_enabled)
+    return { text: '已开启限额', active: true }
+  if (a.ranch_market_all_goods)
+    return { text: '全商品兑换', active: true }
+  return { text: '常规兑换', active: false }
+})
+
+const ranchFriendAssistSwitches = [
+  ['ranch_friend_steal', '自动偷取产物'],
+  ['ranch_friend_produce', '自动帮忙生产'],
+  ['ranch_friend_clean', '自动清理'],
+] as const
+
+const ranchFriendInteractSwitches = [
+  ['ranch_stroke', '自动抚摸动物'],
+  ['ranch_friend_mosquito', '自动放蚊子'],
+] as const
+
+const closeFriendOnlySummary = computed(() => {
+  const a = settings.value.automation
+  const on = countEnabled([
+    a.friend_close_help_harvest,
+    a.friend_close_help_plant,
+    a.close_friend_auto_enabled,
+  ])
+  return { text: on > 0 ? `${on} 项开启` : '已关闭', active: on > 0 }
+})
+
+const fireworkLinkSummary = computed(() => {
+  const fwOn = Boolean(settings.value.automation.firework_auto_enabled)
+  const linkActive = hasHarvestLinkSlot.value && Boolean(props.harvestLinkSummary?.active)
+  if (fwOn && linkActive)
+    return { text: '烟花+联动', active: true }
+  if (fwOn)
+    return { text: `烟花 ${(settings.value.automation.firework_auto_gids || []).length} 人`, active: true }
+  if (linkActive)
+    return { text: props.harvestLinkSummary?.text || '已联动', active: true }
+  return { text: '已关闭', active: false }
+})
+
+const travelPackSummary = computed(() => {
+  const a = settings.value.automation
+  const parts: string[] = []
+  if (a.travel_auto_buy_food)
+    parts.push('自动补粮')
+  if (a.travel_auto_invite || a.travel_auto_join)
+    parts.push('好友同游')
+  if (parts.length)
+    return { text: parts.join(' · '), active: true }
+  const count = Math.max(1, Math.min(9, Math.floor(Number(a.travel_auto_food_count) || 1)))
+  return { text: `${count} 份食物`, active: Boolean(a.travel_auto_enabled && a.travel_auto_depart !== false) }
+})
+
+const farmModules = computed<WorkbenchModule[]>(() => [
+  {
+    key: 'farm',
+    title: '农田托管',
+    subtitle: '巡田日常、施肥补购与商店自动抢购',
+    icon: 'i-carbon-sprout',
+    iconImg: '/nav-icons/farm-land.svg',
+    tone: 'green',
+    summary: farmTabSummary.value.text,
+    active: farmTabSummary.value.active,
+  },
+  {
+    key: 'social',
+    title: '好友与密友',
+    subtitle: '好友巡查、密友 4 级互助、烟花与大小号联动',
+    icon: 'i-carbon-user-multiple',
+    iconImg: '/activity-assets/friend-recall/icon.png',
+    tone: 'blue',
+    summary: socialTabSummary.value.text,
+    active: socialTabSummary.value.active,
+  },
+  {
+    key: 'pet',
+    title: '宠物托管',
+    subtitle: '资本模式看护、自动喂食补粮与宠物旅行',
+    icon: 'i-carbon-compass',
+    iconImg: '/activity-assets/chuanshu/petTravelDogIcon/icon_petTravel_dog_0.png',
+    tone: 'teal',
+    summary: petHostingSummary.value.text,
+    active: petHostingSummary.value.active,
+  },
+])
 
 const ranchModules = computed<WorkbenchModule[]>(() => [
   {
-    key: 'ranch-core',
-    title: '日常牧场',
-    subtitle: '收获、生产、补栏、清理与闪耀动物',
+    key: 'ranch-farm',
+    title: '牧场托管',
+    subtitle: '收产补栏、闪耀动物、牧草罐头与集市兑换',
     icon: 'i-farm-barn',
+    iconImg: '/nav-icons/ranch-pasture.svg',
     tone: 'green',
-    summary: ranchCoreSummary.value.text,
-    active: ranchCoreSummary.value.active,
-  },
-  {
-    key: 'ranch-supply',
-    title: '牧草与罐头',
-    subtitle: '牧草补充、罐头喂养时机与集市化肥兑换',
-    icon: 'i-carbon-chemistry',
-    tone: 'amber',
-    summary: ranchSupplySummary.value.text,
-    active: ranchSupplySummary.value.active,
+    summary: ranchFarmTabSummary.value.text,
+    active: ranchFarmTabSummary.value.active,
   },
   {
     key: 'ranch-friends',
     title: '牧场好友',
     subtitle: '巡查好友牧场、帮忙、偷取与互动',
     icon: 'i-carbon-user-multiple',
+    iconImg: '/activity-assets/friend-recall/icon.png',
     tone: 'blue',
     summary: ranchFriendSummary.value.text,
     active: ranchFriendSummary.value.active,
-  },
-  {
-    key: 'ranch-limits',
-    title: '兑换与限额',
-    subtitle: '集市多商品兑换预算与罐头每日限额',
-    icon: 'i-carbon-shopping-cart',
-    tone: 'violet',
-    summary: ranchLimitsSummary.value.text,
-    active: ranchLimitsSummary.value.active,
   },
 ])
 
@@ -556,7 +619,7 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
         description="按窝和棚的空位补栏"
         icon="i-farm-barn"
       >
-        <div class="grid grid-cols-1 max-w-3xl gap-3 sm:grid-cols-2">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <BaseSelect v-model="settings.automation.ranch_strategy" label="补栏方式" :options="ranchStrategies" />
           <BaseSelect v-if="settings.automation.ranch_strategy === 'bag_priority'" v-model="settings.automation.ranch_bag_fallback" label="第二优先策略" :options="ranchStrategies.filter(item => item.value !== 'bag_priority')" />
           <template v-if="['preferred', 'rotation'].includes((settings.automation.ranch_strategy === 'bag_priority' ? settings.automation.ranch_bag_fallback : settings.automation.ranch_strategy) || '')">
@@ -597,83 +660,111 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
       </StrategySettingsCard>
     </div>
 
-    <!-- 方案 B：全宽对齐左目录 + 右分段对照表（无通屏开关、无参差两列框） -->
+    <!-- 自动控制工作台：精简大类切换 + 规整纵向对齐分区卡 -->
     <div v-else class="auto-workbench">
-      <aside class="auto-sidebar">
-        <nav
-          ref="railRef"
-          class="auto-rail"
-          role="tablist"
-          aria-label="自动控制模块"
-        >
-          <button
-            v-for="(mod, idx) in visibleModules"
-            :id="`auto-tab-${mod.key}`"
-            :key="mod.key"
-            type="button"
-            role="tab"
-            class="auto-rail__item"
-            :class="{ 'is-selected': activeModuleKey === mod.key }"
-            :aria-selected="activeModuleKey === mod.key"
-            :tabindex="activeModuleKey === mod.key ? 0 : -1"
-            :aria-controls="`auto-panel-${mod.key}`"
-            @click="activeModuleKey = mod.key"
-            @keydown="onRailKeydown($event, idx)"
+      <div class="auto-toolbar">
+        <div class="auto-nav-scroll">
+          <nav
+            ref="railRef"
+            v-liquid-pill="'999px'"
+            class="auto-nav segmented-pill"
+            role="tablist"
+            aria-label="自动控制分类"
           >
-            <span class="auto-rail__icon" :class="`auto-card__icon--${mod.tone}`" aria-hidden="true">
-              <span :class="mod.icon" />
-            </span>
-            <span class="auto-rail__text">
-              <span class="auto-rail__title">{{ mod.title }}</span>
-              <span class="auto-rail__badge" :class="{ 'is-active': mod.active }">{{ mod.summary }}</span>
-            </span>
-          </button>
-        </nav>
+            <button
+              v-for="(mod, idx) in visibleModules"
+              :id="`auto-tab-${mod.key}`"
+              :key="mod.key"
+              type="button"
+              role="tab"
+              class="auto-nav__item"
+              :class="{ 'is-active': activeModuleKey === mod.key }"
+              :aria-selected="activeModuleKey === mod.key"
+              :tabindex="activeModuleKey === mod.key ? 0 : -1"
+              :aria-controls="`auto-panel-${mod.key}`"
+              @click="activeModuleKey = mod.key"
+              @keydown="onRailKeydown($event, idx)"
+            >
+              <img :src="mod.iconImg" alt="" width="17" height="17" class="auto-nav__icon" aria-hidden="true">
+              <span class="auto-nav__title">{{ mod.title }}</span>
+              <span class="auto-nav__count" :class="{ 'is-active': mod.active }">{{ mod.summary }}</span>
+            </button>
+          </nav>
+        </div>
 
-        <div v-if="$slots['rail-footer']" class="auto-rail-footer">
+        <div v-if="$slots['rail-footer']" class="auto-toolbar__pause">
           <slot name="rail-footer" />
         </div>
-      </aside>
+      </div>
 
-      <section
+      <div
         :id="`auto-panel-${currentModule.key}`"
         role="tabpanel"
         :aria-labelledby="`auto-tab-${currentModule.key}`"
-        class="auto-detail farm-card"
+        class="auto-grid-3"
       >
-        <header class="auto-detail__head">
-          <div class="auto-detail__identity">
-            <span class="auto-card__icon" :class="`auto-card__icon--${currentModule.tone}`" aria-hidden="true">
-              <span :class="`${currentModule.icon} text-xl`" />
-            </span>
-            <h4 class="auto-detail__title">
-              {{ currentModule.title }}
-            </h4>
-          </div>
-          <span class="auto-pill" :class="{ 'is-active': currentModule.active }">
-            {{ currentModule.summary }}
-          </span>
-        </header>
-
-        <div class="auto-detail__body">
-          <!-- ==================== 牧场模块 ==================== -->
-          <template v-if="inRanch">
-            <template v-if="activeRanchModule === 'ranch-core'">
-              <div class="auto-toggle-grid">
-                <div v-for="[key, label] in ranchCoreSwitches" :key="key" class="auto-switch-item">
-                  <BaseSwitch v-model="settings.automation[key]" :label="label" />
+        <!-- ==================== 牧场模块（2 类：牧场托管 / 牧场好友，均采用 3 列均衡卡片） ==================== -->
+        <template v-if="inRanch">
+          <template v-if="activeRanchModule === 'ranch-farm'">
+            <!-- 列 1：日常牧场 -->
+            <section class="auto-section farm-card">
+              <header class="auto-section__head">
+                <div class="auto-section__identity">
+                  <span class="auto-card__icon auto-card__icon--green" aria-hidden="true">
+                    <span class="i-farm-barn" />
+                  </span>
+                  <h4 class="auto-section__title">日常牧场</h4>
                 </div>
-              </div>
-            </template>
-
-            <template v-else-if="activeRanchModule === 'ranch-supply'">
-              <section class="auto-split auto-split--first">
-                <div class="auto-split__aside">
-                  <div class="auto-split__title">
-                    牧草与兑换
+                <span class="auto-pill" :class="{ 'is-active': ranchCoreSummary.active }">
+                  {{ ranchCoreSummary.text }}
+                </span>
+              </header>
+              <div class="auto-section__body">
+                <section class="auto-group auto-group--first">
+                  <div class="auto-group__title">收产与补栏</div>
+                  <div class="auto-toggle-grid">
+                    <div v-for="[key, label] in ranchCoreProduceSwitches" :key="key" class="auto-switch-item">
+                      <BaseSwitch v-model="settings.automation[key]" :label="label" />
+                    </div>
                   </div>
+                </section>
+
+                <section class="auto-group">
+                  <div class="auto-group__title">任务与福利</div>
+                  <div class="auto-toggle-grid">
+                    <div v-for="[key, label] in ranchCoreBenefitSwitches" :key="key" class="auto-switch-item">
+                      <BaseSwitch v-model="settings.automation[key]" :label="label" />
+                    </div>
+                  </div>
+                </section>
+
+                <section class="auto-group">
+                  <div class="auto-group__title">闪耀动物</div>
+                  <div class="auto-toggle-grid">
+                    <div v-for="[key, label] in ranchCoreShineSwitches" :key="key" class="auto-switch-item">
+                      <BaseSwitch v-model="settings.automation[key]" :label="label" />
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </section>
+
+            <!-- 列 2：牧草与罐头 -->
+            <section class="auto-section farm-card">
+              <header class="auto-section__head">
+                <div class="auto-section__identity">
+                  <span class="auto-card__icon auto-card__icon--amber" aria-hidden="true">
+                    <span class="i-carbon-chemistry" />
+                  </span>
+                  <h4 class="auto-section__title">牧草与罐头</h4>
                 </div>
-                <div class="auto-split__main">
+                <span class="auto-pill" :class="{ 'is-active': ranchSupplySummary.active }">
+                  {{ ranchSupplySummary.text }}
+                </span>
+              </header>
+              <div class="auto-section__body">
+                <section class="auto-group auto-group--first">
+                  <div class="auto-group__title">牧草与化肥</div>
                   <div class="auto-toggle-grid">
                     <div v-for="[key, label] in ranchSupplySwitches" :key="key" class="auto-switch-item">
                       <BaseSwitch
@@ -684,80 +775,163 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
                       />
                     </div>
                   </div>
-                  <div v-if="settings.automation.ranch_grass" class="auto-child-panel">
-                    <div class="auto-field-row">
-                      <div class="auto-field auto-field--sm">
-                        <BaseInput
-                          v-model.number="settings.automation.ranch_grass_threshold_percent"
-                          label="牧草余量不超过（%）时补充"
-                          type="number"
-                          min="1"
-                          max="100"
-                          step="1"
-                        />
-                      </div>
-                    </div>
+                  <div class="auto-field-row" :class="{ 'is-dimmed': !settings.automation.ranch_grass }">
+                    <BaseInput
+                      v-model.number="settings.automation.ranch_grass_threshold_percent"
+                      label="牧草余量不超过（%）时补充"
+                      type="number"
+                      :disabled="!settings.automation.ranch_grass"
+                      min="1"
+                      max="100"
+                      step="1"
+                    />
                   </div>
-                </div>
-              </section>
+                </section>
 
-              <section class="auto-split">
-                <div class="auto-split__aside">
-                  <div class="auto-split__title">
-                    罐头喂养
-                  </div>
-                </div>
-                <div class="auto-split__main">
-                  <div v-for="[key, label, stageKey] in ranchFeedSwitches" :key="key" class="auto-parent-block">
-                    <div class="auto-switch-item">
-                      <BaseSwitch v-model="settings.automation[key]" :label="label" />
-                    </div>
-                    <div v-if="settings.automation[key]" class="auto-child-panel">
-                      <div class="auto-field auto-field--md">
+                <section class="auto-group">
+                  <div class="auto-group__title">罐头喂养</div>
+                  <div class="auto-pair-grid">
+                    <div v-for="[key, label, stageKey] in ranchFeedSwitches" :key="key" class="auto-parent-block">
+                      <div class="auto-switch-item">
+                        <BaseSwitch v-model="settings.automation[key]" :label="label" />
+                      </div>
+                      <div class="auto-inline-field" :class="{ 'is-dimmed': !settings.automation[key] }">
                         <BaseSelect
                           v-model="settings.automation[stageKey]"
                           :label="`${label}时机`"
                           :aria-label="`${label}时机`"
+                          :disabled="!settings.automation[key]"
                           :options="ranchFeedStages"
                         />
                       </div>
                     </div>
                   </div>
-                </div>
-              </section>
-            </template>
+                </section>
 
-            <template v-else-if="activeRanchModule === 'ranch-friends'">
-              <div class="auto-parent-block">
-                <div class="auto-switch-item">
-                  <BaseSwitch v-model="ranchFriendsEnabled" label="自动巡查好友牧场" />
+                <section class="auto-group">
+                  <RanchConsumptionSettings v-model="settings.automation" embedded section="cans" />
+                </section>
+              </div>
+            </section>
+
+            <!-- 列 3：集市兑换与预算 -->
+            <section class="auto-section farm-card">
+              <header class="auto-section__head">
+                <div class="auto-section__identity">
+                  <span class="auto-card__icon auto-card__icon--violet" aria-hidden="true">
+                    <span class="i-carbon-shopping-cart" />
+                  </span>
+                  <h4 class="auto-section__title">集市兑换与预算</h4>
                 </div>
-                <div class="auto-child-panel">
-                  <div class="auto-toggle-grid">
-                    <div v-for="[key, label] in ranchFriendSwitches" :key="key" class="auto-switch-item">
+                <span class="auto-pill" :class="{ 'is-active': ranchMarketSummary.active }">
+                  {{ ranchMarketSummary.text }}
+                </span>
+              </header>
+              <div class="auto-section__body">
+                <RanchConsumptionSettings v-model="settings.automation" embedded section="market" />
+              </div>
+            </section>
+          </template>
+
+          <template v-else-if="activeRanchModule === 'ranch-friends'">
+            <!-- 列 1：巡查总控 -->
+            <section class="auto-section farm-card">
+              <header class="auto-section__head">
+                <div class="auto-section__identity">
+                  <span class="auto-card__icon auto-card__icon--blue" aria-hidden="true">
+                    <span class="i-carbon-user-multiple" />
+                  </span>
+                  <h4 class="auto-section__title">巡查总控</h4>
+                </div>
+                <span class="auto-pill" :class="{ 'is-active': ranchFriendSummary.active }">
+                  {{ ranchFriendSummary.text }}
+                </span>
+              </header>
+              <div class="auto-section__body">
+                <section class="auto-group auto-group--first">
+                  <div class="auto-switch-item">
+                    <BaseSwitch v-model="ranchFriendsEnabled" label="自动巡查好友牧场" />
+                  </div>
+                  <p class="auto-meta">
+                    关闭后将暂停好友牧场的偷取、帮忙、清理、抚摸与放蚊子等所有自动互动；巡查间隔可在「策略设置」中调整。
+                  </p>
+                </section>
+              </div>
+            </section>
+
+            <!-- 列 2：互助与收益 -->
+            <section class="auto-section farm-card">
+              <header class="auto-section__head">
+                <div class="auto-section__identity">
+                  <span class="auto-card__icon auto-card__icon--green" aria-hidden="true">
+                    <span class="i-carbon-sprout" />
+                  </span>
+                  <h4 class="auto-section__title">互助与收益</h4>
+                </div>
+                <span class="auto-pill" :class="{ 'is-active': ranchFriendsEnabled && countEnabled(ranchFriendAssistSwitches.map(([k]) => settings.automation[k])) > 0 }">
+                  {{ countEnabled(ranchFriendAssistSwitches.map(([k]) => settings.automation[k])) }}/{{ ranchFriendAssistSwitches.length }}
+                </span>
+              </header>
+              <div class="auto-section__body">
+                <section class="auto-group auto-group--first" :class="{ 'is-dimmed': !ranchFriendsEnabled }">
+                  <div class="auto-toggle-stack">
+                    <div v-for="[key, label] in ranchFriendAssistSwitches" :key="key" class="auto-switch-item">
                       <BaseSwitch v-model="settings.automation[key]" :label="label" :disabled="!ranchFriendsEnabled" />
                     </div>
                   </div>
-                </div>
+                </section>
               </div>
-            </template>
+            </section>
 
-            <template v-else-if="activeRanchModule === 'ranch-limits'">
-              <RanchConsumptionSettings v-model="settings.automation" embedded />
-            </template>
-          </template>
-
-          <!-- ==================== 农场模块 ==================== -->
-          <template v-else>
-            <!-- 1. 日常农场 -->
-            <template v-if="activeFarmModule === 'daily'">
-              <section class="auto-split auto-split--first">
-                <div class="auto-split__aside">
-                  <div class="auto-split__title">
-                    巡田与种植
-                  </div>
+            <!-- 列 3：互动与抚摸 -->
+            <section class="auto-section farm-card">
+              <header class="auto-section__head">
+                <div class="auto-section__identity">
+                  <span class="auto-card__icon auto-card__icon--amber" aria-hidden="true">
+                    <span class="i-carbon-favorite" />
+                  </span>
+                  <h4 class="auto-section__title">互动与抚摸</h4>
                 </div>
-                <div class="auto-split__main">
+                <span class="auto-pill" :class="{ 'is-active': ranchFriendsEnabled && countEnabled(ranchFriendInteractSwitches.map(([k]) => settings.automation[k])) > 0 }">
+                  {{ countEnabled(ranchFriendInteractSwitches.map(([k]) => settings.automation[k])) }}/{{ ranchFriendInteractSwitches.length }}
+                </span>
+              </header>
+              <div class="auto-section__body">
+                <section class="auto-group auto-group--first" :class="{ 'is-dimmed': !ranchFriendsEnabled }">
+                  <div class="auto-toggle-stack">
+                    <div v-for="[key, label] in ranchFriendInteractSwitches" :key="key" class="auto-switch-item">
+                      <BaseSwitch v-model="settings.automation[key]" :label="label" :disabled="!ranchFriendsEnabled" />
+                    </div>
+                  </div>
+                  <p class="auto-meta">
+                    每日抚摸按好友牧场等级从高到低依次顺延，次日 00:00 重新从最高等级好友开始。
+                  </p>
+                </section>
+              </div>
+            </section>
+          </template>
+        </template>
+
+        <!-- ==================== 农场模块（3 类：农田托管 / 好友与密友 / 宠物托管，均采用 3 列均衡卡片） ==================== -->
+        <template v-else>
+          <!-- 1. 农田托管：日常农田 | 施肥管理 | 商店自动抢购 -->
+          <template v-if="activeFarmModule === 'farm'">
+            <!-- 列 1：日常农田 -->
+            <section class="auto-section farm-card">
+              <header class="auto-section__head">
+                <div class="auto-section__identity">
+                  <span class="auto-card__icon auto-card__icon--green" aria-hidden="true">
+                    <span class="i-carbon-sprout" />
+                  </span>
+                  <h4 class="auto-section__title">日常农田</h4>
+                </div>
+                <span class="auto-pill" :class="{ 'is-active': farmDailySummary.active }">
+                  {{ farmDailySummary.text }}
+                </span>
+              </header>
+              <div class="auto-section__body">
+                <section class="auto-group auto-group--first">
+                  <div class="auto-group__title">巡田与种植</div>
                   <div class="auto-toggle-grid">
                     <div class="auto-switch-item">
                       <BaseSwitch v-model="settings.automation.farm" label="自动种植收获" />
@@ -784,16 +958,10 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
                       <BaseSwitch v-model="settings.automation.land_upgrade" label="自动升级土地" />
                     </div>
                   </div>
-                </div>
-              </section>
+                </section>
 
-              <section class="auto-split">
-                <div class="auto-split__aside">
-                  <div class="auto-split__title">
-                    任务与收集
-                  </div>
-                </div>
-                <div class="auto-split__main">
+                <section class="auto-group">
+                  <div class="auto-group__title">任务与收集</div>
                   <div class="auto-toggle-grid">
                     <div class="auto-switch-item">
                       <BaseSwitch v-model="settings.automation.task" label="自动做任务" />
@@ -814,82 +982,84 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
                       <BaseSwitch v-model="settings.automation.activity_deadline_notify" label="活动截止前一天提醒" />
                     </div>
                   </div>
-                </div>
-              </section>
+                </section>
 
-              <section class="auto-split">
-                <div class="auto-split__aside">
-                  <div class="auto-split__title">
-                    产出与日报
-                  </div>
-                </div>
-                <div class="auto-split__main">
-                  <div class="auto-switch-row">
+                <section class="auto-group">
+                  <div class="auto-group__title">产出与日报</div>
+                  <div class="auto-toggle-grid">
                     <div class="auto-switch-item">
                       <BaseSwitch v-model="settings.automation.sell" label="自动卖果实" />
+                    </div>
+                    <div class="auto-switch-item" :class="{ 'is-dimmed': !settings.automation.sell }">
+                      <BaseSwitch
+                        v-model="settings.automation.sell_gold_fruits"
+                        label="同时出售黄金果实"
+                        :disabled="!settings.automation.sell"
+                      />
                     </div>
                     <div class="auto-switch-item">
                       <BaseSwitch v-model="settings.automation.fertilizer_gift" label="自动填充化肥" />
                     </div>
                     <div class="auto-switch-item">
-                      <BaseSwitch v-model="settings.automation.daily_report" label="发送运行日报" />
+                      <BaseSwitch v-model="settings.automation.open_companion_gift" label="自动打开同气连枝礼包" />
                     </div>
                   </div>
-                  <div v-if="settings.automation.sell" class="auto-child-panel">
-                    <div class="auto-switch-item">
-                      <BaseSwitch v-model="settings.automation.sell_gold_fruits" label="同时出售黄金果实" />
-                    </div>
+                  <div class="auto-switch-item">
+                    <BaseSwitch v-model="settings.automation.daily_report" label="发送运行日报" />
                   </div>
                   <div class="auto-field-row">
-                    <div class="auto-field auto-field--md">
-                      <HourInput
-                        v-model="settings.emailClaimHour"
-                        class="w-full"
-                        label="自动邮箱领取（时）"
-                        help="默认 10 时，每天检查一次；0 时为午夜。"
-                      />
-                    </div>
-                    <div v-if="settings.automation.daily_report" class="auto-field auto-field--sm">
+                    <HourInput
+                      v-model="settings.emailClaimHour"
+                      class="w-full"
+                      label="自动邮箱领取（时）"
+                      help="默认 10 时，每天检查一次；0 时为午夜。"
+                    />
+                    <div class="auto-inline-field" :class="{ 'is-dimmed': !settings.automation.daily_report }">
                       <BaseInput
                         v-model.number="settings.automation.daily_report_hour"
                         type="number"
+                        :disabled="!settings.automation.daily_report"
                         :min="0"
                         :max="23"
                         label="日报发送时间（时）"
                       />
                     </div>
                   </div>
-                </div>
-              </section>
-            </template>
+                </section>
+              </div>
+            </section>
 
-            <!-- 2. 施肥管理 -->
-            <template v-else-if="activeFarmModule === 'fertilizer'">
-              <section class="auto-split auto-split--first">
-                <div class="auto-split__aside">
-                  <div class="auto-split__title">
-                    施肥策略
-                  </div>
+            <!-- 列 2：施肥管理 -->
+            <section class="auto-section farm-card">
+              <header class="auto-section__head">
+                <div class="auto-section__identity">
+                  <span class="auto-card__icon auto-card__icon--amber" aria-hidden="true">
+                    <span class="i-carbon-chemistry" />
+                  </span>
+                  <h4 class="auto-section__title">施肥管理</h4>
                 </div>
-                <div class="auto-split__main">
+                <span class="auto-pill" :class="{ 'is-active': (settings.automation.fertilizer ?? 'none') !== 'none' }">
+                  {{ currentFertilizerLabel || '不施肥' }}
+                </span>
+              </header>
+              <div class="auto-section__body">
+                <section class="auto-group auto-group--first">
+                  <div class="auto-group__title">施肥策略</div>
                   <div class="auto-field-row">
-                    <div class="auto-field auto-field--md">
-                      <BaseSelect v-model="settings.automation.fertilizer" label="施肥策略" :options="fertilizerOptions" />
-                    </div>
-                    <div v-if="ripeningEnabled" class="auto-field auto-field--md">
+                    <BaseSelect v-model="settings.automation.fertilizer" label="施肥策略" :options="fertilizerOptions" />
+                    <div class="auto-inline-field" :class="{ 'is-dimmed': !ripeningEnabled }">
                       <BaseInput
                         v-model.number="settings.automation.fertilizer_smart_seconds"
-                        :label="`快成熟催熟判定秒数（${ripeningFertilizerLabel}）`"
+                        :label="`快成熟催熟秒数（${ripeningFertilizerLabel}）`"
                         type="number"
+                        :disabled="!ripeningEnabled"
                         min="30"
                         max="3600"
                       />
                     </div>
                   </div>
                   <div class="auto-checks-block">
-                    <div class="auto-drawer__title">
-                      适用土地类型
-                    </div>
+                    <div class="auto-drawer__title">适用土地类型</div>
                     <NCheckboxGroup v-model:value="settings.automation.fertilizer_land_types">
                       <div class="auto-land-checks">
                         <NCheckbox
@@ -902,7 +1072,7 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
                       </div>
                     </NCheckboxGroup>
                   </div>
-                  <div class="auto-switch-row">
+                  <div class="auto-toggle-grid">
                     <div class="auto-switch-item">
                       <BaseSwitch v-model="settings.automation.fertilizer_multi_season" label="多季补肥" :disabled="ripeningOnly" />
                     </div>
@@ -910,76 +1080,194 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
                       <BaseSwitch v-model="settings.automation.show_manual_fertilizer" label="显示手动施肥按钮" />
                     </div>
                   </div>
-                </div>
-              </section>
+                </section>
 
-              <section class="auto-split">
-                <div class="auto-split__aside">
-                  <div class="auto-split__title">
-                    自动补购
-                  </div>
-                </div>
-                <div class="auto-split__main">
-                  <div class="auto-parent-block">
+                <section class="auto-group">
+                  <div class="auto-group__title">自动补购</div>
+                  <div class="auto-subcard">
                     <div class="auto-switch-item">
                       <BaseSwitch v-model="settings.automation.fertilizer_buy_organic" label="自动购买有机化肥" />
                     </div>
-                    <div v-if="settings.automation.fertilizer_buy_organic" class="auto-child-panel">
-                      <div class="auto-field-row">
-                        <div class="auto-field auto-field--sm">
-                          <BaseInput v-model.number="settings.fertilizerBuyOrganicCount" label="购买数量" type="number" min="1" max="10000" />
-                        </div>
-                        <div class="auto-field auto-field--sm">
-                          <BaseInput v-model.number="settings.fertilizerBuyOrganicThresholdHours" label="触发阈值（小时）" type="number" min="1" max="990" />
-                        </div>
-                      </div>
+                    <div class="auto-field-row" :class="{ 'is-dimmed': !settings.automation.fertilizer_buy_organic }">
+                      <BaseInput v-model.number="settings.fertilizerBuyOrganicCount" label="购买数量" type="number" :disabled="!settings.automation.fertilizer_buy_organic" min="1" max="10000" />
+                      <BaseInput v-model.number="settings.fertilizerBuyOrganicThresholdHours" label="触发阈值（小时）" type="number" :disabled="!settings.automation.fertilizer_buy_organic" min="1" max="990" />
                     </div>
                   </div>
 
-                  <div class="auto-parent-block">
+                  <div class="auto-subcard">
                     <div class="auto-switch-item">
                       <BaseSwitch v-model="settings.automation.fertilizer_buy_normal" label="自动购买无机化肥" />
                     </div>
-                    <div v-if="settings.automation.fertilizer_buy_normal" class="auto-child-panel">
-                      <div class="auto-field-row">
-                        <div class="auto-field auto-field--sm">
-                          <BaseInput v-model.number="settings.fertilizerBuyNormalCount" label="购买数量" type="number" min="1" max="10000" />
-                        </div>
-                        <div class="auto-field auto-field--sm">
-                          <BaseInput v-model.number="settings.fertilizerBuyNormalThresholdHours" label="触发阈值（小时）" type="number" min="1" max="990" />
-                        </div>
-                      </div>
+                    <div class="auto-field-row" :class="{ 'is-dimmed': !settings.automation.fertilizer_buy_normal }">
+                      <BaseInput v-model.number="settings.fertilizerBuyNormalCount" label="购买数量" type="number" :disabled="!settings.automation.fertilizer_buy_normal" min="1" max="10000" />
+                      <BaseInput v-model.number="settings.fertilizerBuyNormalThresholdHours" label="触发阈值（小时）" type="number" :disabled="!settings.automation.fertilizer_buy_normal" min="1" max="990" />
                     </div>
                   </div>
 
-                  <div
-                    v-if="settings.automation.fertilizer_buy_organic || settings.automation.fertilizer_buy_normal"
-                    class="auto-field auto-field--sm"
-                  >
-                    <BaseInput v-model.number="settings.fertilizerBuyCheckIntervalMinutes" label="补购检测间隔（分钟）" type="number" min="1" max="1440" />
+                  <div class="auto-inline-field" :class="{ 'is-dimmed': !settings.automation.fertilizer_buy_organic && !settings.automation.fertilizer_buy_normal }">
+                    <BaseInput
+                      v-model.number="settings.fertilizerBuyCheckIntervalMinutes"
+                      label="补购检测间隔（分钟）"
+                      type="number"
+                      :disabled="!settings.automation.fertilizer_buy_organic && !settings.automation.fertilizer_buy_normal"
+                      min="1"
+                      max="1440"
+                    />
                   </div>
+                </section>
+              </div>
+            </section>
+
+            <!-- 列 3：商店自动抢购 -->
+            <section class="auto-section farm-card">
+              <header class="auto-section__head">
+                <div class="auto-section__identity">
+                  <span class="auto-card__icon auto-card__icon--violet" aria-hidden="true">
+                    <span class="i-carbon-store" />
+                  </span>
+                  <h4 class="auto-section__title">商店自动抢购</h4>
                 </div>
-              </section>
-            </template>
-
-            <!-- 3. 宠物旅行 -->
-            <template v-else-if="activeFarmModule === 'travel'">
-              <TravelAutoSettings
-                v-model="settings.automation"
-                :account-id="accountId"
-                :connected="connected"
-              />
-            </template>
-
-            <!-- 4. 好友互动 -->
-            <template v-else-if="activeFarmModule === 'friends'">
-              <section class="auto-split auto-split--first">
-                <div class="auto-split__aside">
-                  <div class="auto-split__title">
-                    互动行为
+                <span class="auto-pill" :class="{ 'is-active': shopsSummary.active }">
+                  {{ shopsSummary.text }}
+                </span>
+              </header>
+              <div class="auto-section__body">
+                <section class="auto-group auto-group--first">
+                  <div class="auto-group__title">
+                    <span class="i-carbon-store mr-1 align-text-bottom" aria-hidden="true" />神秘商人
                   </div>
+                  <div class="auto-toggle-grid auto-toggle-grid--triple">
+                    <div class="auto-switch-item">
+                      <BaseSwitch v-model="settings.automation.mystery_shop_auto_buy" label="自动购买" />
+                    </div>
+                    <div class="auto-switch-item">
+                      <BaseSwitch v-model="settings.automation.mystery_shop_arrival_notify" label="到货提醒" />
+                    </div>
+                    <div class="auto-switch-item" :class="{ 'is-dimmed': !settings.automation.mystery_shop_auto_buy }">
+                      <BaseSwitch
+                        v-model="settings.automation.mystery_shop_purchase_notify"
+                        label="购买提醒"
+                        :disabled="!settings.automation.mystery_shop_auto_buy"
+                      />
+                    </div>
+                  </div>
+
+                  <div class="auto-config-stack" :class="{ 'is-dimmed': !settings.automation.mystery_shop_auto_buy }">
+                    <div class="auto-checks-block">
+                      <div class="auto-drawer__title">商品类型</div>
+                      <NCheckboxGroup v-model:value="mysteryShopBuyTypes" :disabled="!settings.automation.mystery_shop_auto_buy">
+                        <div class="auto-land-checks">
+                          <NCheckbox v-for="option in MYSTERY_SHOP_BUY_TYPE_OPTIONS" :key="option.value" :value="option.value">
+                            {{ option.label }}
+                          </NCheckbox>
+                        </div>
+                      </NCheckboxGroup>
+                    </div>
+
+                    <div class="auto-checks-block" :class="{ 'is-dimmed': !mysteryShopBuyTypes.includes('seed') }">
+                      <div class="auto-drawer__title">种子星级筛选</div>
+                      <NCheckboxGroup v-model:value="mysteryShopSeedTiers" :disabled="!settings.automation.mystery_shop_auto_buy || !mysteryShopBuyTypes.includes('seed')">
+                        <div class="auto-land-checks">
+                          <NCheckbox v-for="tier in MYSTERY_SHOP_SEED_TIER_OPTIONS" :key="tier.value" :value="tier.value">
+                            {{ tier.label }}
+                          </NCheckbox>
+                        </div>
+                      </NCheckboxGroup>
+                    </div>
+
+                    <div class="auto-inline-field" :class="{ 'is-dimmed': !mysteryShopBuyTypes.includes('seed') }">
+                      <BaseInput
+                        :model-value="mysteryShopSeedIdsText"
+                        label="指定种子 ID（可选，逗号或空格分隔）"
+                        autocomplete="off"
+                        :spellcheck="false"
+                        :disabled="!settings.automation.mystery_shop_auto_buy || !mysteryShopBuyTypes.includes('seed')"
+                        placeholder="例如：20017, 29007…"
+                        @update:model-value="updateMysteryShopSeedIds"
+                      />
+                    </div>
+
+                    <div class="auto-currency-row">
+                      <span class="auto-drawer__title">允许货币</span>
+                      <div class="auto-currency-pills">
+                        <button
+                          v-for="item in mysteryCurrencyOptions"
+                          :key="item.key"
+                          type="button"
+                          class="auto-currency-pill"
+                          :class="{ 'is-active': !!settings.automation[item.key] }"
+                          :disabled="!settings.automation.mystery_shop_auto_buy"
+                          :aria-pressed="!!settings.automation[item.key]"
+                          @click="settings.automation[item.key] = !settings.automation[item.key]"
+                        >
+                          <span :class="settings.automation[item.key] ? 'i-carbon-checkmark' : 'i-carbon-add'" aria-hidden="true" />
+                          {{ item.label }}
+                        </button>
+                      </div>
+                    </div>
+
+                    <p class="auto-meta">
+                      {{ mysteryShopSummary }}
+                    </p>
+                  </div>
+                </section>
+
+                <section class="auto-group">
+                  <div class="auto-group__title">
+                    <span class="i-carbon-gem mr-1 align-text-bottom" aria-hidden="true" />稀有商店
+                  </div>
+                  <div class="auto-toggle-grid">
+                    <div class="auto-switch-item">
+                      <BaseSwitch v-model="settings.automation.rare_shop_auto_buy" label="自动购买（金币）" />
+                    </div>
+                    <div class="auto-switch-item" :class="{ 'is-dimmed': !settings.automation.rare_shop_auto_buy }">
+                      <BaseSwitch
+                        v-model="settings.automation.rare_shop_only_uncollected"
+                        label="仅购超变待解锁种子"
+                        :disabled="!settings.automation.rare_shop_auto_buy"
+                      />
+                    </div>
+                  </div>
+                  <div class="auto-inline-field" :class="{ 'is-dimmed': !settings.automation.rare_shop_auto_buy }">
+                    <BaseInput
+                      v-model.number="settings.automation.rare_shop_daily_gold"
+                      type="number"
+                      inputmode="numeric"
+                      :disabled="!settings.automation.rare_shop_auto_buy"
+                      :min="0"
+                      :max="1000000000"
+                      label="每日金币预算（0 不限制）"
+                    />
+                  </div>
+                  <p class="auto-meta">
+                    仅消耗金币抢购稀有商店种子；开启“仅购超变待解锁种子”可避免重复购入已收集品种。
+                  </p>
+                </section>
+              </div>
+            </section>
+          </template>
+
+          <!-- 2. 好友与密友：好友巡查与申请 | 密友互助与自动化 | 烟花与大小号联动 -->
+          <template v-else-if="activeFarmModule === 'social'">
+            <!-- 列 1：好友巡查与申请 -->
+            <section class="auto-section farm-card">
+              <header class="auto-section__head">
+                <div class="auto-section__identity">
+                  <span class="auto-card__icon auto-card__icon--blue" aria-hidden="true">
+                    <span class="i-carbon-user-multiple" />
+                  </span>
+                  <h4 class="auto-section__title">好友巡查与申请</h4>
                 </div>
-                <div class="auto-split__main">
+                <span
+                  class="auto-pill"
+                  :class="{ 'is-active': countEnabled([settings.automation.friend_steal, settings.automation.friend_help, settings.automation.friend_bad, settings.automation.friend_auto_accept]) > 0 }"
+                >
+                  {{ countEnabled([settings.automation.friend_steal, settings.automation.friend_help, settings.automation.friend_bad, settings.automation.friend_help_protect_dog_only, settings.automation.friend_help_exp_limit, settings.automation.friend_help_protect_dog_ignore_exp_limit, settings.automation.friend_auto_accept]) }}/7
+                </span>
+              </header>
+              <div class="auto-section__body">
+                <section class="auto-group auto-group--first">
+                  <div class="auto-group__title">巡查行为</div>
                   <div class="auto-toggle-grid">
                     <div class="auto-switch-item">
                       <BaseSwitch v-model="settings.automation.friend_steal" label="自动偷菜" />
@@ -1000,39 +1288,35 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
                       <BaseSwitch v-model="settings.automation.friend_help_protect_dog_ignore_exp_limit" label="护主犬经验满仍帮忙" />
                     </div>
                   </div>
-                </div>
-              </section>
+                  <p class="auto-meta">
+                    偷菜静默时段、黑名单与号池分组可在「策略设置」及「好友互动」页管理。
+                  </p>
+                </section>
 
-              <section class="auto-split">
-                <div class="auto-split__aside">
-                  <div class="auto-split__title">
-                    好友申请
-                  </div>
-                </div>
-                <div class="auto-split__main">
+                <section class="auto-group">
+                  <div class="auto-group__title">好友申请</div>
                   <div class="auto-switch-item">
                     <BaseSwitch v-model="settings.automation.friend_auto_accept" label="自动通过好友申请" />
                   </div>
-                  <div v-if="settings.automation.friend_auto_accept" class="auto-child-panel">
-                    <div class="auto-switch-row">
+                  <div class="auto-config-stack" :class="{ 'is-dimmed': !settings.automation.friend_auto_accept }">
+                    <div class="auto-toggle-grid">
                       <div class="auto-switch-item">
-                        <BaseSwitch v-model="settings.autoAcceptRequireOwnLevel" label="不低于自己等级" />
+                        <BaseSwitch v-model="settings.autoAcceptRequireOwnLevel" label="不低于自己等级" :disabled="!settings.automation.friend_auto_accept" />
                       </div>
                       <div class="auto-switch-item">
-                        <BaseSwitch v-model="settings.autoAcceptHarvestStealEnabled" label="开启收偷比过滤（默认 8:1）" />
+                        <BaseSwitch v-model="settings.autoAcceptHarvestStealEnabled" label="开启收偷比过滤（默认 8:1）" :disabled="!settings.automation.friend_auto_accept" />
                       </div>
                     </div>
                     <div class="auto-field-row">
-                      <div class="auto-field auto-field--sm">
-                        <BaseInput v-model.number="settings.autoAcceptFriendMinLevel" label="好友最低等级（0 不限）" type="number" min="0" max="200" />
-                      </div>
-                      <div v-if="settings.autoAcceptHarvestStealEnabled" class="auto-field auto-field--ratio">
+                      <BaseInput v-model.number="settings.autoAcceptFriendMinLevel" label="好友最低等级（0 不限）" type="number" :disabled="!settings.automation.friend_auto_accept" min="0" max="200" />
+                      <div class="auto-ratio-field" :class="{ 'is-dimmed': !settings.autoAcceptHarvestStealEnabled }">
                         <span class="auto-drawer__title">收偷比阈值</span>
                         <div class="auto-ratio-pair">
                           <BaseInput
                             v-model.number="settings.autoAcceptHarvestStealHarvest"
                             label="收获"
                             type="number"
+                            :disabled="!settings.automation.friend_auto_accept || !settings.autoAcceptHarvestStealEnabled"
                             min="0"
                             max="9999"
                             class="auto-ratio-input"
@@ -1042,6 +1326,7 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
                             v-model.number="settings.autoAcceptHarvestStealSteal"
                             label="偷菜"
                             type="number"
+                            :disabled="!settings.automation.friend_auto_accept || !settings.autoAcceptHarvestStealEnabled"
                             min="1"
                             max="9999"
                             class="auto-ratio-input"
@@ -1050,229 +1335,204 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
                       </div>
                     </div>
                   </div>
-                </div>
-              </section>
+                </section>
+              </div>
+            </section>
 
-              <section class="auto-split">
-                <div class="auto-split__aside">
-                  <div class="auto-split__title">
-                    密友自动化
-                  </div>
+            <!-- 列 2：密友互助与自动化 -->
+            <section class="auto-section farm-card">
+              <header class="auto-section__head">
+                <div class="auto-section__identity">
+                  <span class="auto-card__icon auto-card__icon--amber" aria-hidden="true">
+                    <span class="i-carbon-favorite" />
+                  </span>
+                  <h4 class="auto-section__title">密友互助与自动化</h4>
                 </div>
-                <div class="auto-split__main">
+                <span class="auto-pill" :class="{ 'is-active': closeFriendOnlySummary.active }">
+                  {{ closeFriendOnlySummary.text }}
+                </span>
+              </header>
+              <div class="auto-section__body">
+                <section class="auto-group auto-group--first">
+                  <div class="auto-group__title">密友 4 级互助</div>
+                  <div class="auto-toggle-grid">
+                    <div class="auto-switch-item">
+                      <BaseSwitch v-model="settings.automation.friend_close_help_harvest" label="密友 4 级自动帮收" />
+                    </div>
+                    <div class="auto-switch-item">
+                      <BaseSwitch v-model="settings.automation.friend_close_help_plant" label="密友 4 级自动帮种（背包）" />
+                    </div>
+                  </div>
+                  <p class="auto-meta">
+                    好友巡查时自动识别已达 4 级的密友，成熟可帮收，空地将优先使用背包种子代种。
+                  </p>
+                </section>
+
+                <section class="auto-group">
+                  <div class="auto-group__title">密友自动化</div>
                   <div class="auto-switch-item">
                     <BaseSwitch v-model="settings.automation.close_friend_auto_enabled" label="开启密友自动化" />
                   </div>
-                  <div v-if="settings.automation.close_friend_auto_enabled" class="auto-child-panel">
-                    <div class="auto-switch-row">
+                  <div class="auto-config-stack" :class="{ 'is-dimmed': !settings.automation.close_friend_auto_enabled }">
+                    <div class="auto-toggle-grid">
                       <div class="auto-switch-item">
-                        <BaseSwitch v-model="settings.automation.close_friend_auto_claim_reward" label="自动领取密友奖励" />
+                        <BaseSwitch v-model="settings.automation.close_friend_auto_claim_reward" label="自动领取密友奖励" :disabled="!settings.automation.close_friend_auto_enabled" />
                       </div>
                       <div class="auto-switch-item">
-                        <BaseSwitch v-model="settings.automation.close_friend_auto_place_item" label="向选定好友自动放互动道具" />
+                        <BaseSwitch v-model="settings.automation.close_friend_auto_place_item" label="向选定好友放互动道具" :disabled="!settings.automation.close_friend_auto_enabled" />
                       </div>
                     </div>
-                    <div v-if="settings.automation.close_friend_auto_place_item" class="close-friend-targets">
+                    <div class="auto-inline-field" :class="{ 'is-dimmed': !settings.automation.close_friend_auto_place_item }">
                       <BaseInput
                         :model-value="closeFriendGidsText"
                         label="指定好友 GID"
                         autocomplete="off"
                         :spellcheck="false"
+                        :disabled="!settings.automation.close_friend_auto_enabled || !settings.automation.close_friend_auto_place_item"
                         placeholder="输入好友 GID，逗号或空格分隔…"
                         @update:model-value="updateCloseFriendGids"
                       />
                     </div>
-                    <div class="close-friend-grid">
+                    <div class="auto-field-row">
                       <BaseInput
                         v-model.number="settings.automation.close_friend_auto_interval_minutes"
                         label="巡查间隔（分钟）"
                         type="number"
                         inputmode="numeric"
+                        :disabled="!settings.automation.close_friend_auto_enabled"
                         :min="5"
                         :max="1440"
                       />
-                      <template v-if="settings.automation.close_friend_auto_place_item">
-                        <BaseSelect
-                          v-model="settings.automation.close_friend_auto_item_id"
-                          label="使用互动道具"
-                          :options="closeFriendItemOptions"
-                        />
-                        <BaseInput
-                          v-model.number="settings.automation.close_friend_auto_daily_limit"
-                          label="每日自动放置上限（0 不限）"
-                          type="number"
-                          inputmode="numeric"
-                          :min="0"
-                          :max="50"
-                        />
-                        <BaseInput
-                          v-model.number="settings.automation.close_friend_auto_reserve"
-                          label="每种道具库存保留（个）"
-                          type="number"
-                          inputmode="numeric"
-                          :min="0"
-                        />
-                      </template>
+                      <BaseSelect
+                        v-model="settings.automation.close_friend_auto_item_id"
+                        label="使用互动道具"
+                        :disabled="!settings.automation.close_friend_auto_enabled || !settings.automation.close_friend_auto_place_item"
+                        :options="closeFriendItemOptions"
+                      />
+                      <BaseInput
+                        v-model.number="settings.automation.close_friend_auto_daily_limit"
+                        label="每日上限（0 不限）"
+                        type="number"
+                        inputmode="numeric"
+                        :disabled="!settings.automation.close_friend_auto_enabled || !settings.automation.close_friend_auto_place_item"
+                        :min="0"
+                        :max="50"
+                      />
+                      <BaseInput
+                        v-model.number="settings.automation.close_friend_auto_reserve"
+                        label="库存保留（个）"
+                        type="number"
+                        inputmode="numeric"
+                        :disabled="!settings.automation.close_friend_auto_enabled || !settings.automation.close_friend_auto_place_item"
+                        :min="0"
+                      />
                     </div>
                     <p class="auto-meta">
-                      已选定 <strong>{{ closeFriendTargetCount }}</strong> 位好友，只处理指定好友并校验本周亲密度额度与库存保留；留空好友 GID 时不放道具。
+                      已选定 <strong>{{ closeFriendTargetCount }}</strong> 位好友，校验本周亲密度额度与库存保留；留空 GID 时不放道具。
                     </p>
                   </div>
-                </div>
-              </section>
-            </template>
-
-            <!-- 5. 神秘商人 -->
-            <template v-else-if="activeFarmModule === 'mystery'">
-              <section class="auto-split auto-split--first">
-                <div class="auto-split__aside">
-                  <div class="auto-split__title">
-                    购买与提醒
-                  </div>
-                </div>
-                <div class="auto-split__main">
-                  <div class="auto-switch-row">
-                    <div class="auto-switch-item">
-                      <BaseSwitch v-model="settings.automation.mystery_shop_auto_buy" label="自动购买" />
-                    </div>
-                    <div class="auto-switch-item">
-                      <BaseSwitch v-model="settings.automation.mystery_shop_arrival_notify" label="到货提醒" />
-                    </div>
-                    <div class="auto-switch-item">
-                      <BaseSwitch
-                        v-model="settings.automation.mystery_shop_purchase_notify"
-                        label="购买提醒"
-                        :disabled="!settings.automation.mystery_shop_auto_buy"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              <section v-if="settings.automation.mystery_shop_auto_buy" class="auto-split">
-                <div class="auto-split__aside">
-                  <div class="auto-split__title">
-                    筛选与货币
-                  </div>
-                </div>
-                <div class="auto-split__main">
-                  <div class="auto-checks-block">
-                    <div class="auto-drawer__title">
-                      商品类型
-                    </div>
-                    <NCheckboxGroup v-model:value="mysteryShopBuyTypes">
-                      <div class="auto-land-checks">
-                        <NCheckbox v-for="option in MYSTERY_SHOP_BUY_TYPE_OPTIONS" :key="option.value" :value="option.value">
-                          {{ option.label }}
-                        </NCheckbox>
-                      </div>
-                    </NCheckboxGroup>
-                  </div>
-
-                  <template v-if="mysteryShopBuyTypes.includes('seed')">
-                    <div class="auto-checks-block">
-                      <div class="auto-drawer__title">
-                        种子星级筛选
-                      </div>
-                      <NCheckboxGroup v-model:value="mysteryShopSeedTiers">
-                        <div class="auto-land-checks">
-                          <NCheckbox v-for="tier in MYSTERY_SHOP_SEED_TIER_OPTIONS" :key="tier.value" :value="tier.value">
-                            {{ tier.label }}
-                          </NCheckbox>
-                        </div>
-                      </NCheckboxGroup>
-                    </div>
-
-                    <div class="auto-field auto-field--lg">
-                      <BaseInput
-                        :model-value="mysteryShopSeedIdsText"
-                        label="指定种子 ID（可选，逗号或空格分隔）"
-                        autocomplete="off"
-                        :spellcheck="false"
-                        placeholder="例如：20017, 29007…"
-                        @update:model-value="updateMysteryShopSeedIds"
-                      />
-                      <p class="auto-meta">
-                        填写后仅购买指定种子；留空按上方星级自动匹配。
-                      </p>
-                    </div>
-                  </template>
-
-                  <div class="auto-currency-row">
-                    <span class="auto-drawer__title">允许使用的货币</span>
-                    <div class="auto-currency-pills">
-                      <button
-                        v-for="item in mysteryCurrencyOptions"
-                        :key="item.key"
-                        type="button"
-                        class="auto-currency-pill"
-                        :class="{ 'is-active': !!settings.automation[item.key] }"
-                        :aria-pressed="!!settings.automation[item.key]"
-                        @click="settings.automation[item.key] = !settings.automation[item.key]"
-                      >
-                        <span :class="settings.automation[item.key] ? 'i-carbon-checkmark' : 'i-carbon-add'" aria-hidden="true" />
-                        {{ item.label }}
-                      </button>
-                    </div>
-                  </div>
-
-                  <p class="auto-meta">
-                    {{ mysteryShopSummary }}
-                  </p>
-                </div>
-              </section>
-            </template>
-
-            <!-- 6. 稀有商店 -->
-            <template v-else-if="activeFarmModule === 'rare'">
-              <div class="auto-parent-block">
-                <div class="auto-switch-item">
-                  <BaseSwitch v-model="settings.automation.rare_shop_auto_buy" label="自动购买（金币）" />
-                </div>
-                <div v-if="settings.automation.rare_shop_auto_buy" class="auto-child-panel">
-                  <div class="auto-switch-item">
-                    <BaseSwitch v-model="settings.automation.rare_shop_only_uncollected" label="仅购买超变图鉴待解锁种子" />
-                  </div>
-                  <div class="auto-field auto-field--md">
-                    <BaseInput
-                      v-model.number="settings.automation.rare_shop_daily_gold"
-                      type="number"
-                      inputmode="numeric"
-                      :min="0"
-                      :max="1000000000"
-                      label="每日金币预算（0 不限制）"
-                    />
-                  </div>
-                </div>
+                </section>
               </div>
-            </template>
+            </section>
 
-            <!-- 7. 烟花互动 -->
-            <template v-else-if="activeFarmModule === 'firework'">
-              <FireworkSettings v-model="settings.automation" embedded />
-            </template>
+            <!-- 列 3：烟花与大小号联动 -->
+            <section class="auto-section farm-card">
+              <header class="auto-section__head">
+                <div class="auto-section__identity">
+                  <span class="auto-card__icon auto-card__icon--blue" aria-hidden="true">
+                    <span class="i-carbon-connection-signal" />
+                  </span>
+                  <h4 class="auto-section__title">{{ hasHarvestLinkSlot ? '烟花与大小号联动' : '烟花互动' }}</h4>
+                </div>
+                <span class="auto-pill" :class="{ 'is-active': fireworkLinkSummary.active }">
+                  {{ fireworkLinkSummary.text }}
+                </span>
+              </header>
+              <div class="auto-section__body">
+                <section class="auto-group auto-group--first">
+                  <div class="auto-group__title">烟花互动</div>
+                  <FireworkSettings v-model="settings.automation" embedded />
+                </section>
 
-            <!-- 8. 大小号联动 -->
-            <template v-else-if="activeFarmModule === 'harvest-link'">
-              <slot name="harvest-link" />
-            </template>
+                <section v-if="hasHarvestLinkSlot" class="auto-group">
+                  <div class="auto-group__title">大小号联动</div>
+                  <slot name="harvest-link" />
+                </section>
+              </div>
+            </section>
           </template>
-        </div>
-      </section>
+
+          <!-- 3. 宠物托管：看护与喂食 | 旅行总控与出游 | 携带物资与同游 -->
+          <template v-else-if="activeFarmModule === 'pet'">
+            <!-- 列 1：宠物看护与自动喂食 -->
+            <PetCareAutoSettings
+              v-model="settings.automation"
+              :account-id="accountId"
+              :connected="connected"
+            />
+
+            <!-- 列 2：旅行总控与出游 -->
+            <section class="auto-section farm-card">
+              <header class="auto-section__head">
+                <div class="auto-section__identity">
+                  <span class="auto-card__icon auto-card__icon--teal" aria-hidden="true">
+                    <span class="i-carbon-compass" />
+                  </span>
+                  <h4 class="auto-section__title">旅行总控与出游</h4>
+                </div>
+                <span class="auto-pill" :class="{ 'is-active': travelSummary.active }">
+                  {{ travelSummary.text }}
+                </span>
+              </header>
+              <div class="auto-section__body">
+                <TravelAutoSettings
+                  v-model="settings.automation"
+                  section="core"
+                  :account-id="accountId"
+                  :connected="connected"
+                />
+              </div>
+            </section>
+
+            <!-- 列 3：携带物资与同游 -->
+            <section class="auto-section farm-card">
+              <header class="auto-section__head">
+                <div class="auto-section__identity">
+                  <span class="auto-card__icon auto-card__icon--amber" aria-hidden="true">
+                    <span class="i-carbon-gift" />
+                  </span>
+                  <h4 class="auto-section__title">携带物资与同游</h4>
+                </div>
+                <span class="auto-pill" :class="{ 'is-active': travelPackSummary.active }">
+                  {{ travelPackSummary.text }}
+                </span>
+              </header>
+              <div class="auto-section__body">
+                <TravelAutoSettings
+                  v-model="settings.automation"
+                  section="pack"
+                  :account-id="accountId"
+                  :connected="connected"
+                />
+              </div>
+            </section>
+          </template>
+        </template>
+      </div>
     </div>
 
     <SettingsSaveBar v-if="!hideSave">
       <BaseButton
         v-if="canSaveAll"
         variant="secondary"
-        size="sm"
+        size="md"
         :loading="savingAll"
         :disabled="saving || savingAll"
         @click="emit('saveAll')"
       >
         保存到所有账号
       </BaseButton>
-      <BaseButton variant="primary" size="sm" :loading="saving" @click="emit('save')">
+      <BaseButton variant="primary" size="md" :loading="saving" @click="emit('save')">
         保存自动控制
       </BaseButton>
     </SettingsSaveBar>
@@ -1291,247 +1551,298 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
   min-width: 0;
 }
 
-/* ==================== 方案 B：全宽对齐左目录 + 右分段对照表 ==================== */
 .auto-workbench {
-  display: grid;
-  grid-template-columns: 204px minmax(0, 1fr);
-  align-items: start;
-  gap: 18px;
-  min-width: 0;
-}
-
-.auto-sidebar {
-  position: sticky;
-  top: 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
   min-width: 0;
 }
 
-.auto-rail {
+/* ==================== 顶部精简大类栏 + 右侧定时暂停条 ==================== */
+.auto-toolbar {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 6px;
-  border: 1px solid var(--ui-border);
-  border-radius: 14px;
-  background: var(--ui-surface-solid);
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 14px;
   min-width: 0;
 }
 
-.auto-rail-footer {
+.auto-nav-scroll {
   min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.auto-rail__item {
-  position: relative;
-  display: flex;
+.auto-nav-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.auto-nav {
+  display: inline-flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 8px 9px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--ui-ink);
-  text-align: left;
-  cursor: pointer;
-  touch-action: manipulation;
-  transition:
-    background-color 0.14s ease,
-    border-color 0.14s ease;
+  gap: 3px;
 }
 
-.auto-rail__item:hover:not(.is-selected) {
-  background: color-mix(in srgb, var(--ui-bg-soft) 80%, transparent);
+.auto-nav__item {
+  height: 34px !important;
+  padding: 0 14px !important;
+  gap: 6px !important;
 }
 
-.auto-rail__item:focus-visible {
-  outline: 2px solid var(--ui-primary);
-  outline-offset: -2px;
-}
-
-.auto-rail__item.is-selected {
-  border-color: color-mix(in srgb, var(--ui-primary) 28%, var(--ui-border));
-  background: color-mix(in srgb, var(--ui-primary) 8%, var(--ui-surface-solid));
-}
-
-.auto-rail__item.is-selected::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 7px;
-  bottom: 7px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--ui-primary);
-}
-
-.auto-rail__icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  display: grid;
-  place-items: center;
+.auto-nav__icon {
+  width: 17px;
+  height: 17px;
   flex: none;
-  font-size: 15px;
+  object-fit: contain;
 }
 
-.auto-rail__text {
+.auto-nav__title {
+  font-size: 13px;
+  font-weight: var(--fw-600);
+  white-space: nowrap;
+}
+
+.auto-nav__count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ui-bg-soft);
+  color: var(--ui-muted);
+  font-size: 11px;
+  font-weight: var(--fw-600);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.auto-nav__count.is-active {
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+}
+
+.auto-toolbar__pause {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.auto-toolbar__pause :deep(.pause-dock) {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 5px 10px 5px 12px;
+  min-height: 44px;
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  background: var(--glass-card);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+}
+
+.auto-toolbar__pause :deep(.pause-dock__head) {
+  gap: 6px;
+}
+
+.auto-toolbar__pause :deep(.pause-dock__state) {
+  margin-left: 2px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ui-bg-soft);
+}
+
+.auto-toolbar__pause :deep(.pause-dock__picker) {
+  flex-basis: 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.auto-toolbar__pause :deep(.pause-dock__picker > :first-child) {
+  flex: 1 1 200px;
+}
+
+.auto-toolbar__pause :deep(.pause-dock__picker > :last-child) {
+  width: auto !important;
+  flex: none;
+}
+
+/* ==================== 三列均衡卡片网格（与账户安全页保持同一响应体系） ==================== */
+.auto-grid-3 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .auto-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .auto-grid-3 > :nth-child(3):last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1600px) {
+  .auto-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .auto-grid-3 > :nth-child(3):last-child {
+    grid-column: auto;
+  }
+}
+
+.auto-section {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  height: 100%;
   min-width: 0;
-  flex: 1;
-}
-
-.auto-rail__title {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--ui-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.auto-rail__badge {
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.25;
-  color: var(--ui-muted);
-  font-variant-numeric: tabular-nums;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.auto-rail__badge.is-active {
-  color: var(--ui-primary);
-  font-weight: 600;
-}
-
-/* 右侧详情画布：满宽齐平，内部按「左说明 + 右紧凑控件」分带排布 */
-.auto-detail {
-  min-width: 0;
-  padding: 20px 24px 24px;
-  border-radius: 16px;
+  padding: 16px 18px 18px;
+  border-radius: var(--ui-radius-card);
   container-type: inline-size;
 }
 
-.auto-detail__head {
+.auto-section__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 14px;
-  padding-bottom: 16px;
+  gap: 8px 12px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--ui-border);
 }
 
-.auto-detail__identity {
+.auto-section__identity {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 
-.auto-detail__title {
+.auto-section__title {
   margin: 0;
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: var(--fw-650);
+  letter-spacing: -0.2px;
   line-height: 1.3;
   color: var(--ui-ink);
 }
 
-.auto-detail__sub {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  line-height: 1.4;
-  color: var(--ui-muted);
-}
-
-.auto-detail__body {
+.auto-section__body {
   display: flex;
   flex-direction: column;
-  padding-top: 14px;
+  flex: 1 1 auto;
+  padding-top: 12px;
   min-width: 0;
 }
 
-/* ==================== 左说明 + 右紧凑控件 分带 ==================== */
-.auto-split {
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
-  gap: 10px 20px;
-  padding: 16px 0;
+.auto-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 0;
   border-top: 1px solid var(--ui-border);
-  align-items: start;
+  min-width: 0;
+  transition: opacity 0.16s ease;
 }
 
-.auto-split--first {
+.auto-group--first {
   padding-top: 2px;
   border-top: none;
 }
 
-.auto-split__aside {
-  min-width: 0;
-  padding-top: 2px;
+.auto-group:last-child {
+  padding-bottom: 0;
 }
 
-.auto-split__title {
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--ui-ink);
-  line-height: 1.35;
-}
-
-.auto-split__desc {
-  margin: 4px 0 0;
-  font-size: 12px;
-  line-height: 1.45;
+.auto-group__title {
+  font-size: 12.5px;
+  font-weight: var(--fw-650);
   color: var(--ui-muted);
+  line-height: 1.3;
 }
 
-.auto-split__main {
+.auto-config-stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
+  transition: opacity 0.16s ease;
+}
+
+.auto-subcard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ui-surface-soft) 55%, transparent);
   min-width: 0;
 }
 
-/* 桌面端开关：紧贴文字左侧 10px，固定舒适 3 列节奏，2K 下不散乱 */
-.auto-toggle-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  max-width: 860px;
-  gap: 6px 20px;
+.auto-inline-field {
+  min-width: 0;
+  transition: opacity 0.16s ease;
 }
 
-.auto-switch-row {
+.is-dimmed {
+  opacity: 0.52;
+}
+
+/* 列内自适应 2 列开关网格，窄容器自动转 1 列，填满列宽无冗余留白 */
+.auto-toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+
+.auto-toggle-grid--triple {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.auto-toggle-stack {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 28px;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auto-pair-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 10px 12px;
 }
 
 .auto-switch-item {
   display: flex;
   align-items: center;
-  min-height: 36px;
+  width: 100%;
+  min-height: 38px;
   min-width: 0;
+  padding: 6px 11px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--ui-surface-soft);
+  transition: opacity 0.16s ease;
 }
 
 .auto-switch-item :deep(.base-switch) {
-  width: auto;
-  flex-direction: row;
-  justify-content: flex-start;
-  gap: 10px;
+  width: 100%;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .auto-switch-item :deep(.base-switch__label) {
-  font-size: 13.5px;
-  line-height: 1.4;
+  font-size: 13px;
+  line-height: 1.35;
   text-align: left;
 }
 
@@ -1539,54 +1850,22 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.auto-child-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-left: 14px;
-  border-left: 2px solid color-mix(in srgb, var(--ui-primary) 35%, var(--ui-border));
-}
-
-.auto-field-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px 18px;
-}
-
-.auto-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   min-width: 0;
 }
 
-.auto-field--sm {
-  flex: 1 1 180px;
-  max-width: 220px;
-}
-
-.auto-field--md {
-  flex: 1 1 220px;
-  max-width: 280px;
-}
-
-.auto-field--lg {
-  flex: 1 1 280px;
-  max-width: 480px;
-}
-
-.auto-field--ratio {
-  flex: 1 1 220px;
-  max-width: 280px;
+.auto-field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 10px 12px;
+  transition: opacity 0.16s ease;
 }
 
 .auto-checks-block {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  transition: opacity 0.16s ease;
 }
 
 .auto-drawer__title {
@@ -1598,7 +1877,15 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
 .auto-land-checks {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 20px;
+  gap: 8px 14px;
+}
+
+.auto-ratio-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  transition: opacity 0.16s ease;
 }
 
 .auto-ratio-pair {
@@ -1624,7 +1911,7 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: 8px 12px;
 }
 
 .auto-currency-pills {
@@ -1664,9 +1951,9 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
 }
 
 .auto-currency-pill.is-active {
-  border-color: color-mix(in srgb, var(--ui-primary) 45%, transparent);
-  background: var(--ui-primary-soft);
-  color: var(--ui-primary);
+  border-color: var(--ui-selected-border);
+  background: var(--ui-selected-bg);
+  color: var(--ui-selected-ink);
 }
 
 .auto-meta {
@@ -1684,12 +1971,13 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
 
 /* ==================== 图标与状态胶囊 ==================== */
 .auto-card__icon {
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
   flex: none;
   display: grid;
   place-items: center;
   border-radius: 9px;
+  font-size: 16px;
 }
 
 .auto-card__icon--green {
@@ -1760,106 +2048,87 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
   background: var(--ui-primary-soft);
 }
 
-.close-friend-targets {
-  max-width: 560px;
-}
-
-.close-friend-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 220px));
-  gap: 12px 16px;
-}
-
-@media (max-width: 760px) {
-  .close-friend-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.auto-currency-pill:disabled {
+  cursor: not-allowed;
 }
 
 /* ==================== 响应式断点 ==================== */
-@container (max-width: 720px) {
-  .auto-split {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
+@container (max-width: 540px) {
+  .auto-toggle-grid--triple {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 1120px) and (min-width: 900px) {
-  .auto-workbench {
-    grid-template-columns: 184px minmax(0, 1fr);
-    gap: 14px;
-  }
-
-  .auto-detail {
-    padding: 18px 20px 20px;
-  }
-}
-
-/* 平板与移动端（<= 899px）：左目录平滑变为顶部横向可滑胶囊条 */
-@media (max-width: 899px) {
-  .auto-workbench {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-
-  .auto-sidebar {
-    position: static;
-    gap: 10px;
-  }
-
-  .auto-rail {
-    flex-direction: row;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
-    gap: 6px;
-    padding: 6px;
-    scrollbar-width: none;
-  }
-
-  .auto-rail::-webkit-scrollbar {
-    display: none;
-  }
-
-  .auto-rail__item {
-    width: auto;
-    flex: 0 0 auto;
-    scroll-snap-align: start;
-    padding: 7px 11px;
-    gap: 7px;
-  }
-
-  .auto-rail__item.is-selected::before {
-    display: none;
-  }
-
-  .auto-rail__icon {
-    width: 24px;
-    height: 24px;
-    font-size: 14px;
-    border-radius: 6px;
-  }
-
-  .auto-rail__text {
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .auto-detail {
-    padding: 16px;
-    border-radius: 14px;
-  }
-}
-
-/* 移动端（<= 639px，iPhone 14）：iOS 风格单列 44px 右置拇指开关，触控顺手无拥挤 */
-@media (max-width: 639px) {
+@container (max-width: 440px) {
   .auto-toggle-grid,
-  .auto-switch-row {
-    display: flex;
+  .auto-toggle-grid--triple,
+  .auto-pair-grid,
+  .auto-field-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 1024–1599px 时第 3 张跨满两列，内部有 2 个分组时自动双栏并排，避免横向留白 */
+@media (min-width: 1024px) and (max-width: 1599px) {
+  .auto-grid-3 > :nth-child(3):last-child .auto-section__body:has(> .auto-group + .auto-group) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 20px;
+    align-items: start;
+  }
+
+  .auto-grid-3 > :nth-child(3):last-child .auto-section__body:has(> .auto-group + .auto-group) > .auto-group {
+    padding: 2px 0 0;
+    border-top: none;
+  }
+
+  .auto-grid-3 > :nth-child(3):last-child .auto-section__body:has(> .auto-group + .auto-group) > .auto-group + .auto-group {
+    padding-left: 20px;
+    border-left: 1px solid var(--ui-border);
+  }
+}
+
+@media (max-width: 639px) {
+  .auto-toolbar {
     flex-direction: column;
     align-items: stretch;
-    max-width: none;
+  }
+
+  .auto-nav-scroll {
+    overflow: visible;
+  }
+
+  .auto-nav {
+    display: flex;
+    width: 100%;
+    padding: 3px;
+  }
+
+  .auto-nav__item {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 36px !important;
+    padding: 0 8px !important;
+    justify-content: center !important;
+  }
+
+  .auto-nav__count {
+    display: none;
+  }
+
+  .auto-toolbar__pause :deep(.pause-dock) {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .auto-section {
+    padding: 14px;
+    border-radius: 16px;
+  }
+
+  .auto-toggle-grid {
+    display: flex;
+    flex-direction: column;
     gap: 0;
     border: 1px solid var(--ui-border);
     border-radius: 10px;
@@ -1869,6 +2138,8 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
   .auto-switch-item {
     min-height: 44px;
     padding: 8px 12px;
+    border: none;
+    border-radius: 0;
     background: var(--ui-surface-solid);
   }
 
@@ -1876,24 +2147,17 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
     border-top: 1px solid var(--ui-border);
   }
 
-  .auto-split__main > .auto-switch-item,
-  .auto-parent-block > .auto-switch-item,
-  .auto-child-panel > .auto-switch-item {
+  .auto-switch-item--single {
+    align-self: stretch;
     border: 1px solid var(--ui-border);
     border-radius: 10px;
   }
 
-  .auto-switch-item :deep(.base-switch) {
-    width: 100%;
-    flex-direction: row-reverse;
-    justify-content: space-between;
+  .auto-field-row {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .auto-field--sm,
-  .auto-field--md,
-  .auto-field--lg,
-  .auto-field--ratio {
-    width: 100%;
+  .auto-wide-input {
     max-width: none;
   }
 
@@ -1905,7 +2169,6 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .auto-rail__item,
   .auto-currency-pill {
     transition: none;
   }

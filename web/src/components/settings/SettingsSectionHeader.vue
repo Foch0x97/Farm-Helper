@@ -25,19 +25,24 @@ defineProps<{ title: string, icon: string, description?: string, titleId?: strin
 .settings-section-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 18px;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+:global(.feature-surface) > .settings-section-header {
+  margin-bottom: 0;
 }
 .settings-section-header__heading {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
+  flex: 1 1 200px;
   min-width: 0;
 }
 .settings-section-header__icon {
   flex: none;
+  margin-top: 2px;
   width: 20px;
   height: 20px;
   color: var(--ui-primary);
@@ -45,15 +50,15 @@ defineProps<{ title: string, icon: string, description?: string, titleId?: strin
 .settings-section-header h3 {
   margin: 0;
   color: var(--ui-ink);
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 600;
+  font-size: var(--text-heading, 15px);
+  line-height: 22px;
+  font-weight: var(--fw-600);
 }
 .settings-section-header p {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   color: var(--ui-muted);
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: var(--text-caption, 12px);
+  line-height: 1.45;
 }
 .settings-section-header__actions {
   display: flex;

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="padG" x1="10" y1="40" x2="54" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#69cc7e"/>
+      <stop offset="1" stop-color="#2e8b57"/>
+    </linearGradient>
+    <linearGradient id="petalG" x1="18" y1="14" x2="46" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffc1d6"/>
+      <stop offset="1" stop-color="#ee6f9c"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="32" cy="46" rx="23" ry="9" fill="url(#padG)" stroke="#1d5b39" stroke-width="2.4"/>
+  <path d="M18 42 C13 33 17 24 26 26 C26 32 28 39 32 43 Z" fill="url(#petalG)" stroke="#9e2f5b" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M46 42 C51 33 47 24 38 26 C38 32 36 39 32 43 Z" fill="url(#petalG)" stroke="#9e2f5b" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M32 13 C39 21 41 33 32 44 C23 33 25 21 32 13 Z" fill="#ffd9e6" stroke="#9e2f5b" stroke-width="2.4" stroke-linejoin="round"/>
+  <circle cx="32" cy="36" r="4" fill="#ffd95a" stroke="#9a6408" stroke-width="1.8"/>
+</svg>

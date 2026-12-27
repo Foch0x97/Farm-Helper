@@ -12,7 +12,7 @@ const DEFAULT_API_CALL_TIMEOUT_MS = 10000;
 // 好友列表只读缓存或拉一次名单，给的余量少一些。
 const API_CALL_TIMEOUTS_MS: Record<string, number> = {
     getTravelActivity: 90000, getTravelPass: 60000, placeTravelItem: 60000, purchaseRareShop: 60000, refreshRareShop: 30000, readNextRankingCareers: 60000, getCloseFriendOverview: 60000,
-    clearRanchIllustratedNew: 40000,
+    clearRanchIllustratedNew: 40000, getRanchState: 40000, useItem: 40000, setItemsLocked: 40000, purchaseMallProduct: 40000,
 };
 
 interface WorkerManagerOptions {
@@ -174,7 +174,6 @@ function createWorkerManager(options: WorkerManagerOptions) {
                 accountId: String(account.id), accountKey: accountSessionKey(account), sessionId,
                 platform: account.platform,
                 yybScan: isYybScan?.(String(account.id)) || false,
-                systemTimeZone: initialConfigSnapshot.systemTimeZone,
                 systemServerUrl: initialConfigSnapshot.systemServerUrl,
                 systemClientVersion: initialConfigSnapshot.systemClientVersion,
                 systemWxClientVersion: initialConfigSnapshot.systemWxClientVersion,

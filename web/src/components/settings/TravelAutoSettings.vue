@@ -27,9 +27,10 @@ import {
   travelToyEffectTag,
 } from '@/utils/travel-automation'
 
-const { accountId, connected } = defineProps<{
+const { accountId, connected, section = 'all' } = defineProps<{
   accountId: string
   connected: boolean
+  section?: 'all' | 'core' | 'pack'
 }>()
 
 const automation = defineModel<Record<string, any>>({ required: true })
@@ -263,9 +264,9 @@ const buyCurrencySwitches = [
 </script>
 
 <template>
-  <div class="travel-auto">
+  <div class="travel-auto" :class="{ 'travel-auto--column': section !== 'all' }">
     <!-- 1. 总控与配方预览 -->
-    <section class="travel-split travel-split--first">
+    <section v-if="section === 'all' || section === 'core'" class="travel-split travel-split--first">
       <div class="travel-split__aside">
         <div class="travel-split__title">
           巡查总控
@@ -278,11 +279,11 @@ const buyCurrencySwitches = [
             <BaseSwitch v-model="automation.travel_auto_enabled" label="开启宠物旅行自动巡查" />
           </div>
           <div class="travel-switch-item">
-            <BaseSwitch v-model="departEnabled" label="自动派遣宠物出发（关闭仅领奖）" />
+            <BaseSwitch v-model="departEnabled" label="自动派遣出发（关仅领奖）" />
           </div>
         </div>
 
-        <div v-if="departEnabled" class="travel-recipe" aria-live="polite">
+        <div class="travel-recipe" :class="{ 'is-dimmed': !departEnabled }" aria-live="polite">
           <div class="travel-recipe__bar">
             <span class="travel-recipe__title">下次出发配方预览</span>
             <span class="travel-recipe__duration">基础 {{ baseDurationText }}</span>
@@ -362,7 +363,7 @@ const buyCurrencySwitches = [
     </section>
 
     <!-- 2. 出游宠物 -->
-    <section v-if="departEnabled" class="travel-split">
+    <section v-if="section === 'all' || section === 'core'" class="travel-split" :class="{ 'is-dimmed': !departEnabled }">
       <div class="travel-split__aside">
         <div class="travel-split__title">
           出游宠物
@@ -375,20 +376,21 @@ const buyCurrencySwitches = [
             <BaseSelect
               v-model="dogStrategy"
               label="选宠策略"
+              :disabled="!departEnabled"
               :options="[...TRAVEL_DOG_STRATEGY_OPTIONS]"
             />
           </div>
           <div class="travel-field travel-field--switch-inline">
-            <BaseSwitch v-model="automation.travel_auto_guard_swap" label="允许收回看护犬出发" />
+            <BaseSwitch v-model="automation.travel_auto_guard_swap" label="允许收回看护犬出发" :disabled="!departEnabled" />
           </div>
-          <div v-if="automation.travel_auto_guard_swap" class="travel-field travel-field--stepper">
+          <div class="travel-field travel-field--stepper" :class="{ 'is-dimmed': !departEnabled || !automation.travel_auto_guard_swap }">
             <span class="travel-field__label">成熟前保护（分）</span>
             <div class="travel-stepper-wrap">
               <div class="travel-stepper">
                 <button
                   type="button"
                   class="travel-stepper__btn"
-                  :disabled="guardProtectMin <= 0"
+                  :disabled="!departEnabled || !automation.travel_auto_guard_swap || guardProtectMin <= 0"
                   aria-label="减少保护分钟数"
                   @click="guardProtectMin = Math.max(0, guardProtectMin - 10)"
                 >
@@ -401,13 +403,14 @@ const buyCurrencySwitches = [
                   autocomplete="off"
                   min="0"
                   max="180"
+                  :disabled="!departEnabled || !automation.travel_auto_guard_swap"
                   aria-label="作物临近成熟保护分钟数"
                   class="travel-stepper__input"
                 >
                 <button
                   type="button"
                   class="travel-stepper__btn"
-                  :disabled="guardProtectMin >= 180"
+                  :disabled="!departEnabled || !automation.travel_auto_guard_swap || guardProtectMin >= 180"
                   aria-label="增加保护分钟数"
                   @click="guardProtectMin = Math.min(180, guardProtectMin + 10)"
                 >
@@ -423,7 +426,7 @@ const buyCurrencySwitches = [
           <div class="travel-order-pane__bar">
             <span class="travel-order-pane__title">出游宠物优先顺序</span>
             <div class="travel-order-pane__switch">
-              <BaseSwitch v-model="automation.travel_auto_dog_strict" label="仅派列表内宠物" />
+              <BaseSwitch v-model="automation.travel_auto_dog_strict" label="仅派列表内宠物" :disabled="!departEnabled" />
             </div>
           </div>
           <TravelPetPriority
@@ -438,7 +441,7 @@ const buyCurrencySwitches = [
     </section>
 
     <!-- 3. 携带食物 -->
-    <section v-if="departEnabled" class="travel-split">
+    <section v-if="section === 'all' || section === 'pack'" class="travel-split" :class="{ 'travel-split--first': section === 'pack', 'is-dimmed': !departEnabled }">
       <div class="travel-split__aside">
         <div class="travel-split__title">
           携带食物
@@ -451,6 +454,7 @@ const buyCurrencySwitches = [
             <BaseSelect
               v-model="foodStrategy"
               label="食物策略"
+              :disabled="!departEnabled"
               :options="[...TRAVEL_FOOD_STRATEGY_OPTIONS]"
             />
           </div>
@@ -462,7 +466,7 @@ const buyCurrencySwitches = [
                 <button
                   type="button"
                   class="travel-stepper__btn"
-                  :disabled="foodCount <= 1"
+                  :disabled="!departEnabled || foodCount <= 1"
                   aria-label="减少食物份数"
                   @click="foodCount = Math.max(1, foodCount - 1)"
                 >
@@ -475,13 +479,14 @@ const buyCurrencySwitches = [
                   autocomplete="off"
                   min="1"
                   max="9"
+                  :disabled="!departEnabled"
                   aria-label="单趟携带食物份数"
                   class="travel-stepper__input"
                 >
                 <button
                   type="button"
                   class="travel-stepper__btn"
-                  :disabled="foodCount >= 9"
+                  :disabled="!departEnabled || foodCount >= 9"
                   aria-label="增加食物份数"
                   @click="foodCount = Math.min(9, foodCount + 1)"
                 >
@@ -496,6 +501,7 @@ const buyCurrencySwitches = [
             <BaseSelect
               v-model="foodShortage"
               label="库存不足份数时"
+              :disabled="!departEnabled"
               :options="[...TRAVEL_FOOD_SHORTAGE_OPTIONS]"
             />
           </div>
@@ -556,31 +562,34 @@ const buyCurrencySwitches = [
 
         <div class="travel-subblock">
           <div class="travel-switch-item">
-            <BaseSwitch v-model="automation.travel_auto_buy_food" label="库存不足时自动购买目标旅行食物" />
+            <BaseSwitch v-model="automation.travel_auto_buy_food" label="库存不足时自动购买目标旅行食物" :disabled="!departEnabled" />
           </div>
-          <div v-if="automation.travel_auto_buy_food" class="travel-child-panel">
-            <div class="travel-currency-bar">
-              <span class="travel-currency-bar__label">允许消耗币种</span>
-              <div class="travel-currency-pills">
-                <button
-                  v-for="item in buyCurrencySwitches"
-                  :key="item.key"
-                  type="button"
-                  class="travel-currency-pill"
-                  :class="{ 'is-active': !!automation[item.key] }"
-                  :aria-pressed="!!automation[item.key]"
-                  @click="automation[item.key] = !automation[item.key]"
-                >
-                  <span :class="automation[item.key] ? 'i-carbon-checkmark' : 'i-carbon-add'" aria-hidden="true" />
-                  {{ item.label }}
-                </button>
-              </div>
+          <div class="travel-currency-bar" :class="{ 'is-dimmed': !departEnabled || !automation.travel_auto_buy_food }">
+            <span class="travel-currency-bar__label">允许消耗币种</span>
+            <div class="travel-currency-pills">
+              <button
+                v-for="item in buyCurrencySwitches"
+                :key="item.key"
+                type="button"
+                class="travel-currency-pill"
+                :class="{ 'is-active': !!automation[item.key] }"
+                :disabled="!departEnabled || !automation.travel_auto_buy_food"
+                :aria-pressed="!!automation[item.key]"
+                @click="automation[item.key] = !automation[item.key]"
+              >
+                <span :class="automation[item.key] ? 'i-carbon-checkmark' : 'i-carbon-add'" aria-hidden="true" />
+                {{ item.label }}
+              </button>
             </div>
+          </div>
+          <div v-if="section !== 'all' || automation.travel_auto_buy_food" class="travel-budget-box">
             <SpendingLimitsForm
               v-model:enabled="automation.travel_auto_budget_enabled"
               v-model:limits="automation.travel_auto_limits"
               v-model:reserves="automation.travel_auto_reserves"
               :currencies="[{ id: '1001', name: '金币' }, { id: '1002', name: '点券' }, { id: '1004', name: '钻石' }]"
+              :compact="section !== 'all'"
+              :disabled="!departEnabled || !automation.travel_auto_buy_food"
             />
           </div>
         </div>
@@ -588,7 +597,7 @@ const buyCurrencySwitches = [
     </section>
 
     <!-- 4. 携带玩具 -->
-    <section v-if="departEnabled" class="travel-split">
+    <section v-if="section === 'all' || section === 'pack'" class="travel-split" :class="{ 'is-dimmed': !departEnabled }">
       <div class="travel-split__aside">
         <div class="travel-split__title">
           携带玩具
@@ -601,17 +610,18 @@ const buyCurrencySwitches = [
             <BaseSelect
               v-model="toyStrategy"
               label="玩具策略"
+              :disabled="!departEnabled"
               :options="[...TRAVEL_TOY_STRATEGY_OPTIONS]"
             />
           </div>
-          <div v-if="toyStrategy !== 'none'" class="travel-field travel-field--stepper">
+          <div class="travel-field travel-field--stepper" :class="{ 'is-dimmed': !departEnabled || toyStrategy === 'none' }">
             <span class="travel-field__label">每种库存保留</span>
             <div class="travel-stepper-wrap">
               <div class="travel-stepper">
                 <button
                   type="button"
                   class="travel-stepper__btn"
-                  :disabled="toyReserve <= 0"
+                  :disabled="!departEnabled || toyStrategy === 'none' || toyReserve <= 0"
                   aria-label="减少玩具保留数量"
                   @click="toyReserve = Math.max(0, toyReserve - 1)"
                 >
@@ -624,13 +634,14 @@ const buyCurrencySwitches = [
                   autocomplete="off"
                   min="0"
                   max="99"
+                  :disabled="!departEnabled || toyStrategy === 'none'"
                   aria-label="每种玩具库存保留数量"
                   class="travel-stepper__input"
                 >
                 <button
                   type="button"
                   class="travel-stepper__btn"
-                  :disabled="toyReserve >= 99"
+                  :disabled="!departEnabled || toyStrategy === 'none' || toyReserve >= 99"
                   aria-label="增加玩具保留数量"
                   @click="toyReserve = Math.min(99, toyReserve + 1)"
                 >
@@ -694,7 +705,7 @@ const buyCurrencySwitches = [
     </section>
 
     <!-- 5. 自动领奖 -->
-    <section class="travel-split">
+    <section v-if="section === 'all' || section === 'core'" class="travel-split">
       <div class="travel-split__aside">
         <div class="travel-split__title">
           自动领奖
@@ -726,7 +737,7 @@ const buyCurrencySwitches = [
     </section>
 
     <!-- 6. 好友同游 -->
-    <section class="travel-split">
+    <section v-if="section === 'all' || section === 'pack'" class="travel-split">
       <div class="travel-split__aside">
         <div class="travel-split__title">
           好友同游
@@ -736,19 +747,20 @@ const buyCurrencySwitches = [
       <div class="travel-split__main">
         <div class="travel-switch-row">
           <div class="travel-switch-item">
-            <BaseSwitch v-model="automation.travel_auto_invite" label="出发后邀请白名单好友同游" />
+            <BaseSwitch v-model="automation.travel_auto_invite" label="出发后邀请白名单同游" />
           </div>
           <div class="travel-switch-item">
-            <BaseSwitch v-model="automation.travel_auto_join" label="自动接受白名单好友邀请" />
+            <BaseSwitch v-model="automation.travel_auto_join" label="自动接受白名单邀请" />
           </div>
         </div>
-        <div v-if="automation.travel_auto_invite || automation.travel_auto_join" class="travel-whitelist">
+        <div class="travel-whitelist" :class="{ 'is-dimmed': !automation.travel_auto_invite && !automation.travel_auto_join }">
           <BaseInput
             :model-value="inviteUidsText"
             label="同游好友 UID 白名单"
             placeholder="输入 5~20 位 UID，逗号或空格分隔…"
             autocomplete="off"
             :spellcheck="false"
+            :disabled="!automation.travel_auto_invite && !automation.travel_auto_join"
             @update:model-value="updateInviteUids"
           />
           <p class="travel-split__desc">
@@ -776,6 +788,69 @@ const buyCurrencySwitches = [
   padding: 16px 0;
   border-top: 1px solid var(--ui-border);
   align-items: start;
+  transition: opacity 0.16s ease;
+}
+
+.travel-auto--column .travel-split {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px 0;
+}
+
+.travel-auto--column .travel-split--first {
+  padding-top: 2px;
+  border-top: none;
+}
+
+.travel-auto--column .travel-split__aside {
+  padding-top: 0;
+}
+
+.travel-auto--column .travel-split__title {
+  font-size: 12.5px;
+  font-weight: var(--fw-650);
+  color: var(--ui-muted);
+}
+
+.travel-auto--column .travel-switch-row,
+.travel-auto--column .travel-toggle-grid,
+.travel-auto--column .travel-field-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+
+.travel-auto--column .travel-whitelist {
+  max-width: none;
+}
+
+.travel-auto--column .travel-subblock > .travel-switch-item {
+  width: 100%;
+  align-self: stretch;
+}
+
+.travel-budget-box {
+  width: 100%;
+  min-width: 0;
+}
+
+.travel-split.is-dimmed,
+.travel-recipe.is-dimmed,
+.travel-field.is-dimmed,
+.travel-currency-bar.is-dimmed,
+.travel-whitelist.is-dimmed {
+  opacity: 0.52;
+}
+
+.travel-currency-pill:disabled {
+  cursor: not-allowed;
+}
+
+@container (max-width: 440px) {
+  .travel-auto--column .travel-switch-row,
+  .travel-auto--column .travel-toggle-grid,
+  .travel-auto--column .travel-field-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .travel-split--first {
@@ -809,32 +884,35 @@ const buyCurrencySwitches = [
   min-width: 0;
 }
 
-/* 桌面端：紧凑左置开关 [●] 标签，零通屏长条 */
+/* 桌面端：规整定宽开关格子，不盲目拉伸通屏 */
 .travel-switch-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 285px));
   align-items: center;
-  gap: 8px 28px;
+  gap: 8px 10px;
 }
 
 .travel-toggle-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  max-width: 860px;
-  gap: 6px 20px;
+  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 285px));
+  gap: 8px 10px;
 }
 
 .travel-switch-item {
   display: flex;
   align-items: center;
-  min-height: 36px;
+  min-height: 38px;
   min-width: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--ui-surface-soft);
 }
 
 .travel-switch-item :deep(.base-switch) {
-  width: auto;
-  flex-direction: row;
-  justify-content: flex-start;
+  width: 100%;
+  flex-direction: row-reverse;
+  justify-content: space-between;
   gap: 10px;
 }
 
@@ -846,11 +924,12 @@ const buyCurrencySwitches = [
 
 /* 配方预览条 */
 .travel-recipe {
-  max-width: 780px;
-  padding: 10px 14px;
-  border: 1px solid color-mix(in srgb, var(--ui-primary) 26%, var(--ui-border));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--ui-primary) 5%, var(--ui-surface-solid));
+  width: 100%;
+  max-width: 900px;
+  padding: 12px 16px;
+  border: 1px solid var(--ui-selected-border);
+  border-radius: 12px;
+  background: var(--ui-surface-soft);
 }
 
 .travel-recipe__bar {
@@ -945,12 +1024,12 @@ const buyCurrencySwitches = [
   white-space: nowrap;
 }
 
-/* 紧凑字段行（避免通屏拉伸） */
+/* 规整定宽字段行（220–285px），不盲目拉伸通屏 */
 .travel-field-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px 18px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 285px));
+  align-items: end;
+  gap: 12px 14px;
 }
 
 .travel-field {
@@ -961,24 +1040,33 @@ const buyCurrencySwitches = [
 }
 
 .travel-field--md {
-  flex: 1 1 210px;
-  max-width: 270px;
+  min-width: 0;
 }
 
 .travel-field--stepper {
-  flex: 0 0 auto;
+  min-width: 0;
 }
 
 .travel-field--switch-inline {
-  flex: 0 0 auto;
   min-height: 38px;
   justify-content: center;
+  padding: 6px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--ui-surface-soft);
 }
 
 .travel-field--switch-inline :deep(.base-switch) {
-  width: auto;
-  flex-direction: row;
+  width: 100%;
+  flex-direction: row-reverse;
+  justify-content: space-between;
   gap: 10px;
+}
+
+.travel-field--switch-inline :deep(.base-switch__label) {
+  font-size: 13.5px;
+  line-height: 1.4;
+  text-align: left;
 }
 
 .travel-field__label {
@@ -1074,14 +1162,15 @@ const buyCurrencySwitches = [
 
 /* 优先顺序面板 */
 .travel-order-pane {
-  max-width: 720px;
+  width: 100%;
+  max-width: 900px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--ui-border) 82%, transparent);
+  border: 1px solid var(--ui-border);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--ui-bg-soft) 55%, var(--ui-surface-solid));
+  background: var(--ui-surface-soft);
 }
 
 .travel-order-pane__bar {
@@ -1094,7 +1183,7 @@ const buyCurrencySwitches = [
 
 .travel-order-pane__switch :deep(.base-switch) {
   width: auto;
-  flex-direction: row;
+  flex-direction: row-reverse;
   gap: 8px;
 }
 
@@ -1213,6 +1302,11 @@ const buyCurrencySwitches = [
   padding-top: 6px;
 }
 
+.travel-subblock > .travel-switch-item {
+  align-self: flex-start;
+  min-width: min(300px, 100%);
+}
+
 .travel-child-panel {
   display: flex;
   flex-direction: column;
@@ -1270,16 +1364,23 @@ const buyCurrencySwitches = [
 }
 
 .travel-currency-pill.is-active {
-  border-color: color-mix(in srgb, var(--ui-primary) 45%, transparent);
-  background: var(--ui-primary-soft);
-  color: var(--ui-primary);
+  border-color: var(--ui-selected-border);
+  background: var(--ui-selected-bg);
+  color: var(--ui-selected-ink);
 }
 
 .travel-whitelist {
-  max-width: 520px;
+  width: 100%;
+  max-width: 560px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+@container (max-width: 780px) {
+  .travel-toggle-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* 中窄容器自适应：左说明自然收至上方 */
@@ -1325,6 +1426,8 @@ const buyCurrencySwitches = [
   .travel-switch-item {
     min-height: 44px;
     padding: 8px 12px;
+    border: none;
+    border-radius: 0;
     background: var(--ui-surface-solid);
   }
 
@@ -1346,6 +1449,7 @@ const buyCurrencySwitches = [
   }
 
   .travel-subblock > .travel-switch-item {
+    align-self: stretch;
     border: 1px solid var(--ui-border);
     border-radius: 10px;
   }

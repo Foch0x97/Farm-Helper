@@ -6,7 +6,7 @@ import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import SpendingLimitsForm from './SpendingLimitsForm.vue'
 import StrategySettingsCard from './StrategySettingsCard.vue'
 
-withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+withDefaults(defineProps<{ embedded?: boolean, section?: 'all' | 'market' | 'cans' }>(), { embedded: false, section: 'all' })
 
 const auto = defineModel<AutomationConfig>({ required: true })
 const currencies = [{ id: '7002', name: '粑粑' }, { id: '1007', name: '金券' }, { id: '1008', name: '松果' }]
@@ -36,75 +36,87 @@ function setNumber(key: string, value: string | number | undefined) {
 
 <template>
   <div v-if="embedded" class="ranch-embedded">
-    <section class="ranch-split">
-      <div class="ranch-split__aside">
-        <div class="ranch-split__title">
-          集市兑换
-        </div>
+    <section v-if="section === 'all' || section === 'market'" class="ranch-group">
+      <div class="ranch-group__title">
+        兑换规则
       </div>
-      <div class="ranch-split__main">
-        <div class="ranch-toggle-row">
+      <div class="ranch-toggle-row">
+        <div class="ranch-switch-item">
           <BaseSwitch v-model="auto.ranch_market_all_goods" label="每轮兑换所有符合条件的商品" />
+        </div>
+        <div class="ranch-switch-item">
           <BaseSwitch v-model="auto.ranch_market_ticket" label="允许使用金券兑换" />
         </div>
-        <div v-if="auto.ranch_market_all_goods" class="ranch-inline-cap">
-          <BaseInput
-            :model-value="Number(auto.ranch_market_per_goods || 1)"
-            type="number"
-            inputmode="numeric"
-            :min="1"
-            label="每件商品每轮兑换份数"
-            @update:model-value="auto.ranch_market_per_goods = Math.max(1, Math.min(1_000_000_000, Math.trunc(Number($event) || 1)))"
-          />
+      </div>
+      <div class="ranch-inline-cap" :class="{ 'is-dimmed': !auto.ranch_market_all_goods }">
+        <BaseInput
+          :model-value="Number(auto.ranch_market_per_goods || 1)"
+          type="number"
+          inputmode="numeric"
+          :disabled="!auto.ranch_market_all_goods"
+          :min="1"
+          label="每件商品每轮兑换份数"
+          @update:model-value="auto.ranch_market_per_goods = Math.max(1, Math.min(1_000_000_000, Math.trunc(Number($event) || 1)))"
+        />
+      </div>
+      <div class="ranch-group__sub">
+        <div class="ranch-group__title">
+          消费预算与保留
         </div>
-        <SpendingLimitsForm v-model:enabled="auto.ranch_market_budget_enabled" v-model:limits="limits" v-model:reserves="reserves" :currencies="currencies" />
+        <SpendingLimitsForm v-model:enabled="auto.ranch_market_budget_enabled" v-model:limits="limits" v-model:reserves="reserves" :currencies="currencies" compact />
       </div>
     </section>
 
-    <section class="ranch-split">
-      <div class="ranch-split__aside">
-        <div class="ranch-split__title">
-          罐头限额
-        </div>
+    <section v-if="section === 'all' || section === 'cans'" class="ranch-group">
+      <div class="ranch-group__title">
+        罐头限额
       </div>
-      <div class="ranch-split__main">
-        <div class="ranch-toggle-row">
-          <BaseSwitch v-model="auto.ranch_can_limits_enabled" label="限制每日罐头使用时长" />
+      <div class="ranch-switch-item">
+        <BaseSwitch v-model="auto.ranch_can_limits_enabled" label="限制每日罐头使用时长" />
+      </div>
+      <div class="ranch-can-table">
+        <div class="ranch-can-table__head" aria-hidden="true">
+          <span>罐头</span>
+          <span>每日上限(分)</span>
+          <span>桶内保留(分)</span>
+          <span>库存保留(个)</span>
         </div>
-        <div class="ranch-can-cards">
-          <section v-for="kind in canKinds" :key="kind.key" class="ranch-can-card">
-            <header class="ranch-can-card__head">
-              <span class="ranch-can-dot" :class="`ranch-can-dot--${kind.tone}`" aria-hidden="true" />
-              <strong>{{ kind.name }}</strong>
-            </header>
-            <div class="ranch-can-card__fields" :class="{ 'is-three': auto.ranch_can_limits_enabled }">
-              <BaseInput
-                v-if="auto.ranch_can_limits_enabled"
-                :model-value="Number((auto as any)[`ranch_can_daily_${kind.key}_minutes`] || 0)"
-                type="number"
-                inputmode="numeric"
-                :min="0"
-                label="每日上限（分钟）"
-                @update:model-value="setNumber(`ranch_can_daily_${kind.key}_minutes`, $event)"
-              />
-              <BaseInput
-                :model-value="Number((auto as any)[`ranch_can_keep_${kind.key}_minutes`] || 0)"
-                type="number"
-                inputmode="numeric"
-                :min="0"
-                label="桶内保留（分钟）"
-                @update:model-value="setNumber(`ranch_can_keep_${kind.key}_minutes`, $event)"
-              />
-              <BaseInput
-                :model-value="Number((auto as any)[`ranch_can_keep_${kind.key}_items`] || 0)"
-                type="number"
-                inputmode="numeric"
-                :min="0"
-                label="库存保留（个）"
-                @update:model-value="setNumber(`ranch_can_keep_${kind.key}_items`, $event)"
-              />
-            </div>
-          </section>
+        <div v-for="kind in canKinds" :key="kind.key" class="ranch-can-table__row">
+          <span class="ranch-can-table__name">
+            <span class="ranch-can-dot" :class="`ranch-can-dot--${kind.tone}`" aria-hidden="true" />
+            <strong>{{ kind.name }}</strong>
+          </span>
+          <div class="ranch-field-cell" :class="{ 'is-dimmed': !auto.ranch_can_limits_enabled }" data-label="每日上限(分)">
+            <BaseInput
+              :model-value="Number((auto as any)[`ranch_can_daily_${kind.key}_minutes`] || 0)"
+              type="number"
+              inputmode="numeric"
+              :disabled="!auto.ranch_can_limits_enabled"
+              :aria-label="`${kind.name}每日上限（分钟）`"
+              :min="0"
+              @update:model-value="setNumber(`ranch_can_daily_${kind.key}_minutes`, $event)"
+            />
+          </div>
+          <div class="ranch-field-cell" data-label="桶内保留(分)">
+            <BaseInput
+              :model-value="Number((auto as any)[`ranch_can_keep_${kind.key}_minutes`] || 0)"
+              type="number"
+              inputmode="numeric"
+              :aria-label="`${kind.name}桶内保留（分钟）`"
+              :min="0"
+              @update:model-value="setNumber(`ranch_can_keep_${kind.key}_minutes`, $event)"
+            />
+          </div>
+          <div class="ranch-field-cell" data-label="库存保留(个)">
+            <BaseInput
+              :model-value="Number((auto as any)[`ranch_can_keep_${kind.key}_items`] || 0)"
+              type="number"
+              inputmode="numeric"
+              :aria-label="`${kind.name}库存保留（个）`"
+              :min="0"
+              @update:model-value="setNumber(`ranch_can_keep_${kind.key}_items`, $event)"
+            />
+          </div>
         </div>
       </div>
     </section>
@@ -191,64 +203,118 @@ function setNumber(key: string, value: string | number | undefined) {
 .ranch-embedded {
   display: flex;
   flex-direction: column;
-  gap: 0;
+  gap: 14px;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.ranch-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   min-width: 0;
 }
 
-.ranch-split {
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
-  gap: 10px 20px;
-  padding: 16px 0;
-  align-items: start;
-}
-
-.ranch-split:first-child {
-  padding-top: 4px;
-}
-
-.ranch-split + .ranch-split {
+.ranch-group + .ranch-group {
+  padding-top: 14px;
   border-top: 1px solid var(--ui-border);
 }
 
-.ranch-split__aside {
-  min-width: 0;
-}
-
-.ranch-split__title {
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--ui-ink);
-}
-
-.ranch-split__desc {
-  margin: 4px 0 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--ui-muted);
-}
-
-.ranch-split__main {
+.ranch-group__sub {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ui-border);
   min-width: 0;
+}
+
+.ranch-group__title {
+  font-size: 12.5px;
+  font-weight: var(--fw-650);
+  color: var(--ui-muted);
+  line-height: 1.3;
 }
 
 .ranch-toggle-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 28px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
 }
 
-.ranch-toggle-row :deep(.base-switch) {
-  width: auto;
+.ranch-switch-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 38px;
+  min-width: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--ui-surface-soft);
+}
+
+.ranch-switch-item :deep(.base-switch) {
+  width: 100%;
+  flex-direction: row-reverse;
+  justify-content: space-between;
   gap: 10px;
 }
 
-.ranch-inline-cap {
-  max-width: 260px;
+.ranch-switch-item :deep(.base-switch__label) {
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.ranch-inline-cap,
+.ranch-field-cell {
+  min-width: 0;
+  transition: opacity 0.16s ease;
+}
+
+.ranch-inline-cap.is-dimmed,
+.ranch-field-cell.is-dimmed {
+  opacity: 0.5;
+}
+
+.ranch-can-table {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--ui-surface-soft);
+  overflow: hidden;
+}
+
+.ranch-can-table__head,
+.ranch-can-table__row {
+  display: grid;
+  grid-template-columns: 82px repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+}
+
+.ranch-can-table__head {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ui-muted);
+  border-bottom: 1px solid var(--ui-border);
+  background: color-mix(in srgb, var(--ui-bg-soft) 60%, transparent);
+}
+
+.ranch-can-table__row + .ranch-can-table__row {
+  border-top: 1px solid var(--ui-border);
+}
+
+.ranch-can-table__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--ui-ink);
+  white-space: nowrap;
 }
 
 .ranch-can-panel {
@@ -261,19 +327,19 @@ function setNumber(key: string, value: string | number | undefined) {
 
 .ranch-can-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
   min-width: 0;
 }
 
 .ranch-can-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 8px;
+  padding: 10px 12px;
   border: 1px solid var(--ui-border);
-  border-radius: 12px;
-  background: var(--ui-surface);
+  border-radius: 10px;
+  background: var(--ui-surface-soft);
   min-width: 0;
 }
 
@@ -281,7 +347,7 @@ function setNumber(key: string, value: string | number | undefined) {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13.5px;
+  font-size: 13px;
   color: var(--ui-ink);
 }
 
@@ -303,24 +369,36 @@ function setNumber(key: string, value: string | number | undefined) {
 .ranch-can-card__fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px 10px;
 }
 
 .ranch-can-card__fields.is-three {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-@media (max-width: 820px) {
-  .ranch-split {
+@container (max-width: 440px) {
+  .ranch-toggle-row {
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
   }
-}
 
-@media (max-width: 560px) {
-  .ranch-can-card__fields,
   .ranch-can-card__fields.is-three {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ranch-can-table__head {
+    display: none;
+  }
+
+  .ranch-can-table__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ranch-can-table__row [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    font-size: 11.5px;
+    color: var(--ui-muted);
   }
 }
 </style>

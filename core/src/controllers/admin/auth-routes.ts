@@ -578,7 +578,7 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
     app.post('/api/admin/vouchers', (req: Request, res: Response) => {
         try {
             const data = panelUsers.createVouchers(req.body || {}, adminStore.getAdminInfo().username);
-            adminLogger.info('生成卡密', { type: data[0].type, amount: data[0].amount, count: data.length });
+            adminLogger.info('生成卡密', { type: data[0].type, amount: data[0].amount, quota: data[0].quota, count: data.length });
             return res.status(201).json({ ok: true, data });
         } catch (error) {
             return handleUserError(res, error);

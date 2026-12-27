@@ -12,7 +12,8 @@
 <p align="center">
   <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载最新正式版</strong></a>
   &nbsp;·&nbsp; <a href="#docker-compose">Docker 部署</a>
-  &nbsp;·&nbsp; <a href="docs/features.md">完整功能</a>
+  &nbsp;·&nbsp; <a href="docs/functional-specification.md">功能说明</a>
+  &nbsp;·&nbsp; <a href="DESIGN.md">设计标准</a>
   &nbsp;·&nbsp; <a href="CHANGELOG.md">更新日志</a>
 </p>
 
@@ -20,17 +21,17 @@
 
 ## 功能概览
 
-牧场可培育闪耀幼崽、管理装扮、领取闪耀礼包，并在五色图鉴查看历史收录。农场可按品质或层级筛选图鉴，给稀有商店自动购买设置每日金币预算，并查看宠物返程待领的奖励。
+全新光学液态玻璃控制中心，按原版游戏心智将农场与牧场划分为「游戏日常」「自动托管」「系统管理」三层架构。首页采用 6 大模块自由编排看板，自动控制采用三列等高卡片网格，支持 4 套表面材质（清霜薄荷、晴空琉璃、素雅云灰、松影暮夜）、6 套强调色（深浅独立记忆）与独立外观实时调参。
 
 | 打理农场与牧场 | 好友与宠物 | 查看与管理 |
 | --- | --- | --- |
-| 按账号设置种植、养殖和施肥策略 | 偷取、帮忙、密友、分组与禁偷名单 | 背包、图鉴、收藏与收益计算 |
-| 批量操作、静默时段、大小号收获联动 | 护主犬好友专属帮忙和独立巡查间隔 | 任务进度、固定高度日志与每日礼包 |
-| 背包智能比较、全量优先种子、顺序轮养 | 成熟前看护、喂食、精细化宠物旅行自动出发 | 商城、稀有商店、节令与限时活动 |
+| 按账号设置种植、养殖和施肥策略 | 偷取、帮忙、密友互助、分组与禁偷名单 | 仓库、图鉴、珍藏室、节令日历与收益分析 |
+| 批量操作、静默时段、大小号收获联动 | 护主犬好友专属帮忙与独立巡查间隔 | 6 大可编排首页模块、运行监控与日志筛选 |
+| 背包智能比较、全量优先种子、顺序轮养 | 宠物看护喂食、装扮与精细化宠物旅行 | 农场商店、牧场集市、闪耀装扮与精彩活动 |
 
-微信扫码支持应用宝、手游助手与腾讯电脑管家，已保存微信授权可用于掉线重连、持续续期异常提醒及容器/进程重启后自动刷新重连；QQ 可使用 Code 登录或管理员开启的 NapCat 扫码（内置 QQ 扫码暂不可用）。添加/重连弹窗优先展示扫码登录，登录新账号后自动切换至新账号页面。面板同时提供用户与卡密管理（含用户管理顶栏全员公告发布）、普通用户侧栏及移动端顶栏有效期与账号额度直显、验证器二次验证与可选管理员专属登录入口、管理员与普通用户统一在「通用设置 → 账户安全」自助修改用户名和密码、双栏多渠道通知设置与结构化安全审计日志、运行日报，以及支持浅色/深色独立记忆主题色的六种配色方案。
+微信扫码支持应用宝、手游助手与腾讯电脑管家，已保存授权支持掉线自动重连、持续续期提醒及重启后自动恢复；QQ 支持手动 Code 登录与管理员开启的 QQ 扫码登录（支持可选 **Docker 伴生 NapCat 容器 + 内置 OpenAuth 插件**，同时保留外接 NapCat 网关）。面板同时提供用户与卡密管理（注册卡支持配置初始账号额度）、验证器二次验证、双栏多渠道通知、结构化安全审计与全链路运行日报。
 
-详细操作、页面截图和开放条件放在[功能指南](docs/features.md)。消费、领奖与旅行等功能的实际验证范围见[使用限制](docs/feature-expansion.md)。
+完整架构映射与功能清单见[完整项目功能说明](docs/functional-specification.md)，页面截图与操作细节见[功能与截图](docs/features.md)，跨端视觉与交互规范见[设计标准（DESIGN.md）](DESIGN.md)，验证范围见[使用限制](docs/feature-expansion.md)。
 
 ## 开始使用
 
@@ -62,6 +63,12 @@ docker compose ps
 
 打开 `http://服务器IP:3007`。默认镜像为 `foch0x97/farm-helper:latest`，面板与会话宿主使用同一镜像。修改 `.env` 中的 `PORT` 可调整宿主机端口。
 
+如需启用内置 **Docker 伴生 NapCat 容器**支持 QQ 扫码登录（默认不启动、零额外开销），可执行：
+
+```bash
+docker compose --profile napcat up -d --build
+```
+
 升级沿用原 Compose 项目名、挂载目录和数据卷。固定版本、群晖迁移及从源码构建镜像见[部署与升级](docs/deployment.md#docker-更新与镜像迁移)。
 
 ### 源码运行
@@ -84,7 +91,7 @@ pnpm dev
 | `ADMIN_HOST` | `0.0.0.0` | 面板监听地址（`127.0.0.1` 仅本机，`0.0.0.0` 允许局域网访问）；Windows 启动器默认仅本机，可一键切换局域网共享。 |
 | `PORT` | `3007` | Compose 宿主机映射端口。 |
 | `FARM_IMAGE` | `foch0x97/farm-helper:latest` | 两个 Compose 服务共用的镜像，可固定发布版本。 |
-| `TZ` | `Asia/Shanghai` | Compose 容器时区。游戏任务时区在面板系统设置中调整。 |
+| `TZ` | `Asia/Shanghai` | Compose 容器时区（游戏任务与日常巡查统一采用北京时间）。 |
 | `FARM_DATA_DIR` | 见下表 | 自定义后端数据目录。 |
 | `FARM_RUNTIME_DIR` | 源码默认根目录 `runtime/` | 会话与部署运行目录，迁移时和数据一起保留。 |
 | `FARM_ADMIN_INITIAL_PASSWORD` | 由部署者设置 | 初始化管理员密码。 |
@@ -110,8 +117,8 @@ pnpm dev
 
 | 了解与使用 | 部署与维护 |
 | --- | --- |
-| [完整功能与截图](docs/features.md) · [配置指南](docs/settings.md) | [部署与升级](docs/deployment.md) · [开发参考](docs/development.md) |
-| [使用限制与验证范围](docs/feature-expansion.md) | [工具与专题索引](docs/README.md) · [更新日志](CHANGELOG.md) |
+| [完整项目功能说明](docs/functional-specification.md) · [功能与截图](docs/features.md) | [部署与升级](docs/deployment.md) · [开发参考](docs/development.md) |
+| [配置指南](docs/settings.md) · [使用限制与验证范围](docs/feature-expansion.md) | [跨端设计标准（DESIGN.md）](DESIGN.md) · [工具与专题索引](docs/README.md) · [更新日志](CHANGELOG.md) |
 
 ---
 

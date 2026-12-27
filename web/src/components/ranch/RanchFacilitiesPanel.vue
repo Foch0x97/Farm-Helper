@@ -5,6 +5,7 @@ import { computed, ref } from 'vue'
 import { formatCount, formatDuration, RANCH_IMAGE, sortFacilities, useRanchActions, useRanchClock, useRanchLoader } from '@/components/ranch/ranch-shared'
 import RanchAmountDialog from '@/components/ranch/RanchAmountDialog.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useRanchStore } from '@/stores/ranch'
 
 const { state, loading } = storeToRefs(useRanchStore())
@@ -55,11 +56,7 @@ function submitGrass(count: number) {
             <img :src="RANCH_IMAGE(1006)" alt="">沙漏 <b>{{ formatDuration(hourglass) }}</b>
           </span>
         </div>
-        <NButton circle quaternary size="small" title="刷新设施" aria-label="刷新设施" :loading="loading" @click="refresh">
-          <template #icon>
-            <span class="i-carbon-renew" />
-          </template>
-        </NButton>
+        <RefreshButton icon-only title="刷新设施" :loading="loading" @click="refresh" />
       </div>
 
       <div class="facility-grid">
@@ -275,17 +272,17 @@ function submitGrass(count: number) {
 }
 
 .facility__track {
-  height: 8px;
+  height: var(--progress-height, 6px);
   overflow: hidden;
-  border-radius: 999px;
-  background: var(--ui-surface-soft);
+  border-radius: var(--progress-radius, 999px);
+  background: var(--progress-track);
 }
 
 .facility__track i {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #9fd17d, var(--ui-primary));
+  background: var(--progress-fill);
   transition: width 0.4s ease;
 }
 

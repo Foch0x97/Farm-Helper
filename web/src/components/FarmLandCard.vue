@@ -101,10 +101,10 @@ const needs = computed(() => {
   if (isFollower.value || isLocked.value || isEmpty.value)
     return []
   return [
-    land.value.needWater && { key: 'water', icon: 'i-carbon-rain-drop', title: '缺水' },
-    land.value.needWeed && { key: 'weed', icon: 'i-carbon-clean', title: '杂草' },
-    land.value.needBug && { key: 'bug', icon: 'i-carbon-debug', title: '虫害' },
-  ].filter(Boolean) as Array<{ key: string, icon: string, title: string }>
+    land.value.needWater && { key: 'water', icon: 'i-carbon-rain-drop', image: '/game-config/seed_images_named/seed_images/10007.png', title: '缺水' },
+    land.value.needWeed && { key: 'weed', icon: 'i-carbon-clean', image: '', title: '杂草' },
+    land.value.needBug && { key: 'bug', icon: 'i-carbon-debug', image: '', title: '虫害' },
+  ].filter(Boolean) as Array<{ key: string, icon: string, image?: string, title: string }>
 })
 
 const failedMutantIcons = ref(new Set<string>())
@@ -158,14 +158,14 @@ const traits = computed(() => {
   }
   const left = land.value.leftInorcFertTimes
   if (left != null && !Number.isNaN(Number(left)) && status.value === 'growing')
-    list.push({ key: 'organic', kind: Number(left) > 0 ? 'organic' : 'organic-off', icon: 'i-carbon-chemistry', title: Number(left) > 0 ? `还可施有机肥 ${left} 次` : '已无法再施有机肥' })
+    list.push({ key: 'organic', kind: Number(left) > 0 ? 'organic' : 'organic-off', image: '/game-config/seed_images_named/seed_images/80012.png', icon: 'i-carbon-chemistry', title: Number(left) > 0 ? `还可施有机肥 ${left} 次` : '已无法再施有机肥' })
   return list
 })
 
 // 状态行宽度有限：最多 4 个图标，超出合并为 “+N”。需处理的问题排在最前，永远可见。
 const MAX_TAGS = 4
 const allTags = computed(() => [
-  ...needs.value.map(item => ({ ...item, group: 'need' as const, kind: item.key, image: '' })),
+  ...needs.value.map(item => ({ ...item, group: 'need' as const, kind: item.key, image: item.image || '' })),
   ...traits.value.map(item => ({ ...item, group: 'trait' as const })),
 ])
 const visibleTags = computed(() => allTags.value.length > MAX_TAGS ? allTags.value.slice(0, MAX_TAGS - 1) : allTags.value)
@@ -214,6 +214,7 @@ const ariaLabel = computed(() => {
       {
         'plot--locked': isLocked,
         'plot--follower': isFollower,
+        'plot--needs-care': needs.length > 0 && !stateTag,
         'plot--interactive': interactive,
         'plot--selectable': selectable,
         'plot--selected': selectable && selected,
@@ -260,14 +261,21 @@ const ariaLabel = computed(() => {
       <span v-if="seasonText && !isFollower && !isLocked && !isEmpty" class="plot__season">{{ seasonText }}</span>
     </div>
 
-    <div class="plot__bar" aria-hidden="true">
+    <div
+      class="plot__bar"
+      :class="{ 'is-hidden': isEmpty || isLocked || isFollower || status === 'harvestable' || status === 'stealable' }"
+      aria-hidden="true"
+    >
       <i :style="{ width: `${isFollower || isEmpty || isLocked ? 0 : growPercent}%` }" />
     </div>
 
     <footer class="plot__tags" :title="allTitle || undefined">
       <template v-for="(item, index) in visibleTags" :key="item.key">
         <i v-if="index > 0 && item.group === 'trait' && visibleTags[index - 1]?.group === 'need'" class="plot__sep" />
-        <span v-if="item.group === 'need'" class="plot__need" :class="`is-${item.kind}`" :title="item.title"><span :class="item.icon" /></span>
+        <span v-if="item.group === 'need'" class="plot__need" :class="`is-${item.kind}`" :title="item.title">
+          <img v-if="item.image" :src="item.image" alt="" class="h-3.5 w-3.5 object-contain">
+          <span v-else :class="item.icon" />
+        </span>
         <span v-else class="plot__trait" :class="`is-${item.kind}`" :title="item.title">
           <img v-if="item.image" :src="item.image" alt="" @error="markMutantFailed(item.key)">
           <span v-else :class="item.icon" />
@@ -341,7 +349,17 @@ const ariaLabel = computed(() => {
   outline-offset: 2px;
 }
 .plot--ripe {
-  border-color: color-mix(in srgb, var(--ui-primary) 55%, var(--soil-line));
+  border-color: color-mix(in srgb, var(--ui-primary) 62%, var(--soil-line));
+  box-shadow:
+    0 0 0 1.5px color-mix(in srgb, var(--ui-primary) 28%, transparent),
+    0 5px 14px color-mix(in srgb, var(--ui-primary) 12%, transparent);
+}
+.plot--needs-care {
+  border-color: color-mix(in srgb, var(--ui-warning) 58%, var(--soil-line));
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ui-warning) 22%, transparent);
+}
+.plot__bar.is-hidden {
+  visibility: hidden;
 }
 .plot--steal {
   border-color: color-mix(in srgb, var(--ui-violet) 55%, var(--soil-line));
@@ -522,7 +540,7 @@ const ariaLabel = computed(() => {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #9fd17d, var(--ui-primary));
+  background: var(--progress-fill);
   transition: width 0.4s ease;
 }
 

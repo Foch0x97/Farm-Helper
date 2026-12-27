@@ -7,8 +7,9 @@ const emit = defineEmits<{
   available: [value: boolean]
   period: [value: { startTime: number, endTime: number }]
 }>()
-const { data: pass, loading, error, load } = useAccountResource<any>('/api/activity-center/travel/pass')
+const { data: pass, loading, error, errorCode, load } = useAccountResource<any>('/api/activity-center/travel/pass')
 const visible = computed(() => !!pass.value?.tiers?.length)
+const suppressedError = computed(() => ['TRAVEL_ACTIVITY_NOT_OPEN', 'ACCOUNT_OFFLINE', '1000026'].includes(errorCode.value))
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
   month: '2-digit',
@@ -33,20 +34,21 @@ watch(pass, (value) => {
 </script>
 
 <template>
-  <RouterLink v-if="visible" to="/activity?activity=pet-journey" class="activity-entry activity-entry--supported journey-entry">
-    <span class="activity-entry__topline">
-      <span class="activity-entry__icon"><img src="/activity-assets/chuanshu/journey-icon.png" alt="" width="36" height="36" style="object-fit: contain"></span>
-      <span class="activity-entry__status">进行中</span>
+  <RouterLink v-if="visible" to="/activity?activity=pet-journey" class="activity-entry activity-entry--supported journey-entry" :title="`川蜀纪行 · 编号 ${displayId}`">
+    <span class="activity-entry__icon"><img src="/activity-assets/chuanshu/journey-icon.png" alt="" width="36" height="36" style="object-fit: contain"></span>
+    <span class="activity-entry__body">
+      <span class="activity-entry__head">
+        <strong>川蜀纪行</strong>
+        <span class="activity-entry__status">进行中</span>
+      </span>
+      <span class="activity-entry__meta">
+        <span class="activity-entry__period">{{ periodText }}</span>
+      </span>
     </span>
-    <strong>川蜀纪行</strong>
-    <span class="activity-entry__period">{{ periodText }}</span>
-    <span class="activity-entry__footer">
-      <small>{{ displayId }}</small>
-      <span>查看详情 <span class="i-carbon-arrow-right" /></span>
-    </span>
+    <span class="activity-entry__action">查看详情 <span class="i-carbon-arrow-right" /></span>
   </RouterLink>
-  <div v-else-if="error" class="journey-unavailable" role="status">
-    川蜀纪行状态暂未获取。<BaseButton variant="text" :loading="loading" @click="load">
+  <div v-else-if="error && !suppressedError" class="journey-unavailable" role="status">
+    川蜀纪行状态暂未获取（{{ error }}）。<BaseButton variant="text" :loading="loading" @click="load">
       重试
     </BaseButton>
   </div>
@@ -57,8 +59,8 @@ watch(pass, (value) => {
   text-decoration: none;
 }
 
-.journey-entry :deep(.activity-entry__footer small),
-.journey-entry .activity-entry__footer small {
+.journey-entry :deep(.activity-entry__meta small),
+.journey-entry .activity-entry__meta small {
   font-variant-numeric: tabular-nums;
 }
 

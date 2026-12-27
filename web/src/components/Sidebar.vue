@@ -303,17 +303,24 @@ const connectionStatus = computed(() => {
 const navItems = computed(() => {
   return getSpaceMenu(route.meta.gameSpace === 'ranch')
     .filter(item => !item.meta?.adminOnly || userStore.userInfo?.role === 'admin')
-    .map(item => ({
-      path: item.path ? `/${item.path}` : '/',
-      label: item.label,
-      icon: item.icon,
-      group: item.meta?.settingsSection || item.meta?.management ? 'management' : 'workspace',
-    }))
+    .map((item) => {
+      const group = item.meta?.navGroup || (item.meta?.settingsSection === 'configuration' ? 'automation' : item.meta?.settingsSection === 'general' ? 'account' : 'game')
+      const isPrefs = item.meta?.settingsSection === 'general' && isOrdinaryUser.value
+      const label = isPrefs ? '面板设置' : item.label
+      return {
+        path: item.path ? `/${item.path}` : '/',
+        label,
+        icon: item.icon,
+        iconImg: isPrefs ? '/nav-icons/nav-prefs.svg' : item.iconImg,
+        group,
+      }
+    })
 })
 
 const navGroups = computed(() => [
-  { key: 'workspace', label: '工作空间', items: navItems.value.filter(item => item.group === 'workspace') },
-  { key: 'management', label: '配置与管理', items: navItems.value.filter(item => item.group === 'management') },
+  { key: 'game', label: route.meta.gameSpace === 'ranch' ? '牧场日常' : '农场日常', items: navItems.value.filter(item => item.group === 'game') },
+  { key: 'automation', label: '自动托管', items: navItems.value.filter(item => item.group === 'automation') },
+  { key: 'account', label: isOrdinaryUser.value ? '个人设置' : '系统管理', items: navItems.value.filter(item => item.group === 'account') },
 ].filter(group => group.items.length > 0))
 
 function selectAccount(acc: any) {
@@ -363,7 +370,8 @@ async function copyToken() {
 <template>
   <aside
     id="app-sidebar"
-    class="app-sidebar fixed inset-y-0 left-0 z-50 h-full w-[240px] flex shrink-0 flex-col lg:static lg:translate-x-0"
+    v-liquid-glass
+    class="app-sidebar fixed inset-y-0 left-0 z-50 h-full w-[216px] flex shrink-0 flex-col lg:static lg:translate-x-0"
     :class="[
       sidebarOpen ? 'translate-x-0' : '-translate-x-full',
       { 'is-collapsed': isSidebarCollapsed },
@@ -482,9 +490,8 @@ async function copyToken() {
               <div
                 v-for="acc in accounts"
                 :key="acc.id || acc.uin"
-                class="flex items-center rounded-xl pr-1 transition-colors hover:bg-gray-100/50 dark:hover:bg-gray-700/50"
-                :class="{ 'bg-green-50/50 dark:bg-green-900/20': currentAccount?.id === acc.id }"
-                :style="{ backgroundColor: currentAccount?.id === acc.id ? 'color-mix(in srgb, var(--theme-primary) 10%, transparent)' : undefined }"
+                class="sidebar-account-row flex items-center rounded-xl pr-1 transition-colors"
+                :class="{ 'is-selected': currentAccount?.id === acc.id }"
               >
                 <button class="min-w-0 flex flex-1 items-center gap-3 px-3 py-2" @click="selectAccount(acc)">
                   <div class="h-6 w-6 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 shadow-sm dark:bg-gray-600">
@@ -604,15 +611,12 @@ async function copyToken() {
               :to="item.path"
               class="sidebar-nav__link group flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors duration-150"
               :active-class="item.path === '/' ? '' : 'font-medium'"
-              :style="{
-                color: 'var(--theme-text)',
-                opacity: '0.85',
-              }"
               :data-nav="item.path"
               :aria-label="isSidebarCollapsed ? item.label : undefined"
             >
-              <span class="nav-icon" :class="item.icon" />
-              <span v-show="!isSidebarCollapsed" class="font-body">{{ item.label }}</span>
+              <img v-if="item.iconImg" :src="item.iconImg" alt="" width="20" height="20" class="nav-icon-img" aria-hidden="true">
+              <span v-else class="nav-icon" :class="item.icon" />
+              <span v-show="!isSidebarCollapsed" class="font-body whitespace-nowrap">{{ item.label }}</span>
             </router-link>
           </template>
           {{ item.label }}
@@ -815,22 +819,9 @@ async function copyToken() {
         </div>
         <span>{{ uptime }}</span>
       </div>
-      <div class="mt-1 flex flex-col gap-0.5 text-xs text-gray-400 font-mono">
-        <div class="flex items-center justify-between opacity-50">
-          <div class="flex items-center gap-2">
-            <span>Web v{{ version }}</span>
-            <a
-              href="https://github.com/Foch0x97/Farm-Helper"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="项目仓库"
-              class="inline-flex items-center text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-gray-300"
-            >
-              <div class="i-carbon-logo-github text-base" />
-            </a>
-          </div>
-          <span v-if="serverVersion">Core v{{ serverVersion }}</span>
-        </div>
+      <div class="mt-1 flex items-center justify-between gap-2 text-[11px] text-gray-400 font-mono opacity-65">
+        <span class="whitespace-nowrap">Web {{ version }}</span>
+        <span v-if="serverVersion" class="whitespace-nowrap">Core {{ serverVersion }}</span>
       </div>
     </div>
   </aside>
@@ -899,12 +890,15 @@ async function copyToken() {
 }
 .app-sidebar {
   color: var(--ui-ink);
-  border-right: 1px solid var(--ui-border);
-  background: var(--ui-bg-soft);
-  box-shadow: none;
+  border-right: 1px solid var(--glass-border);
+  background: rgba(var(--glass-rgb, 255, 253, 249), var(--glass-popover-alpha, 0.92));
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: var(--ui-shadow-md);
   transition:
     transform 0.2s ease,
-    width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+    width 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+    background-color 0.18s ease;
 }
 
 .sidebar-brand,
@@ -991,10 +985,12 @@ async function copyToken() {
 }
 
 .sidebar-dropdown {
-  border: 1px solid var(--ui-border);
-  border-radius: 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
   color: var(--ui-ink);
-  background: var(--ui-surface-strong);
+  background: rgba(var(--glass-rgb, 255, 253, 249), var(--glass-popover-alpha, 0.95));
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
   box-shadow: var(--ui-shadow-lg);
 }
 
@@ -1031,37 +1027,62 @@ async function copyToken() {
   margin-top: 8px;
 }
 
+.sidebar-account-row {
+  border: 1px solid transparent;
+}
+
+.sidebar-account-row:hover:not(.is-selected) {
+  background: var(--ui-surface-soft);
+}
+
+.sidebar-account-row.is-selected {
+  border-color: var(--ui-selected-border);
+  background: var(--ui-selected-bg);
+}
+
 .sidebar-nav__link {
   min-height: 34px;
   padding: 6px 12px;
   font-size: 13px;
   margin-bottom: 2px;
+  color: var(--ui-muted);
+  border: 1px solid transparent;
 }
 
-nav a:hover {
-  background: var(--ui-primary-soft);
+nav a:hover:not(.router-link-active):not(.router-link-exact-active) {
+  color: var(--ui-ink);
+  background: var(--ui-surface-soft);
 }
 
 .nav-icon {
-  width: 19px;
-  height: 19px;
+  width: 20px;
+  height: 20px;
   flex: none;
   color: var(--ui-muted);
 }
 
+.nav-icon-img {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  object-fit: contain;
+  border-radius: 5px;
+}
+
 .router-link-active,
 .router-link-exact-active {
-  background: var(--ui-primary-fill) !important;
-  color: #fff !important;
-  font-weight: var(--fw-600);
-  box-shadow: none !important;
-  border-radius: 8px;
+  border-color: var(--ui-selected-border) !important;
+  background: var(--ui-selected-bg) !important;
+  color: var(--ui-selected-ink) !important;
+  font-weight: var(--fw-650);
+  box-shadow: var(--ui-selected-shadow) !important;
+  border-radius: 10px;
   opacity: 1 !important;
 }
 
 .router-link-active .nav-icon,
 .router-link-exact-active .nav-icon {
-  color: #fff;
+  color: var(--ui-selected-ink);
 }
 
 .sidebar-user {
@@ -1341,15 +1362,39 @@ nav a:hover {
 
 @media (min-width: 1024px) {
   .app-sidebar {
-    height: 100%;
-    max-height: 100dvh;
+    position: relative;
+    isolation: isolate;
+    height: calc(100dvh - 32px);
+    max-height: calc(100dvh - 32px);
     align-self: stretch;
-    margin: 0;
-    border: 0;
-    border-right: 1px solid var(--ui-border);
-    border-radius: 0;
-    width: 240px;
-    background: var(--ui-bg-soft);
+    margin-block: 16px;
+    border: 1px solid var(--glass-border);
+    border-radius: var(--ui-radius-card);
+    width: 236px;
+    background: transparent;
+    box-shadow:
+      inset 0 1px 0.5px rgba(255, 255, 255, 0.78),
+      inset 1px 0 0 rgba(255, 255, 255, 0.32),
+      inset 0 -1px 0.5px rgba(0, 0, 0, 0.05),
+      var(--ui-shadow-sm);
+  }
+  .app-sidebar::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background:
+      linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.24) 0%,
+        rgba(255, 255, 255, 0.02) 45%,
+        rgba(255, 255, 255, 0.08) 100%
+      ),
+      var(--chrome-bg);
+    backdrop-filter: var(--lg-element-filter, var(--glass-chrome-filter, var(--glass-filter)));
+    -webkit-backdrop-filter: var(--lg-element-filter, var(--glass-chrome-filter, var(--glass-filter)));
   }
 
   /* Collapsed desktop precision tool rail */
@@ -1506,10 +1551,12 @@ nav a:hover {
     left: calc(100% + 10px);
     bottom: 8px;
     padding: 12px;
-    border: 1px solid var(--ui-border);
-    border-radius: 12px;
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
     color: var(--ui-ink);
-    background: var(--ui-surface-strong);
+    background: rgba(var(--glass-rgb, 255, 253, 249), var(--glass-popover-alpha, 0.95));
+    backdrop-filter: blur(26px) saturate(160%);
+    -webkit-backdrop-filter: blur(26px) saturate(160%);
     box-shadow: var(--ui-shadow-lg);
   }
 }

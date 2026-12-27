@@ -1,122 +1,208 @@
 import type { SettingsSection } from './settings-tabs'
 
+export type NavGroupKey = 'game' | 'automation' | 'account'
+
 export interface MenuItem {
   path: string
   name: string
   label: string
   icon: string
+  iconImg?: string
   component: () => Promise<any>
   meta?: {
     adminOnly?: boolean
     management?: boolean
     fullBleed?: boolean
+    navGroup?: NavGroupKey
     settingsSection?: SettingsSection
     gameSpace?: 'ranch'
-    ranchSection?: 'personal' | 'illustrated' | 'mall' | 'friends' | 'activity'
+    ranchSection?: 'personal' | 'shine' | 'illustrated' | 'mall' | 'friends' | 'activity'
   }
 }
 
-const operationsRoutes: MenuItem[] = [
-  { path: 'task-center', name: 'task-center', label: '任务中心', icon: 'i-carbon-task-complete', component: () => import('@/views/TaskCenter.vue'), meta: { management: true } },
-]
 export const menuRoutes: MenuItem[] = [
-  ...operationsRoutes.filter(route => route.name === 'task-center'),
-  { path: 'pets', name: 'pets', label: '宠物中心', icon: 'i-farm-paw', component: () => import('@/components/PetWorkspace.vue') },
   {
     path: '',
     name: 'dashboard',
     label: '农场概览',
     icon: 'i-carbon-dashboard',
+    iconImg: '/nav-icons/farm-home.svg',
     component: () => import('@/views/Dashboard.vue'),
+    meta: { navGroup: 'game' },
   },
   {
     path: 'personal',
     name: 'personal',
-    label: '我的农场',
+    label: '我的农田',
     icon: 'i-carbon-sprout',
+    iconImg: '/nav-icons/farm-land.svg',
     component: () => import('@/views/Personal.vue'),
-  },
-  {
-    path: 'illustrated',
-    name: 'illustrated',
-    label: '作物图鉴',
-    icon: 'i-carbon-book',
-    component: () => import('@/views/Illustrated.vue'),
+    meta: { navGroup: 'game' },
   },
   {
     path: 'friends',
     name: 'friends',
     label: '好友互动',
     icon: 'i-carbon-user-multiple',
+    iconImg: '/activity-assets/friend-recall/icon.png',
     component: () => import('@/views/Friends.vue'),
+    meta: { navGroup: 'game' },
   },
   {
-    path: 'analytics',
-    name: 'analytics',
-    label: '收益分析',
-    icon: 'i-carbon-chart-line',
-    component: () => import('@/views/Analytics.vue'),
+    path: 'pets',
+    name: 'pets',
+    label: '宠物乐园',
+    icon: 'i-farm-paw',
+    iconImg: '/activity-assets/chuanshu/petTravelDogIcon/icon_petTravel_dog_0.png',
+    component: () => import('@/components/PetWorkspace.vue'),
+    meta: { navGroup: 'game' },
   },
   {
     path: 'activity',
     name: 'activity-center',
-    label: '农场活动',
+    label: '精彩活动',
     icon: 'i-carbon-gift',
+    iconImg: '/nav-icons/farm-activity.svg',
     component: () => import('@/views/ActivityCenter.vue'),
-  },
-  {
-    path: 'solar-calendar',
-    name: 'solar-calendar',
-    label: '节令日历',
-    icon: 'i-carbon-calendar',
-    component: () => import('@/views/SolarCalendar.vue'),
+    meta: { navGroup: 'game' },
   },
   {
     path: 'game-mall',
     name: 'game-mall',
-    label: '购物中心',
+    label: '农场商店',
     icon: 'i-carbon-shopping-cart',
+    iconImg: '/game-config/seed_images_named/seed_images/1001.png',
     component: () => import('@/views/GameMall.vue'),
+    meta: { navGroup: 'game' },
+  },
+  {
+    path: 'illustrated',
+    name: 'illustrated',
+    label: '图鉴工具',
+    icon: 'i-carbon-book',
+    iconImg: '/nav-icons/farm-book.svg',
+    component: () => import('@/views/Illustrated.vue'),
+    meta: { navGroup: 'game' },
   },
   {
     path: 'farm/config',
     name: 'Configuration',
-    label: '农场配置',
+    label: '自动策略',
     icon: 'i-carbon-settings-adjust',
+    iconImg: '/nav-icons/nav-auto.svg',
     component: () => import('@/views/Settings.vue'),
-    meta: { settingsSection: 'configuration' },
+    meta: { navGroup: 'automation', settingsSection: 'configuration' },
   },
   {
     path: 'settings',
     name: 'Settings',
-    label: '通用设置',
+    label: '管理后台',
     icon: 'i-carbon-settings',
+    iconImg: '/nav-icons/nav-admin.svg',
     component: () => import('@/views/Settings.vue'),
-    meta: { settingsSection: 'general' },
+    meta: { navGroup: 'account', settingsSection: 'general' },
   },
 ]
 
 export const ranchMenuRoutes: MenuItem[] = [
-  ...operationsRoutes.filter(route => route.name === 'task-center').map(route => ({ ...route, path: `ranch/${route.path}`, name: `ranch-${route.name}`, meta: { ...route.meta, gameSpace: 'ranch' as const } })),
-  { path: 'ranch', name: 'ranch-dashboard', label: '牧场概览', icon: 'i-carbon-dashboard', component: () => import('@/views/RanchOverview.vue'), meta: { gameSpace: 'ranch' } },
-  { path: 'ranch/personal', name: 'ranch-personal', label: '我的牧场', icon: 'i-farm-barn', component: () => import('@/views/Ranch.vue'), meta: { gameSpace: 'ranch', ranchSection: 'personal' } },
-  { path: 'ranch/illustrated', name: 'ranch-illustrated', label: '动物图鉴', icon: 'i-carbon-book', component: () => import('@/views/Ranch.vue'), meta: { gameSpace: 'ranch', ranchSection: 'illustrated' } },
-  { path: 'ranch/activity', name: 'ranch-activity-center', label: '牧场活动', icon: 'i-carbon-gift', component: () => import('@/views/Ranch.vue'), meta: { gameSpace: 'ranch', ranchSection: 'activity' } },
-  { path: 'ranch/friends', name: 'ranch-friends', label: '好友互动', icon: 'i-carbon-user-multiple', component: () => import('@/views/Ranch.vue'), meta: { gameSpace: 'ranch', ranchSection: 'friends' } },
-  { path: 'ranch/game-mall', name: 'ranch-game-mall', label: '购物中心', icon: 'i-carbon-shopping-cart', component: () => import('@/views/Ranch.vue'), meta: { gameSpace: 'ranch', ranchSection: 'mall' } },
-  { path: 'ranch/config', name: 'ranch-Configuration', label: '牧场配置', icon: 'i-carbon-settings-adjust', component: () => import('@/views/Settings.vue'), meta: { gameSpace: 'ranch', settingsSection: 'configuration' } },
-  { path: 'ranch/settings', name: 'ranch-Settings', label: '通用设置', icon: 'i-carbon-settings', component: () => import('@/views/Settings.vue'), meta: { gameSpace: 'ranch', settingsSection: 'general' } },
+  {
+    path: 'ranch',
+    name: 'ranch-dashboard',
+    label: '牧场概览',
+    icon: 'i-carbon-dashboard',
+    iconImg: '/nav-icons/ranch-home.svg',
+    component: () => import('@/views/RanchOverview.vue'),
+    meta: { navGroup: 'game', gameSpace: 'ranch' },
+  },
+  {
+    path: 'ranch/personal',
+    name: 'ranch-personal',
+    label: '我的牧场',
+    icon: 'i-farm-barn',
+    iconImg: '/nav-icons/ranch-pasture.svg',
+    component: () => import('@/views/Ranch.vue'),
+    meta: { navGroup: 'game', gameSpace: 'ranch', ranchSection: 'personal' },
+  },
+  {
+    path: 'ranch/friends',
+    name: 'ranch-friends',
+    label: '好友互动',
+    icon: 'i-carbon-user-multiple',
+    iconImg: '/activity-assets/friend-recall/icon.png',
+    component: () => import('@/views/Ranch.vue'),
+    meta: { navGroup: 'game', gameSpace: 'ranch', ranchSection: 'friends' },
+  },
+  {
+    path: 'ranch/shine',
+    name: 'ranch-shine',
+    label: '闪耀装扮',
+    icon: 'i-carbon-gem',
+    iconImg: '/nav-icons/ranch-shine.svg',
+    component: () => import('@/views/Ranch.vue'),
+    meta: { navGroup: 'game', gameSpace: 'ranch', ranchSection: 'shine' },
+  },
+  {
+    path: 'ranch/game-mall',
+    name: 'ranch-game-mall',
+    label: '牧场集市',
+    icon: 'i-carbon-shopping-cart',
+    iconImg: '/game-config/seed_images_named/seed_images/1007.png',
+    component: () => import('@/views/Ranch.vue'),
+    meta: { navGroup: 'game', gameSpace: 'ranch', ranchSection: 'mall' },
+  },
+  {
+    path: 'ranch/illustrated',
+    name: 'ranch-illustrated',
+    label: '牧场图鉴',
+    icon: 'i-carbon-book',
+    iconImg: '/nav-icons/ranch-book.svg',
+    component: () => import('@/views/Ranch.vue'),
+    meta: { navGroup: 'game', gameSpace: 'ranch', ranchSection: 'illustrated' },
+  },
+  {
+    path: 'ranch/config',
+    name: 'ranch-Configuration',
+    label: '自动策略',
+    icon: 'i-carbon-settings-adjust',
+    iconImg: '/nav-icons/nav-auto.svg',
+    component: () => import('@/views/Settings.vue'),
+    meta: { navGroup: 'automation', gameSpace: 'ranch', settingsSection: 'configuration' },
+  },
+  {
+    path: 'ranch/settings',
+    name: 'ranch-Settings',
+    label: '管理后台',
+    icon: 'i-carbon-settings',
+    iconImg: '/nav-icons/nav-admin.svg',
+    component: () => import('@/views/Settings.vue'),
+    meta: { navGroup: 'account', gameSpace: 'ranch', settingsSection: 'general' },
+  },
 ]
 
-export const legacyManagementRoutes = [{ path: 'official-resources', name: 'official-resources' }, { path: 'runtime-diagnostics', name: 'runtime-diagnostics' }, { path: 'security-audit', name: 'security-audit' }].flatMap(route => [
+export const legacyManagementRoutes = [
+  { path: 'official-resources', name: 'official-resources' },
+  { path: 'runtime-diagnostics', name: 'runtime-diagnostics' },
+  { path: 'security-audit', name: 'security-audit' },
+].flatMap(route => [
   { path: route.path, name: route.name, target: 'Settings', tab: route.name },
   { path: `ranch/${route.path}`, name: `ranch-${route.name}`, target: 'ranch-Settings', tab: route.name },
 ])
 
+export const legacyFeatureRedirects = [
+  { path: 'solar-calendar', name: 'solar-calendar', target: 'illustrated', tab: 'solar-calendar' },
+  { path: 'analytics', name: 'analytics', target: 'illustrated', tab: 'analytics' },
+  { path: 'task-center', name: 'task-center', target: 'Configuration', tab: 'monitor' },
+  { path: 'ranch/task-center', name: 'ranch-task-center', target: 'ranch-Configuration', tab: 'monitor' },
+  { path: 'ranch/activity', name: 'ranch-activity-center', target: 'ranch-friends', tab: 'activity' },
+] as const
+
 export const allMenuRoutes = [...menuRoutes, ...ranchMenuRoutes]
+
 export function getSpaceMenu(inRanch: boolean) {
   const routes = inRanch ? ranchMenuRoutes : menuRoutes
-  const order = ['dashboard', 'personal', 'pets', 'friends', 'game-mall', 'activity-center', 'solar-calendar', 'illustrated', 'analytics', 'Configuration', 'task-center', 'Settings']
+  const order = inRanch
+    ? ['dashboard', 'personal', 'friends', 'shine', 'game-mall', 'illustrated', 'Configuration', 'Settings']
+    : ['dashboard', 'personal', 'friends', 'pets', 'activity-center', 'game-mall', 'illustrated', 'Configuration', 'Settings']
   const position = (item: MenuItem) => {
     const index = order.indexOf(item.name.replace(/^ranch-/, ''))
     return index < 0 ? order.length : index

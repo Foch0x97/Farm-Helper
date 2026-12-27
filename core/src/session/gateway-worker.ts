@@ -29,7 +29,7 @@ async function open(config: any) {
     // The gateway owns the socket in hosted mode; keep third-party timeout recovery there.
     process.env.FARM_YYB_SCAN = config.yybScan === true ? '1' : '';
     updateRuntimeConfig({
-        platform: config.platform, serverUrl: config.systemServerUrl, timeZone: config.systemTimeZone,
+        platform: config.platform, serverUrl: config.systemServerUrl,
         clientVersion: config.systemClientVersion, wxClientVersion: config.systemWxClientVersion, deviceInfo: config.systemDeviceInfo,
     });
     await loadProto();

@@ -2,7 +2,6 @@
 import type { FriendInteractionItemDto, FriendInteractionResultDto } from '@/stores/friend'
 import { useIntervalFn } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
-import { NButtonGroup } from 'naive-ui/es/button-group'
 import { NCard } from 'naive-ui/es/card'
 import { NDropdown } from 'naive-ui/es/dropdown'
 import { NModal } from 'naive-ui/es/modal'
@@ -24,6 +23,7 @@ import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseTextarea from '@/components/ui/BaseTextarea.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
 import { useFriendStore } from '@/stores/friend'
 import { useStatusStore } from '@/stores/status'
@@ -994,19 +994,14 @@ async function handleBatchAddKnownFriendGids() {
           clearable
           class="friends-search"
         />
-        <NButton
-          secondary
+        <RefreshButton
+          icon-only
           :loading="loading"
           :disabled="!currentAccountId || !currentAccountRunning"
           class="friends-refresh"
           title="刷新好友列表"
-          aria-label="刷新好友列表"
           @click="handleRefreshFriends"
-        >
-          <template #icon>
-            <span class="i-carbon-renew" />
-          </template>
-        </NButton>
+        />
       </div>
     </div>
 
@@ -1023,7 +1018,7 @@ async function handleBatchAddKnownFriendGids() {
       <FriendRankingsPanel v-if="activeTab === 'rankings'" />
       <CloseFriendPanel v-else-if="activeTab === 'close'" />
       <div v-else-if="activeTab === 'friends'" class="space-y-4">
-        <form v-if="currentAccountId && isQqAccount" class="mb-4 border farm-card border-amber-200 rounded-2xl bg-white p-4 shadow-md dark:border-amber-700/50 dark:bg-gray-800" @submit.prevent="handleSaveKnownFriendSettings">
+        <form v-if="currentAccountId && isQqAccount" class="mb-4 farm-card p-4" @submit.prevent="handleSaveKnownFriendSettings">
           <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div>
               <div class="flex items-center gap-2">
@@ -1045,15 +1040,11 @@ async function handleBatchAddKnownFriendGids() {
               </p>
             </div>
             <div class="flex shrink-0 gap-2">
-              <BaseButton
-                variant="secondary"
-                size="sm"
+              <RefreshButton
                 :loading="knownFriendSettingsLoading"
                 :disabled="knownFriendSettingsSaving"
                 @click="refreshKnownFriendSettings(currentAccountId)"
-              >
-                刷新
-              </BaseButton>
+              />
               <BaseButton
                 variant="primary"
                 size="sm"
@@ -1097,7 +1088,7 @@ async function handleBatchAddKnownFriendGids() {
           {{ friendListNotice }}
         </p>
 
-        <div v-if="friends.length === 0" class="farm-card rounded-2xl bg-white p-8 text-center text-gray-500 shadow-md dark:bg-gray-800">
+        <div v-if="friends.length === 0" class="farm-card p-8 text-center text-[var(--ui-muted)]">
           暂无好友或数据加载失败
         </div>
 
@@ -1194,18 +1185,12 @@ async function handleBatchAddKnownFriendGids() {
                   <span class="i-carbon-sprout" />
                   土地详情
                 </div>
-                <NButton
-                  size="small"
-                  secondary
+                <RefreshButton
+                  title="刷新好友土地"
                   :loading="!!friendLandsLoading[friend.gid]"
                   :disabled="!currentAccountId"
                   @click="refreshFriendLands(friend.gid)"
-                >
-                  <template #icon>
-                    <span class="i-carbon-renew" />
-                  </template>
-                  刷新土地
-                </NButton>
+                />
               </div>
               <div v-if="friendLandsLoading[friend.gid]" class="flex justify-center py-6">
                 <div class="i-svg-spinners-90-ring-with-bg text-2xl text-green-600" />
@@ -1338,14 +1323,14 @@ async function handleBatchAddKnownFriendGids() {
       </div>
 
       <div v-else-if="activeTab === 'steal-blacklist'" class="space-y-4">
-        <div class="farm-card rounded-2xl bg-white p-4 shadow-md dark:bg-gray-800">
-          <p class="text-sm text-gray-500 dark:text-gray-400">
+        <div class="farm-card p-4">
+          <p class="text-sm text-[var(--ui-muted)]">
             加入不偷名单的好友在自动巡查时仍会正常帮忙（浇水、除草、除虫），仅跳过自动偷菜。
           </p>
         </div>
 
-        <div v-if="stealBlacklist.length === 0" class="farm-card rounded-2xl bg-white p-8 text-center text-gray-500 shadow-md dark:bg-gray-800">
-          <div class="i-carbon-security mx-auto mb-3 text-4xl text-gray-300" aria-hidden="true" />
+        <div v-if="stealBlacklist.length === 0" class="farm-card p-8 text-center text-[var(--ui-muted)]">
+          <div class="i-carbon-security mx-auto mb-3 text-4xl opacity-45" aria-hidden="true" />
           暂无不偷名单好友
         </div>
 
@@ -1353,7 +1338,7 @@ async function handleBatchAddKnownFriendGids() {
           <div
             v-for="item in stealBlacklist"
             :key="item.gid"
-            class="flex items-center justify-between cartoon-card rounded-2xl bg-white p-4 shadow-md dark:bg-gray-800"
+            class="flex items-center justify-between cartoon-card p-4"
           >
             <div class="min-w-0 flex items-center gap-3">
               <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 ring-1 ring-gray-100 dark:bg-gray-600 dark:ring-gray-700">
@@ -1387,14 +1372,14 @@ async function handleBatchAddKnownFriendGids() {
       </div>
 
       <div v-else-if="activeTab === 'blacklist'" class="space-y-4">
-        <div class="farm-card rounded-2xl bg-white p-4 shadow-md dark:bg-gray-800">
-          <p class="text-sm text-gray-500 dark:text-gray-400">
+        <div class="farm-card p-4">
+          <p class="text-sm text-[var(--ui-muted)]">
             加入黑名单的好友在自动偷菜和帮助时会被跳过。游戏内删除好友后也会自动加入这里。
           </p>
         </div>
 
-        <div v-if="blacklist.length === 0" class="farm-card rounded-2xl bg-white p-8 text-center text-gray-500 shadow-md dark:bg-gray-800">
-          <div class="i-carbon-rule-cancelled mx-auto mb-3 text-4xl text-gray-300" />
+        <div v-if="blacklist.length === 0" class="farm-card p-8 text-center text-[var(--ui-muted)]">
+          <div class="i-carbon-rule-cancelled mx-auto mb-3 text-4xl opacity-45" />
           暂无黑名单好友
         </div>
 
@@ -1402,7 +1387,7 @@ async function handleBatchAddKnownFriendGids() {
           <div
             v-for="item in blacklist"
             :key="item.gid"
-            class="flex items-center justify-between cartoon-card rounded-2xl bg-white p-4 shadow-md dark:bg-gray-800"
+            class="flex items-center justify-between cartoon-card p-4"
           >
             <div class="flex items-center gap-3">
               <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 ring-1 ring-gray-100 dark:bg-gray-600 dark:ring-gray-700">
@@ -1434,35 +1419,33 @@ async function handleBatchAddKnownFriendGids() {
       </div>
 
       <div v-else-if="activeTab === 'visitors'" class="space-y-4">
-        <div class="flex flex-wrap items-center gap-2">
-          <NButtonGroup size="small">
-            <NButton
+        <div class="subtab-bar">
+          <div v-liquid-pill="'999px'" class="segmented-pill" role="tablist" aria-label="访客记录筛选">
+            <button
               v-for="item in interactFilters"
               :key="item.key"
-              :type="interactFilter === item.key ? 'primary' : 'default'"
+              type="button"
+              role="tab"
+              :aria-selected="interactFilter === item.key"
+              :class="{ 'is-active': interactFilter === item.key }"
               @click="interactFilter = item.key"
             >
               {{ item.label }}
-            </NButton>
-          </NButtonGroup>
-          <BaseButton
-            variant="secondary"
-            size="sm"
+            </button>
+          </div>
+          <RefreshButton
+            title="刷新访客记录"
             :loading="interactLoading"
             @click="refreshInteractRecords"
-          >
-            刷新
-          </BaseButton>
+          />
         </div>
 
         <div v-if="!!interactError" class="rounded-lg bg-red-50 px-4 py-6 text-center text-sm text-red-600 dark:bg-red-900/20 dark:text-red-300">
           {{ interactError }}
         </div>
 
-        <div v-else-if="visibleInteractRecords.length === 0" class="farm-card rounded-2xl bg-white p-8 text-center text-gray-500 shadow-md dark:bg-gray-800">
-          <div class="mx-auto mb-3 text-4xl text-gray-300">
-            👀
-          </div>
+        <div v-else-if="visibleInteractRecords.length === 0" class="farm-card p-8 text-center text-[var(--ui-muted)]">
+          <div class="i-carbon-view mx-auto mb-3 text-4xl opacity-45" aria-hidden="true" />
           暂无访客记录
         </div>
 
@@ -1470,7 +1453,7 @@ async function handleBatchAddKnownFriendGids() {
           <div
             v-for="record in visibleInteractRecords"
             :key="record.key"
-            class="flex items-start gap-3 cartoon-card rounded-2xl bg-white p-4 shadow-md dark:bg-gray-800"
+            class="flex items-start gap-3 cartoon-card p-4"
           >
             <div class="h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 ring-1 ring-gray-100 dark:bg-gray-700 dark:ring-gray-600">
               <img
@@ -1666,6 +1649,7 @@ async function handleBatchAddKnownFriendGids() {
   .friends-search {
     grid-column: 1 / 3;
     grid-row: 2;
+    width: 100%;
   }
 
   .friends-refresh {
@@ -1677,9 +1661,11 @@ async function handleBatchAddKnownFriendGids() {
 /* 好友条目 */
 .friend-card {
   overflow: hidden;
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--glass-border);
   border-radius: var(--ui-radius-card);
-  background: var(--ui-surface);
+  background: var(--glass-card);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
     var(--ui-shadow-sm);
@@ -1906,15 +1892,6 @@ async function handleBatchAddKnownFriendGids() {
 
   .friend-lands {
     padding: 12px;
-  }
-
-  .friends-toolbar {
-    width: 100%;
-  }
-
-  .friends-search {
-    flex: 1;
-    width: auto;
   }
 }
 

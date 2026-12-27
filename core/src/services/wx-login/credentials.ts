@@ -22,7 +22,39 @@ export interface WxCredentials {
 }
 
 export class WxAuthorizationExpired extends Error {
-    constructor() { super('微信授权已失效，请重新扫码'); }
+    wxStage?: string;
+    wxCode: number | null;
+    constructor(message = '微信授权已失效，请重新扫码', details: { wxStage?: string; wxCode?: number | null } = {}) {
+        super(message);
+        this.name = 'WxAuthorizationExpired';
+        this.wxStage = details.wxStage;
+        this.wxCode = details.wxCode ?? null;
+    }
+}
+
+export class WxCredentialStageError extends Error {
+    wxStage: string;
+    wxCode: number | null;
+    constructor(message: string, wxStage: string, wxCode: number | null = null) {
+        super(message);
+        this.name = 'WxCredentialStageError';
+        this.wxStage = wxStage;
+        this.wxCode = wxCode;
+    }
+}
+
+export function extractWxErrorDiagnostics(error: unknown): { stage: string | null; code: number | null } {
+    const source = (error && typeof error === 'object') ? error as any : {};
+    const stage = typeof source.wxStage === 'string' && source.wxStage ? source.wxStage.toLowerCase() : null;
+    const rawCode = source.wxCode;
+    let code: number | null = (typeof rawCode === 'number' || (typeof rawCode === 'string' && /^-?\d+$/.test(rawCode)))
+        && Number.isSafeInteger(Number(rawCode)) ? Number(rawCode) : null;
+    if (code === null) {
+        const msg = String(source.message ?? error ?? '');
+        const match = msg.match(/(?:code\s*=|代码\s*)(-?\d+)\b/i);
+        if (match) code = Number(match[1]);
+    }
+    return { stage, code };
 }
 
 export function hasSavedAuthorization(c?: WxCredentials): boolean {
@@ -37,7 +69,7 @@ const ACCESS_KEY = 'wgrdg373hy26ww2';
 
 // This uses the same YYB endpoints already used by the upstream QR login flow.
 // Never include response bodies/tokens in errors: errors can reach panel logs.
-async function signedRequest(endpoint: string, value: unknown, cookies?: WxCredentials): Promise<any> {
+async function signedRequest(endpoint: string, value: unknown, cookies?: WxCredentials, stage = 'refresh_token'): Promise<any> {
     const body = JSON.stringify(value);
     const timestamp = String(Date.now());
     const nonce = String(crypto.randomInt(1000, 10000));
@@ -52,15 +84,21 @@ async function signedRequest(endpoint: string, value: unknown, cookies?: WxCrede
     let response: Response;
     try {
         response = await fetch(BASE + endpoint, { method: 'POST', body, headers, redirect: 'error', signal: AbortSignal.timeout(35000) });
-    } catch { throw new Error('微信授权服务暂时无法连接'); }
+    } catch { throw new WxCredentialStageError('微信授权服务暂时无法连接', stage, null); }
     // HTTP 403 可能是上游临时风控/网关拒绝，不直接注销已保存凭据；仅 401 或明确业务拒绝视为授权失效。
-    if (response.status === 401) throw new WxAuthorizationExpired();
-    if (!response.ok) throw new Error(`微信授权服务暂时不可用 (HTTP ${response.status})`);
+    if (response.status === 401) throw new WxAuthorizationExpired('微信授权已失效，请重新扫码', { wxStage: stage, wxCode: 401 });
+    if (!response.ok) throw new WxCredentialStageError(`微信授权服务暂时不可用 (HTTP ${response.status})`, stage, response.status);
     let data: any;
-    try { data = await response.json(); } catch { throw new Error('微信授权服务响应格式异常'); }
-    if (data.code === undefined || !Number.isFinite(Number(data.code))) throw new Error('微信授权服务响应缺少状态码');
-    // Business rejection of the saved authorization requires a new scan.
-    if (Number(data.code) !== 0) throw new WxAuthorizationExpired();
+    try { data = await response.json(); } catch { throw new WxCredentialStageError('微信授权服务响应格式异常', stage, null); }
+    if (data.code === undefined || !Number.isFinite(Number(data.code))) throw new WxCredentialStageError('微信授权服务响应缺少状态码', stage, null);
+    const code = Number(data.code);
+    if (code !== 0) {
+        // login_buffer 阶段的 -101 可能是令牌刚轮换后的瞬时拒绝，保留结构化诊断交由上层累计三次再升级为要求重扫。
+        if (stage === 'login_buffer' && code === -101) {
+            throw new WxCredentialStageError(`换取登录票据被拒（代码 ${code}）`, 'login_buffer', code);
+        }
+        throw new WxAuthorizationExpired(`微信授权已失效（代码 ${code}），请重新扫码`, { wxStage: stage, wxCode: code });
+    }
     return data;
 }
 
@@ -81,7 +119,7 @@ export async function refreshWxCredentials(credentials: WxCredentials, onRotated
     if (!credentials.openid || !credentials.accessToken || !credentials.refreshToken) throw new WxAuthorizationExpired();
     const data = await signedRequest('pcyyb_refresh_token_auth', {
         userInfo: { openId: credentials.openid, refreshToken: credentials.refreshToken, accessToken: credentials.accessToken, loginType: 'WX' },
-    });
+    }, undefined, 'refresh_token');
     const info = data.user_info;
     if (typeof info?.access_token !== 'string' || !info.access_token) throw new Error('微信授权刷新未返回有效凭据');
     return { ...credentials, accessToken: info.access_token, refreshToken: info.refresh_token || credentials.refreshToken };
@@ -103,7 +141,7 @@ export async function fetchWxLoginBuffer(credentials: WxCredentials): Promise<st
             listS: { unionid: { value: [credentials.openid] }, user_id: { value: [credentials.openid] }, access_token: { value: [credentials.accessToken] } },
             listI: { user_type: { value: [0] } },
         },
-    }, credentials);
+    }, credentials, 'login_buffer');
     const buffer = data?.ext_info?.list_s?.login_buffer?.value?.[0];
     if (typeof buffer !== 'string' || !buffer) throw new Error('微信授权刷新未返回登录状态');
     return buffer;

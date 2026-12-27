@@ -510,85 +510,103 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
     const dog = pick.dog;
 
     const companion = ctx.companion;
-    const duration = companion ? number(companion.durationMin) || Math.ceil(number(companion.durationSec) / 60) : 0;
-    const remainingLimits = automation.travel_auto_budget_enabled && deps.spendingUsage
-        ? Object.fromEntries(['1001', '1002', '1004'].map(id => [id, Math.max(0, number(automation.travel_auto_limits?.[id]) - Number(deps.spendingUsage('travel', id)))]))
-        : automation.travel_auto_limits;
-    let food = pickTravelFood(state, { ...automation, travel_auto_limits: remainingLimits }, duration, ctx.progress);
-    if (!food) {
-        await restoreWithdrawnGuard('没有可用行囊食物');
-        skip('no-food', '没有已解锁且可用的行囊食物，跳过出发');
-        return;
-    }
-    const foodCount = Number(food.tripFoodCount || 1);
-    if (number(food.owned) < foodCount) {
-        if (automation.travel_auto_buy_food !== true || !food.shop?.goodsId) {
-            await restoreWithdrawnGuard('行囊食物库存不足');
-            skip('no-food', '食物库存不足且未允许自动购买，跳过出发');
+    let trip: any = null;
+    if (companion) {
+        // 做客同游由邀请方准备行囊，受邀方只需派遣空闲宠物犬，不消耗自身食物与玩具，也不触发补购。
+        trip = await run('接受同游邀请出发', 'place-item', () => deps.placeTravelItem({
+            dogId: dog.id,
+            companionUid: companion.uid,
+            inviteCode: companion.inviteCode,
+        }));
+        if (!trip) {
+            await restoreWithdrawnGuard('结伴出发失败');
             return;
         }
-        const missing = foodCount - number(food.owned);
-        const cost = travelFoodCost(food, missing);
-        const bought = await run(`购买「${food.name || food.id}」`, 'buy-food', async () => {
-            if (!cost) throw new Error('旅行食物价格或币种尚未确认');
-            const plan = { scope: 'travel', target: `food:${food.id}`, costs: { [cost.id]: cost.amount },
-                balances: travelWallet(state.wallet), limits: automation.travel_auto_budget_enabled ? automation.travel_auto_limits : undefined,
-                reserves: automation.travel_auto_reserves };
-            if (deps.spend) return deps.spend(plan, () => deps.buyTravelFood(food.shop.goodsId, missing));
-            if (automation.travel_auto_budget_enabled) throw new Error('旅行消费记录未就绪');
-            return deps.buyTravelFood(food.shop.goodsId, missing);
+        summary.trip++;
+        if (trip.autoSettled)
+            tlog('出发前发现上一趟游历结算未领，已自动领取并重新出发', 'success', { action: 'auto-settle', dogId: dog.id });
+        tlog(`已接受「${companion.nickname || companion.uid}」同游邀请，派「${dog.name || dog.id}」结伴出发（不消耗自身食物与玩具）`, 'success', {
+            action: 'place-item', dogId: dog.id, companionUid: companion.uid, guest: true,
         });
-        if (!bought) {
-            await restoreWithdrawnGuard('购买行囊食物失败');
+    } else {
+        const remainingLimits = automation.travel_auto_budget_enabled && deps.spendingUsage
+            ? Object.fromEntries(['1001', '1002', '1004'].map(id => [id, Math.max(0, number(automation.travel_auto_limits?.[id]) - Number(deps.spendingUsage('travel', id)))]))
+            : automation.travel_auto_limits;
+        let food = pickTravelFood(state, { ...automation, travel_auto_limits: remainingLimits }, 0, ctx.progress);
+        if (!food) {
+            await restoreWithdrawnGuard('没有可用行囊食物');
+            skip('no-food', '没有已解锁且可用的行囊食物，跳过出发');
             return;
         }
-        summary.bought++;
-        tlog(`已购买「${food.name || food.id}」×${missing}（${food.currency || food.shop?.currency || ''} ${cost?.amount || 0}）`, 'success', {
-            action: 'buy-food', goodsId: food.shop.goodsId,
-        });
-        await pause(STEP_SPACER_MS);
-        try {
-            state = await refresh();
-        } catch (error: any) {
-            summary.errors++;
-            tlog(`购买食物后刷新状态失败: ${error?.message || error}，本轮不出发`, 'error', { action: 'refresh' });
-            await restoreWithdrawnGuard('购买食物后刷新失败');
-            return;
+        const foodCount = Number(food.tripFoodCount || 1);
+        if (number(food.owned) < foodCount) {
+            if (automation.travel_auto_buy_food !== true || !food.shop?.goodsId) {
+                await restoreWithdrawnGuard('行囊食物库存不足');
+                skip('no-food', '食物库存不足且未允许自动购买，跳过出发');
+                return;
+            }
+            const missing = foodCount - number(food.owned);
+            const cost = travelFoodCost(food, missing);
+            const bought = await run(`购买「${food.name || food.id}」`, 'buy-food', async () => {
+                if (!cost) throw new Error('旅行食物价格或币种尚未确认');
+                const plan = { scope: 'travel', target: `food:${food.id}`, costs: { [cost.id]: cost.amount },
+                    balances: travelWallet(state.wallet), limits: automation.travel_auto_budget_enabled ? automation.travel_auto_limits : undefined,
+                    reserves: automation.travel_auto_reserves };
+                if (deps.spend) return deps.spend(plan, () => deps.buyTravelFood(food.shop.goodsId, missing));
+                if (automation.travel_auto_budget_enabled) throw new Error('旅行消费记录未就绪');
+                return deps.buyTravelFood(food.shop.goodsId, missing);
+            });
+            if (!bought) {
+                await restoreWithdrawnGuard('购买行囊食物失败');
+                return;
+            }
+            summary.bought++;
+            tlog(`已购买「${food.name || food.id}」×${missing}（${food.currency || food.shop?.currency || ''} ${cost?.amount || 0}）`, 'success', {
+                action: 'buy-food', goodsId: food.shop.goodsId,
+            });
+            await pause(STEP_SPACER_MS);
+            try {
+                state = await refresh();
+            } catch (error: any) {
+                summary.errors++;
+                tlog(`购买食物后刷新状态失败: ${error?.message || error}，本轮不出发`, 'error', { action: 'refresh' });
+                await restoreWithdrawnGuard('购买食物后刷新失败');
+                return;
+            }
+            const fresh = (state?.foods || []).find((row: any) => String(row.id) === String(food.id));
+            if (!fresh || number(fresh.owned) < foodCount) {
+                summary.errors++;
+                tlog(`购买后「${food.name || food.id}」库存未达到 ${foodCount} 份，本轮不出发`, 'error', { action: 'buy-food' });
+                await restoreWithdrawnGuard('购买后食物库存未增加');
+                return;
+            }
+            food = fresh;
+            if (!rankTravelDogs(effectiveDogs(state)).some((row: any) => String(row.id) === String(dog.id) && canTravel(row))) {
+                await restoreWithdrawnGuard('宠物犬状态变化');
+                skip('dog-state-changed', '购买后宠物犬状态变化，留到下一轮重选');
+                return;
+            }
         }
-        const fresh = (state?.foods || []).find((row: any) => String(row.id) === String(food.id));
-        if (!fresh || number(fresh.owned) < foodCount) {
-            summary.errors++;
-            tlog(`购买后「${food.name || food.id}」库存未达到 ${foodCount} 份，本轮不出发`, 'error', { action: 'buy-food' });
-            await restoreWithdrawnGuard('购买后食物库存未增加');
-            return;
-        }
-        food = fresh;
-        if (!rankTravelDogs(effectiveDogs(state)).some((row: any) => String(row.id) === String(dog.id) && canTravel(row))) {
-            await restoreWithdrawnGuard('宠物犬状态变化');
-            skip('dog-state-changed', '购买后宠物犬状态变化，留到下一轮重选');
-            return;
-        }
-    }
 
-    const toy = pickTravelToy(state, automation, food, ctx.progress);
-    const trip = await run('自动出发', 'place-item', () => deps.placeTravelItem({
-        foodId: food.id,
-        toyId: toy ? toy.id : '',
-        dogId: dog.id,
-        foodCount,
-        toyCount: 1,
-        ...(companion ? { companionUid: companion.uid, inviteCode: companion.inviteCode } : {}),
-    }));
-    if (!trip) {
-        await restoreWithdrawnGuard('自动出发失败');
-        return;
+        const toy = pickTravelToy(state, automation, food, ctx.progress);
+        trip = await run('自动出发', 'place-item', () => deps.placeTravelItem({
+            foodId: food.id,
+            toyId: toy ? toy.id : '',
+            dogId: dog.id,
+            foodCount,
+            toyCount: 1,
+        }));
+        if (!trip) {
+            await restoreWithdrawnGuard('自动出发失败');
+            return;
+        }
+        summary.trip++;
+        if (trip.autoSettled)
+            tlog('出发前发现上一趟游历结算未领，已自动领取并重新出发', 'success', { action: 'auto-settle', dogId: dog.id });
+        tlog(`已出发：「${dog.name || dog.id}」携带「${food.name || food.id}」×${foodCount}${toy ? ` + 「${toy.name || toy.id}」×1` : '（不带玩具）'}`, 'success', {
+            action: 'place-item', dogId: dog.id, foodId: food.id, toyId: toy ? toy.id : '',
+        });
     }
-    summary.trip++;
-    if (trip.autoSettled)
-        tlog('出发前发现上一趟游历结算未领，已自动领取并重新出发', 'success', { action: 'auto-settle', dogId: dog.id });
-    tlog(`已出发：「${dog.name || dog.id}」携带「${food.name || food.id}」×${foodCount}${toy ? ` + 「${toy.name || toy.id}」×1` : '（不带玩具）'}${companion ? '，已结伴出发' : ''}`, 'success', {
-        action: 'place-item', dogId: dog.id, foodId: food.id, toyId: toy ? toy.id : '',
-    });
 
     if (!allowGuardSwap) return;
     await pause(STEP_SPACER_MS);

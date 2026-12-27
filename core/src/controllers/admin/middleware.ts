@@ -59,7 +59,6 @@ const userAccountReads = new Set([
     '/activity-center/travel/pass',
     '/activity-center/travel/card/holders',
     '/activity-center/travel/card/inbox',
-    '/activity-center/qingmei',
     '/activity-center/winter-wish',
     '/activity-center/season',
     '/activity-center/stellar',
@@ -100,10 +99,6 @@ const userAccountWrites = new Set([
     '/activity-center/travel/card/decline',
     '/activity-center/travel/card/mark-read',
     '/activity-center/travel/album/claim',
-    '/activity-center/qingmei/daily-seed/claim',
-    '/activity-center/qingmei/brew/start',
-    '/activity-center/qingmei/brew/continue',
-    '/activity-center/qingmei/brew/settle',
     '/activity-center/winter-wish/draw',
     '/activity-center/winter-wish/exchange',
     '/activity-center/winter-wish/share/daily',
@@ -179,7 +174,7 @@ function createPanelAuth(ctx: AdminContext) {
                     || /^\/user\/vouchers\/free\/[0-9a-f-]{36}\/claim$/.test(req.path)))) return next();
             if (req.method === 'PATCH' && (req.path === '/user/notifications/channels' || req.path === '/user/notifications/preferences' || req.path === '/user/notifications/pushplus')) return next();
             if (req.method === 'GET' && /^\/user\/notifications\/[a-f0-9-]{36}\/renewal$/.test(req.path)) return next();
-            if (req.method === 'POST' && (['/qq-native-login/tasks', '/qq-login/tasks'].includes(req.path) || /^\/qq(?:-native)?-login\/tasks\/[a-f0-9]{64}\/(?:status|code|cancel)$/.test(req.path))) return next();
+            if (req.method === 'POST' && (req.path === '/qq-login/tasks' || /^\/qq-login\/tasks\/[a-f0-9]{64}\/(?:status|code|cancel)$/.test(req.path))) return next();
             if ((req.method === 'POST' && req.path === '/yyb-scan/tasks')
                 || (req.method === 'GET' && /^\/yyb-scan\/tasks\/[a-f0-9]{64}\/(?:qr|status)$/.test(req.path))
                 || (req.method === 'POST' && /^\/yyb-scan\/tasks\/[a-f0-9]{64}\/complete$/.test(req.path))

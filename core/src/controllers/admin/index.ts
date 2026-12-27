@@ -138,9 +138,6 @@ function startAdminServer(dataProvider: any): void {
     // Mount route modules
     mountAuthRoutes(app, ctx);
     require('./qq-login-routes').mountQqLoginRoutes(app);
-    app.use('/api/qq-native-login', (_req: any, res: any) => {
-        res.set('Cache-Control', 'no-store').status(403).json({ ok: false, error: '内置 QQ 扫码登录已停用' });
-    });
     const closeWechatLogin = mountYybScanRoutes(app, ctx);
     installOperationAudit(app, ctx);
     mountFarmRoutes(app, ctx);

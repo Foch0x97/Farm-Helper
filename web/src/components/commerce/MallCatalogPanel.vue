@@ -389,6 +389,8 @@ onUnmounted(() => {
   align-items: center;
   gap: 14px;
   padding: 14px 16px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 104px;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-card);
   background: var(--ui-surface);

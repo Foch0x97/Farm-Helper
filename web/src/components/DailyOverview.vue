@@ -27,17 +27,12 @@ const gifts = computed(() => props.dailyGifts?.gifts || [])
 function formatTime(timestamp: number) {
   if (!timestamp)
     return '未领取'
-  const d = new Date(timestamp)
-  const timeZone = props.dailyGifts?.timeZone
-  if (timeZone) {
-    return new Intl.DateTimeFormat('zh-CN', {
-      timeZone,
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }).format(d)
-  }
-  return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`
+  return new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(timestamp))
 }
 
 function getGiftStatusText(gift: any) {
@@ -137,67 +132,62 @@ function formatGiftProgress(gift: any) {
 </script>
 
 <template>
-  <section class="personal-panel__card farm-card rounded-xl p-4">
-    <h2 class="mb-3 flex shrink-0 items-center gap-2 text-base font-semibold" style="color: var(--theme-primary, #ec4899)">
-      <span class="i-carbon-gift" />
-      <span>{{ title }}</span>
-    </h2>
+  <section class="personal-panel__card ui-card min-w-0 p-4 sm:p-5" :aria-label="title">
+    <header class="mb-4 flex shrink-0 items-center justify-between gap-3">
+      <h2 class="flex items-center gap-2 text-base font-semibold text-[var(--ui-ink)]">
+        <span class="i-carbon-gift text-[var(--ui-primary)]" aria-hidden="true" />
+        <span>{{ title }}</span>
+      </h2>
+      <span v-if="gifts.length" class="text-xs text-[var(--ui-muted)]">已完成 {{ gifts.filter((g: any) => g.doneToday).length }}/{{ gifts.length }}</span>
+    </header>
     <div class="personal-panel__scroll custom-scrollbar" role="region" :aria-label="`${title}列表`" tabindex="0">
-      <div
-        v-if="!hasDailyData"
-        class="rounded-xl p-6 text-center text-sm"
-        style="background: color-mix(in srgb, var(--theme-bg, #fff) 90%, var(--theme-primary, #3b82f6)); color: var(--theme-text, #6b7280); opacity: 0.7"
+      <p
+        v-if="!hasDailyData || !gifts.length"
+        class="ui-subcard p-6 text-center text-sm text-[var(--ui-muted)]"
       >
         {{ emptyText }}
-      </div>
-      <div
-        v-else-if="!gifts.length"
-        class="rounded-xl p-6 text-center text-sm"
-        style="background: color-mix(in srgb, var(--theme-bg, #fff) 90%, var(--theme-primary, #3b82f6)); color: var(--theme-text, #6b7280); opacity: 0.7"
-      >
-        {{ emptyText }}
-      </div>
-      <div v-else class="grid grid-cols-2 gap-3 2xl:grid-cols-3 sm:grid-cols-3 2xl:gap-4">
-        <div
+      </p>
+      <div v-else class="grid grid-cols-2 gap-3 2xl:grid-cols-3 sm:grid-cols-3">
+        <article
           v-for="gift in gifts"
           :key="gift.key"
-          class="flex flex-col justify-between farm-card rounded-xl p-3 2xl:p-4"
+          class="ui-subcard flex flex-col justify-between p-3.5"
         >
           <div class="mb-2 flex items-center gap-2">
             <div
               class="h-7 w-7 flex flex-shrink-0 items-center justify-center rounded-lg text-base 2xl:h-8 2xl:w-8 2xl:text-lg"
               :class="gift.result === 'error' || gift.result === 'partial'
-                ? 'bg-red-100 dark:bg-red-900/30'
+                ? 'bg-[var(--ui-danger-soft)] text-[var(--ui-danger)]'
                 : gift.key === 'daily_share' && gift.mode === 'check_only'
-                  ? 'bg-blue-100 dark:bg-blue-900/30'
-                  : (gift.doneToday ? 'bg-green-100 dark:bg-green-900/30' : (gift.enabled ? 'bg-blue-100 dark:bg-blue-900/30' : 'bg-gray-100 dark:bg-gray-700'))"
+                  ? 'bg-[var(--ui-blue-soft)] text-[var(--ui-blue)]'
+                  : (gift.doneToday ? 'bg-[var(--ui-primary-soft)] text-[var(--ui-primary)]' : (gift.enabled ? 'bg-[var(--ui-blue-soft)] text-[var(--ui-blue)]' : 'bg-[var(--ui-bg-soft)] text-[var(--ui-muted)]'))"
             >
-              <span :class="getGiftIcon(gift.key)" />
+              <span :class="getGiftIcon(gift.key)" aria-hidden="true" />
             </div>
-            <span class="text-sm leading-tight font-medium 2xl:text-base" style="color: var(--theme-text, #374151)">
+            <span class="text-sm leading-tight font-medium text-[var(--ui-ink)]">
               {{ gift.label }}
             </span>
           </div>
 
           <div class="flex flex-col items-start gap-1">
             <span
-              class="text-xs 2xl:text-sm"
+              class="text-xs font-medium"
               :class="gift.result === 'error' || gift.result === 'partial'
-                ? 'text-red-500'
+                ? 'text-[var(--ui-danger)]'
                 : gift.key === 'daily_share' && gift.mode === 'check_only'
-                  ? 'text-blue-500'
-                  : (gift.doneToday ? 'text-green-500' : (gift.enabled ? 'text-blue-500' : 'text-gray-400'))"
+                  ? 'text-[var(--ui-blue)]'
+                  : (gift.doneToday ? 'text-[var(--ui-primary)]' : (gift.enabled ? 'text-[var(--ui-blue)]' : 'text-[var(--ui-muted)]'))"
             >
               {{ getGiftStatusText(gift) }}
             </span>
 
             <div class="flex flex-col items-start">
-              <span v-if="formatGiftProgress(gift)" class="text-xs font-bold 2xl:text-sm" style="color: var(--theme-secondary, #6b7280)">
+              <span v-if="formatGiftProgress(gift)" class="text-xs font-semibold text-[var(--ui-ink)]">
                 {{ formatGiftProgress(gift) }}
               </span>
               <span
                 v-if="formatGiftSubText(gift)"
-                class="mt-0.5 text-[10px] text-gray-400 2xl:text-xs"
+                class="mt-0.5 text-[11px] text-[var(--ui-muted)]"
               >
                 {{ formatGiftSubText(gift) }}
               </span>
@@ -205,12 +195,12 @@ function formatGiftProgress(gift: any) {
           </div>
           <p
             v-if="(gift.result === 'error' || gift.result === 'partial') && gift.lastError"
-            class="line-clamp-3 mt-2 break-all text-xs text-red-500"
+            class="line-clamp-3 mt-2 break-all text-xs text-[var(--ui-danger)]"
             :title="gift.lastError"
           >
             {{ gift.lastError }}
           </p>
-        </div>
+        </article>
       </div>
     </div>
   </section>

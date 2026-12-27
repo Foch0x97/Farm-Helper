@@ -20,6 +20,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -45,6 +46,8 @@ namespace FarmHelperLauncher
         public bool minimizeToTray = true;
         public bool nativeNotifications = true;
         public bool autoStart = false;
+        public string themeMode = "system";
+        public string surfaceTheme = "frost";
     }
 
     /// <summary>
@@ -705,11 +708,24 @@ namespace FarmHelperLauncher
 
     public class MainWindow : Window
     {
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
         private readonly string _baseDir;
         private readonly string _configPath;
         private readonly string _dataDir;
         private readonly string _runtimeDir;
         private LauncherConfig _config;
+        private bool _isDark = false;
+        private bool _previewOnly = false;
+        private string _forcedPreviewTheme = "";
+        private string _forcedSurfaceTheme = "";
+        private Grid _rootGrid;
+        private Button _surfaceThemeBtn;
+        private Button _themeToggleBtn;
+        private GradientStop _ambientGlowStop1;
+        private GradientStop _ambientGlowStop2;
+        private GradientStop _ambientGlowStop3;
         private ProcessJob _job;
         private Process _serverProc;
         private ServiceState _state = ServiceState.Stopped;
@@ -776,15 +792,26 @@ namespace FarmHelperLauncher
 
         private bool _suppressInputEvents = false;
 
-        public MainWindow() : this(false) { }
+        public MainWindow() : this(false, "", "") { }
 
-        public MainWindow(bool previewOnly)
+        public MainWindow(bool previewOnly) : this(previewOnly, "", "") { }
+
+        public MainWindow(bool previewOnly, string forcedPreviewTheme) : this(previewOnly, forcedPreviewTheme, "") { }
+
+        public MainWindow(bool previewOnly, string forcedPreviewTheme, string forcedSurfaceTheme)
         {
+            _previewOnly = previewOnly;
+            _forcedPreviewTheme = (forcedPreviewTheme ?? "").Trim().ToLowerInvariant();
+            _forcedSurfaceTheme = (forcedSurfaceTheme ?? "").Trim().ToLowerInvariant();
             _baseDir = AppDomain.CurrentDomain.BaseDirectory;
             _configPath = Path.Combine(_baseDir, "launcher-config.json");
             _dataDir = Path.Combine(_baseDir, "data");
             _runtimeDir = Path.Combine(_baseDir, "runtime");
             _config = LoadConfig();
+            if (_forcedPreviewTheme == "light" || _forcedPreviewTheme == "dark")
+                _config.themeMode = _forcedPreviewTheme;
+            if (!string.IsNullOrEmpty(_forcedSurfaceTheme))
+                _config.surfaceTheme = NormalizeSurfaceTheme(_forcedSurfaceTheme);
             _job = new ProcessJob();
             _embeddedPayload = EmbeddedPayloadManager.Detect();
             WindowsNativeNotifier.EnsureRegistered();
@@ -803,6 +830,7 @@ namespace FarmHelperLauncher
             _uptimeTimer.Tick += OnTick;
             _uptimeTimer.Start();
 
+            ApplyTheme();
             ApplyConfigToUi();
             UpdateStateUi(ServiceState.Stopped);
 
@@ -827,23 +855,54 @@ namespace FarmHelperLauncher
             return
 @"<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
        xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-       Background='#F4F7F4'>
+       Background='{DynamicResource WindowBg}'>
   <Grid.Resources>
+    <SolidColorBrush x:Key='WindowBg' Color='#F4F7F5'/>
+    <SolidColorBrush x:Key='CardBg' Color='#CCFFFFFF'/>
+    <SolidColorBrush x:Key='CardBorder' Color='#1F14261D'/>
+    <SolidColorBrush x:Key='SubBg' Color='#80FFFFFF'/>
+    <SolidColorBrush x:Key='SubBorder' Color='#1C14261D'/>
+    <SolidColorBrush x:Key='DividerBg' Color='#1C14261D'/>
+    <SolidColorBrush x:Key='InkPrimary' Color='#1F2924'/>
+    <SolidColorBrush x:Key='InkSecondary' Color='#55635C'/>
+    <SolidColorBrush x:Key='InkMuted' Color='#687870'/>
+    <SolidColorBrush x:Key='AccentBg' Color='#287A50'/>
+    <SolidColorBrush x:Key='AccentHover' Color='#32875B'/>
+    <SolidColorBrush x:Key='AccentPressed' Color='#206340'/>
+    <SolidColorBrush x:Key='AccentText' Color='#287A50'/>
+    <SolidColorBrush x:Key='AccentSoftBg' Color='#D9EAF4ED'/>
+    <SolidColorBrush x:Key='AccentSoftBorder' Color='#47287A50'/>
+    <SolidColorBrush x:Key='BtnBg' Color='#C8FFFFFF'/>
+    <SolidColorBrush x:Key='BtnHoverBg' Color='#EAFFFFFF'/>
+    <SolidColorBrush x:Key='BtnHoverBorder' Color='#3814261D'/>
+    <SolidColorBrush x:Key='BtnPressedBg' Color='#D6EAF1EC'/>
+    <SolidColorBrush x:Key='InputBg' Color='#D6FFFFFF'/>
+    <SolidColorBrush x:Key='InputBorder' Color='#2E14261D'/>
+    <SolidColorBrush x:Key='SwitchOffBg' Color='#C8D3CD'/>
+    <SolidColorBrush x:Key='TrackBg' Color='#DCE6E0'/>
+    <SolidColorBrush x:Key='LogBg' Color='#E6141A17'/>
+    <SolidColorBrush x:Key='LogText' Color='#E2EAE5'/>
+
     <Style x:Key='CardStyle' TargetType='Border'>
-      <Setter Property='Background' Value='#FFFFFF'/>
-      <Setter Property='BorderBrush' Value='#DCE5DD'/>
+      <Setter Property='Background' Value='{DynamicResource CardBg}'/>
+      <Setter Property='BorderBrush' Value='{DynamicResource CardBorder}'/>
       <Setter Property='BorderThickness' Value='1'/>
-      <Setter Property='CornerRadius' Value='14'/>
-      <Setter Property='Padding' Value='16,13'/>
+      <Setter Property='CornerRadius' Value='20'/>
+      <Setter Property='Padding' Value='18,14'/>
+      <Setter Property='Effect'>
+        <Setter.Value>
+          <DropShadowEffect BlurRadius='22' ShadowDepth='3' Opacity='0.065' Color='#14241C'/>
+        </Setter.Value>
+      </Setter>
     </Style>
 
     <Style x:Key='PrimaryButton' TargetType='Button'>
-      <Setter Property='Background' Value='#2D6A4F'/>
+      <Setter Property='Background' Value='{DynamicResource AccentBg}'/>
       <Setter Property='Foreground' Value='#FFFFFF'/>
-      <Setter Property='FontSize' Value='14'/>
+      <Setter Property='FontSize' Value='13.5'/>
       <Setter Property='FontWeight' Value='SemiBold'/>
-      <Setter Property='Height' Value='40'/>
-      <Setter Property='Padding' Value='20,0'/>
+      <Setter Property='Height' Value='38'/>
+      <Setter Property='Padding' Value='18,0'/>
       <Setter Property='Cursor' Value='Hand'/>
       <Setter Property='BorderThickness' Value='0'/>
       <Setter Property='Template'>
@@ -869,14 +928,14 @@ namespace FarmHelperLauncher
     </Style>
 
     <Style x:Key='SecondaryButton' TargetType='Button'>
-      <Setter Property='Background' Value='#FFFFFF'/>
-      <Setter Property='Foreground' Value='#1E3A2F'/>
+      <Setter Property='Background' Value='{DynamicResource BtnBg}'/>
+      <Setter Property='Foreground' Value='{DynamicResource InkPrimary}'/>
       <Setter Property='FontSize' Value='13'/>
       <Setter Property='FontWeight' Value='SemiBold'/>
-      <Setter Property='Height' Value='40'/>
+      <Setter Property='Height' Value='38'/>
       <Setter Property='Padding' Value='14,0'/>
       <Setter Property='Cursor' Value='Hand'/>
-      <Setter Property='BorderBrush' Value='#CBD8CD'/>
+      <Setter Property='BorderBrush' Value='{DynamicResource CardBorder}'/>
       <Setter Property='BorderThickness' Value='1'/>
       <Setter Property='Template'>
         <Setter.Value>
@@ -886,11 +945,11 @@ namespace FarmHelperLauncher
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property='IsMouseOver' Value='True'>
-                <Setter TargetName='bd' Property='Background' Value='#EDF4EE'/>
-                <Setter TargetName='bd' Property='BorderBrush' Value='#9BB8A3'/>
+                <Setter TargetName='bd' Property='Background' Value='{DynamicResource BtnHoverBg}'/>
+                <Setter TargetName='bd' Property='BorderBrush' Value='{DynamicResource BtnHoverBorder}'/>
               </Trigger>
               <Trigger Property='IsPressed' Value='True'>
-                <Setter TargetName='bd' Property='Background' Value='#E0ECE3'/>
+                <Setter TargetName='bd' Property='Background' Value='{DynamicResource BtnPressedBg}'/>
               </Trigger>
               <Trigger Property='IsEnabled' Value='False'>
                 <Setter TargetName='bd' Property='Opacity' Value='0.45'/>
@@ -902,34 +961,75 @@ namespace FarmHelperLauncher
     </Style>
 
     <Style x:Key='SmallButton' TargetType='Button' BasedOn='{StaticResource SecondaryButton}'>
-      <Setter Property='Height' Value='30'/>
+      <Setter Property='Height' Value='32'/>
       <Setter Property='FontSize' Value='12'/>
-      <Setter Property='Padding' Value='10,0'/>
+      <Setter Property='Padding' Value='11,0'/>
       <Setter Property='FontWeight' Value='Medium'/>
     </Style>
 
     <Style x:Key='LinkPillButton' TargetType='Button'>
-      <Setter Property='Background' Value='#F3F7F4'/>
-      <Setter Property='Foreground' Value='#23533D'/>
+      <Setter Property='Background' Value='{DynamicResource SubBg}'/>
+      <Setter Property='Foreground' Value='{DynamicResource AccentText}'/>
       <Setter Property='FontSize' Value='12'/>
       <Setter Property='FontWeight' Value='SemiBold'/>
-      <Setter Property='Height' Value='30'/>
-      <Setter Property='Padding' Value='11,0'/>
+      <Setter Property='Height' Value='32'/>
+      <Setter Property='Padding' Value='12,0'/>
       <Setter Property='Cursor' Value='Hand'/>
-      <Setter Property='BorderBrush' Value='#D8E4DA'/>
+      <Setter Property='BorderBrush' Value='{DynamicResource SubBorder}'/>
       <Setter Property='BorderThickness' Value='1'/>
       <Setter Property='Template'>
         <Setter.Value>
           <ControlTemplate TargetType='Button'>
-            <Border x:Name='bd' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='8' Padding='{TemplateBinding Padding}'>
+            <Border x:Name='bd' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='10' Padding='{TemplateBinding Padding}'>
               <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property='IsMouseOver' Value='True'>
-                <Setter TargetName='bd' Property='Background' Value='#E4F0E7'/>
-                <Setter TargetName='bd' Property='BorderBrush' Value='#9FC0A8'/>
+                <Setter TargetName='bd' Property='Background' Value='{DynamicResource AccentSoftBg}'/>
+                <Setter TargetName='bd' Property='BorderBrush' Value='{DynamicResource AccentSoftBorder}'/>
               </Trigger>
             </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key='ThemePillButton' TargetType='Button' BasedOn='{StaticResource SecondaryButton}'>
+      <Setter Property='Height' Value='30'/>
+      <Setter Property='Padding' Value='11,0'/>
+      <Setter Property='FontSize' Value='11.5'/>
+      <Setter Property='Background' Value='{DynamicResource SubBg}'/>
+      <Setter Property='BorderBrush' Value='{DynamicResource SubBorder}'/>
+      <Setter Property='Foreground' Value='{DynamicResource InkSecondary}'/>
+      <Setter Property='Template'>
+        <Setter.Value>
+          <ControlTemplate TargetType='Button'>
+            <Border x:Name='bd' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' CornerRadius='15' Padding='{TemplateBinding Padding}'>
+              <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property='IsMouseOver' Value='True'>
+                <Setter TargetName='bd' Property='Background' Value='{DynamicResource AccentSoftBg}'/>
+                <Setter TargetName='bd' Property='BorderBrush' Value='{DynamicResource AccentSoftBorder}'/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key='RoundedProgress' TargetType='ProgressBar'>
+      <Setter Property='Height' Value='6'/>
+      <Setter Property='Background' Value='{DynamicResource TrackBg}'/>
+      <Setter Property='Foreground' Value='{DynamicResource AccentBg}'/>
+      <Setter Property='BorderThickness' Value='0'/>
+      <Setter Property='Template'>
+        <Setter.Value>
+          <ControlTemplate TargetType='ProgressBar'>
+            <Grid x:Name='TemplateRoot'>
+              <Border x:Name='PART_Track' Background='{TemplateBinding Background}' CornerRadius='3'/>
+              <Border x:Name='PART_Indicator' HorizontalAlignment='Left' Background='{TemplateBinding Foreground}' CornerRadius='3'/>
+            </Grid>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
@@ -943,7 +1043,7 @@ namespace FarmHelperLauncher
         <Setter.Value>
           <ControlTemplate TargetType='ToggleButton'>
             <Grid>
-              <Border x:Name='track' Background='#CBD5CD' CornerRadius='12'/>
+              <Border x:Name='track' Background='{DynamicResource SwitchOffBg}' CornerRadius='12'/>
               <Border x:Name='thumb' Width='18' Height='18' CornerRadius='9' Background='#FFFFFF' HorizontalAlignment='Left' Margin='3,0,0,0'>
                 <Border.Effect>
                   <DropShadowEffect BlurRadius='3' ShadowDepth='1' Opacity='0.18' Color='#000000'/>
@@ -952,7 +1052,7 @@ namespace FarmHelperLauncher
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property='IsChecked' Value='True'>
-                <Setter TargetName='track' Property='Background' Value='#2D6A4F'/>
+                <Setter TargetName='track' Property='Background' Value='{DynamicResource AccentBg}'/>
                 <Setter TargetName='thumb' Property='HorizontalAlignment' Value='Right'/>
                 <Setter TargetName='thumb' Property='Margin' Value='0,0,3,0'/>
               </Trigger>
@@ -966,43 +1066,79 @@ namespace FarmHelperLauncher
     </Style>
   </Grid.Resources>
 
+  <!-- WebUI-aligned 3-lobe ambient glass mesh backdrop -->
+  <Grid IsHitTestVisible='False'>
+    <Ellipse Width='480' Height='480' HorizontalAlignment='Left' VerticalAlignment='Top' Margin='-150,-170,0,0'>
+      <Ellipse.Fill>
+        <RadialGradientBrush>
+          <GradientStop x:Name='AmbientGlowStop1' Color='#5C72C698' Offset='0'/>
+          <GradientStop Color='#00000000' Offset='1'/>
+        </RadialGradientBrush>
+      </Ellipse.Fill>
+    </Ellipse>
+    <Ellipse Width='420' Height='420' HorizontalAlignment='Right' VerticalAlignment='Bottom' Margin='0,0,-130,-130'>
+      <Ellipse.Fill>
+        <RadialGradientBrush>
+          <GradientStop x:Name='AmbientGlowStop2' Color='#4784CECE' Offset='0'/>
+          <GradientStop Color='#00000000' Offset='1'/>
+        </RadialGradientBrush>
+      </Ellipse.Fill>
+    </Ellipse>
+    <Ellipse Width='380' Height='380' HorizontalAlignment='Right' VerticalAlignment='Top' Margin='0,140,-140,0'>
+      <Ellipse.Fill>
+        <RadialGradientBrush>
+          <GradientStop x:Name='AmbientGlowStop3' Color='#42A4C2E0' Offset='0'/>
+          <GradientStop Color='#00000000' Offset='1'/>
+        </RadialGradientBrush>
+      </Ellipse.Fill>
+    </Ellipse>
+  </Grid>
+
   <ScrollViewer VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'>
     <StackPanel Margin='16,14,16,14'>
 
       <!-- 1. Brand Header & Live Status -->
-      <Border Style='{StaticResource CardStyle}' Margin='0,0,0,10'>
+      <Border Style='{StaticResource CardStyle}' Margin='0,0,0,12'>
         <Grid>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width='Auto'/>
             <ColumnDefinition Width='*'/>
             <ColumnDefinition Width='Auto'/>
+            <ColumnDefinition Width='6'/>
+            <ColumnDefinition Width='Auto'/>
+            <ColumnDefinition Width='6'/>
+            <ColumnDefinition Width='Auto'/>
           </Grid.ColumnDefinitions>
 
-          <Border Width='44' Height='44' CornerRadius='12' Background='#EAF4EE' BorderBrush='#CFE3D5' BorderThickness='1' Margin='0,0,12,0'>
+          <Border Width='44' Height='44' CornerRadius='14' Background='{DynamicResource AccentSoftBg}' BorderBrush='{DynamicResource AccentSoftBorder}' BorderThickness='1' Margin='0,0,12,0'>
             <Image x:Name='BrandIconImg' Width='34' Height='34' RenderOptions.BitmapScalingMode='HighQuality'/>
           </Border>
 
           <StackPanel Grid.Column='1' VerticalAlignment='Center'>
             <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
-              <TextBlock Text='经典农场助手' FontSize='17' FontWeight='Bold' Foreground='#162921'/>
-              <Border Background='#EAF4EE' CornerRadius='6' Padding='6,2' Margin='8,0,0,0' VerticalAlignment='Center'>
-                <TextBlock x:Name='VersionBadgeText' Text='v20261216a' FontSize='11' FontWeight='SemiBold' Foreground='#2D6A4F' FontFamily='Cascadia Mono, Consolas'/>
+              <TextBlock Text='经典农场助手' FontSize='17' FontWeight='Bold' Foreground='{DynamicResource InkPrimary}'/>
+              <Border Background='{DynamicResource AccentSoftBg}' BorderBrush='{DynamicResource AccentSoftBorder}' BorderThickness='1' CornerRadius='8' Padding='6,2' Margin='8,0,0,0' VerticalAlignment='Center'>
+                <TextBlock x:Name='VersionBadgeText' Text='v0.0.0' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource AccentText}' FontFamily='Cascadia Mono, Consolas'/>
               </Border>
             </StackPanel>
-            <TextBlock Text='多账号农场与牧场本地控制中心' FontSize='12' Foreground='#5B7065' Margin='0,3,0,0'/>
+            <TextBlock Text='多账号农场与牧场本地控制中心' FontSize='12' Foreground='{DynamicResource InkSecondary}' Margin='0,3,0,0'/>
           </StackPanel>
 
-          <Border x:Name='StatusPill' Grid.Column='2' Background='#F1F5F3' BorderBrush='#DCE4DF' BorderThickness='1' CornerRadius='14' Padding='11,5' VerticalAlignment='Center'>
+          <Button x:Name='SurfaceThemeBtn' Grid.Column='2' Style='{StaticResource ThemePillButton}' Content='清霜' ToolTip='切换表面材质（清霜薄荷 / 晴空琉璃 / 素雅云灰 / 松影暮夜）' VerticalAlignment='Center'/>
+
+          <Button x:Name='ThemeToggleBtn' Grid.Column='4' Style='{StaticResource ThemePillButton}' Content='自动' ToolTip='切换外观模式（跟随系统 / 浅色 / 深色）' VerticalAlignment='Center'/>
+
+          <Border x:Name='StatusPill' Grid.Column='6' Background='{DynamicResource SubBg}' BorderBrush='{DynamicResource SubBorder}' BorderThickness='1' CornerRadius='15' Padding='11,5' VerticalAlignment='Center'>
             <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
-              <Ellipse x:Name='StatusDot' Width='8' Height='8' Fill='#94A3B8' Margin='0,0,6,0'/>
-              <TextBlock x:Name='StatusLabel' Text='已停止' FontSize='12' FontWeight='SemiBold' Foreground='#475569'/>
+              <Ellipse x:Name='StatusDot' Width='8' Height='8' Fill='#8FA197' Margin='0,0,6,0'/>
+              <TextBlock x:Name='StatusLabel' Text='已停止' FontSize='12' FontWeight='SemiBold' Foreground='{DynamicResource InkSecondary}'/>
             </StackPanel>
           </Border>
         </Grid>
       </Border>
 
       <!-- 2. Action Controls & Contextual Hint -->
-      <Border Style='{StaticResource CardStyle}' Margin='0,0,0,10'>
+      <Border Style='{StaticResource CardStyle}' Margin='0,0,0,12'>
         <StackPanel>
           <Grid>
             <Grid.ColumnDefinitions>
@@ -1017,37 +1153,37 @@ namespace FarmHelperLauncher
             <Button x:Name='RestartBtn' Grid.Column='4' Style='{StaticResource SecondaryButton}' Content='重启' IsEnabled='False'/>
           </Grid>
 
-          <Border x:Name='HintBanner' Background='#EEF6F1' BorderBrush='#CDE3D5' BorderThickness='1' CornerRadius='10' Padding='12,9' Margin='0,12,0,0'>
+          <Border x:Name='HintBanner' Background='{DynamicResource AccentSoftBg}' BorderBrush='{DynamicResource AccentSoftBorder}' BorderThickness='1' CornerRadius='14' Padding='12,9' Margin='0,12,0,0'>
             <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width='*'/>
                 <ColumnDefinition Width='Auto'/>
               </Grid.ColumnDefinitions>
-              <TextBlock x:Name='HintText' Grid.Column='0' Text='准备就绪' FontSize='12' Foreground='#1E4634' TextWrapping='Wrap' VerticalAlignment='Center' LineHeight='18'/>
+              <TextBlock x:Name='HintText' Grid.Column='0' Text='准备就绪' FontSize='12' Foreground='{DynamicResource InkPrimary}' TextWrapping='Wrap' VerticalAlignment='Center' LineHeight='18'/>
               <Button x:Name='ApplyRestartBtn' Grid.Column='1' Style='{StaticResource SmallButton}' Content='应用并重启' Margin='10,0,0,0' Visibility='Collapsed'/>
             </Grid>
           </Border>
 
-          <Border x:Name='ExtractPanel' Background='#F6FAF7' BorderBrush='#D4E6D9' BorderThickness='1' CornerRadius='10' Padding='12,9' Margin='0,8,0,0' Visibility='Collapsed'>
+          <Border x:Name='ExtractPanel' Background='{DynamicResource SubBg}' BorderBrush='{DynamicResource SubBorder}' BorderThickness='1' CornerRadius='14' Padding='12,9' Margin='0,8,0,0' Visibility='Collapsed'>
             <StackPanel>
               <Grid Margin='0,0,0,6'>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width='*'/>
                   <ColumnDefinition Width='Auto'/>
                 </Grid.ColumnDefinitions>
-                <TextBlock x:Name='ExtractLabel' Grid.Column='0' Text='首次启动正在准备内置运行环境（后续启动秒开）…' FontSize='11.5' FontWeight='SemiBold' Foreground='#23533D'/>
-                <TextBlock x:Name='ExtractPercent' Grid.Column='1' Text='0%' FontSize='11.5' FontWeight='SemiBold' FontFamily='Cascadia Mono, Consolas' Foreground='#2D6A4F'/>
+                <TextBlock x:Name='ExtractLabel' Grid.Column='0' Text='首次启动正在准备内置运行环境（后续启动秒开）…' FontSize='11.5' FontWeight='SemiBold' Foreground='{DynamicResource InkPrimary}'/>
+                <TextBlock x:Name='ExtractPercent' Grid.Column='1' Text='0%' FontSize='11.5' FontWeight='SemiBold' FontFamily='Cascadia Mono, Consolas' Foreground='{DynamicResource AccentText}'/>
               </Grid>
-              <ProgressBar x:Name='ExtractBar' Height='6' Minimum='0' Maximum='100' Value='0' Foreground='#2D6A4F' Background='#DCEAE0' BorderThickness='0'/>
+              <ProgressBar x:Name='ExtractBar' Style='{StaticResource RoundedProgress}' Minimum='0' Maximum='100' Value='0'/>
             </StackPanel>
           </Border>
         </StackPanel>
       </Border>
 
       <!-- 3. Port & LAN Sharing Settings -->
-      <Border Style='{StaticResource CardStyle}' Margin='0,0,0,10'>
+      <Border Style='{StaticResource CardStyle}' Margin='0,0,0,12'>
         <StackPanel>
-          <TextBlock Text='服务与网络设置' FontSize='13' FontWeight='Bold' Foreground='#1D3228' Margin='0,0,0,10'/>
+          <TextBlock Text='服务与网络设置' FontSize='13.5' FontWeight='Bold' Foreground='{DynamicResource InkPrimary}' Margin='0,0,0,10'/>
 
           <!-- Port Row -->
           <Grid Margin='0,0,0,10'>
@@ -1056,15 +1192,15 @@ namespace FarmHelperLauncher
               <ColumnDefinition Width='Auto'/>
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column='0' VerticalAlignment='Center'>
-              <TextBlock Text='服务端口' FontSize='13' FontWeight='SemiBold' Foreground='#25382F'/>
-              <TextBlock x:Name='PortCheckText' Text='范围 1024 - 65535，默认 3007' FontSize='11.5' Foreground='#64786D' Margin='0,2,0,0'/>
+              <TextBlock Text='服务端口' FontSize='13' FontWeight='SemiBold' Foreground='{DynamicResource InkPrimary}'/>
+              <TextBlock x:Name='PortCheckText' Text='范围 1024 - 65535，默认 3007' FontSize='11.5' Foreground='{DynamicResource InkSecondary}' Margin='0,2,0,0'/>
             </StackPanel>
-            <Border Grid.Column='1' Background='#FAFBF9' BorderBrush='#CBD8CD' BorderThickness='1' CornerRadius='8' Width='104' Height='34' VerticalAlignment='Center'>
-              <TextBox x:Name='PortInput' Text='3007' FontFamily='Cascadia Mono, Consolas' FontSize='14' FontWeight='SemiBold' Foreground='#162921' Background='Transparent' BorderThickness='0' VerticalContentAlignment='Center' HorizontalContentAlignment='Center' MaxLength='5'/>
+            <Border Grid.Column='1' Background='{DynamicResource InputBg}' BorderBrush='{DynamicResource InputBorder}' BorderThickness='1' CornerRadius='10' Width='104' Height='34' VerticalAlignment='Center'>
+              <TextBox x:Name='PortInput' Text='3007' FontFamily='Cascadia Mono, Consolas' FontSize='14' FontWeight='SemiBold' Foreground='{DynamicResource InkPrimary}' CaretBrush='{DynamicResource InkPrimary}' Background='Transparent' BorderThickness='0' VerticalContentAlignment='Center' HorizontalContentAlignment='Center' MaxLength='5'/>
             </Border>
           </Grid>
 
-          <Border Height='1' Background='#EDF2EE' Margin='0,0,0,10'/>
+          <Border Height='1' Background='{DynamicResource DividerBg}' Margin='0,0,0,10'/>
 
           <!-- LAN Sharing Row -->
           <Grid Margin='0,0,0,10'>
@@ -1073,14 +1209,14 @@ namespace FarmHelperLauncher
               <ColumnDefinition Width='Auto'/>
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column='0' VerticalAlignment='Center'>
-              <TextBlock Text='局域网共享' FontSize='13' FontWeight='SemiBold' Foreground='#25382F'/>
-              <TextBlock x:Name='LanStateText' Text='当前仅本机访问（127.0.0.1），开启后允许同一局域网设备访问' FontSize='11.5' Foreground='#64786D' Margin='0,2,10,0' TextWrapping='Wrap'/>
+              <TextBlock Text='局域网共享' FontSize='13' FontWeight='SemiBold' Foreground='{DynamicResource InkPrimary}'/>
+              <TextBlock x:Name='LanStateText' Text='当前仅本机访问（127.0.0.1），开启后允许同一局域网设备访问' FontSize='11.5' Foreground='{DynamicResource InkSecondary}' Margin='0,2,10,0' TextWrapping='Wrap'/>
             </StackPanel>
             <ToggleButton x:Name='LanToggle' Grid.Column='1' Style='{StaticResource SwitchToggle}' VerticalAlignment='Center'/>
           </Grid>
 
           <!-- Access Addresses Box -->
-          <Border Background='#F7FAF7' BorderBrush='#E1EAE2' BorderThickness='1' CornerRadius='10' Padding='12,9' Margin='0,0,0,10'>
+          <Border Background='{DynamicResource SubBg}' BorderBrush='{DynamicResource SubBorder}' BorderThickness='1' CornerRadius='14' Padding='12,10' Margin='0,0,0,10'>
             <StackPanel>
               <Grid Margin='0,0,0,8'>
                 <Grid.ColumnDefinitions>
@@ -1088,8 +1224,8 @@ namespace FarmHelperLauncher
                   <ColumnDefinition Width='*'/>
                   <ColumnDefinition Width='Auto'/>
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column='0' Text='本机地址' FontSize='12' Foreground='#5B7065' VerticalAlignment='Center'/>
-                <TextBox x:Name='LocalUrlBox' Grid.Column='1' Text='http://127.0.0.1:3007' IsReadOnly='True' Background='Transparent' BorderThickness='0' FontFamily='Cascadia Mono, Consolas' FontSize='12.5' Foreground='#1B4332' VerticalAlignment='Center'/>
+                <TextBlock Grid.Column='0' Text='本机地址' FontSize='12' Foreground='{DynamicResource InkSecondary}' VerticalAlignment='Center'/>
+                <TextBox x:Name='LocalUrlBox' Grid.Column='1' Text='http://127.0.0.1:3007' IsReadOnly='True' Background='Transparent' BorderThickness='0' FontFamily='Cascadia Mono, Consolas' FontSize='12.5' Foreground='{DynamicResource AccentText}' VerticalAlignment='Center'/>
                 <Button x:Name='CopyLocalBtn' Grid.Column='2' Style='{StaticResource SmallButton}' Content='复制' Margin='8,0,0,0'/>
               </Grid>
 
@@ -1099,11 +1235,11 @@ namespace FarmHelperLauncher
                   <ColumnDefinition Width='*'/>
                   <ColumnDefinition Width='Auto'/>
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column='0' Text='局域网' FontSize='12' Foreground='#5B7065' VerticalAlignment='Center'/>
-                <TextBox x:Name='LanUrlBox' Grid.Column='1' Text='未开启局域网共享' IsReadOnly='True' Background='Transparent' BorderThickness='0' FontFamily='Cascadia Mono, Consolas' FontSize='12.5' Foreground='#7A8D82' VerticalAlignment='Center'/>
+                <TextBlock Grid.Column='0' Text='局域网' FontSize='12' Foreground='{DynamicResource InkSecondary}' VerticalAlignment='Center'/>
+                <TextBox x:Name='LanUrlBox' Grid.Column='1' Text='未开启局域网共享' IsReadOnly='True' Background='Transparent' BorderThickness='0' FontFamily='Cascadia Mono, Consolas' FontSize='12.5' Foreground='{DynamicResource InkMuted}' VerticalAlignment='Center'/>
                 <Button x:Name='CopyLanBtn' Grid.Column='2' Style='{StaticResource SmallButton}' Content='复制' Margin='8,0,0,0' IsEnabled='False'/>
               </Grid>
-              <TextBlock x:Name='LanTipText' Text='提示：局域网设备访问被拦截时，请在 Windows 防火墙放行所选端口。' FontSize='11' Foreground='#6C7F74' Margin='0,7,0,0' Visibility='Collapsed' TextWrapping='Wrap'/>
+              <TextBlock x:Name='LanTipText' Text='提示：局域网设备访问被拦截时，请在 Windows 防火墙放行所选端口。' FontSize='11' Foreground='{DynamicResource InkMuted}' Margin='0,7,0,0' Visibility='Collapsed' TextWrapping='Wrap'/>
             </StackPanel>
           </Border>
 
@@ -1116,8 +1252,8 @@ namespace FarmHelperLauncher
               <ColumnDefinition Width='Auto'/>
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column='0' VerticalAlignment='Center'>
-              <TextBlock Text='Windows 原生通知' FontSize='12.5' FontWeight='SemiBold' Foreground='#25382F'/>
-              <TextBlock Text='将账号下线、重连、活动与日报同步推送到 Windows 通知中心' FontSize='11' Foreground='#64786D' Margin='0,1,8,0' TextWrapping='Wrap'/>
+              <TextBlock Text='Windows 原生通知' FontSize='12.5' FontWeight='SemiBold' Foreground='{DynamicResource InkPrimary}'/>
+              <TextBlock Text='将账号下线、重连、活动与日报同步推送到 Windows 通知中心' FontSize='11' Foreground='{DynamicResource InkSecondary}' Margin='0,1,8,0' TextWrapping='Wrap'/>
             </StackPanel>
             <Button x:Name='TestNotifyBtn' Grid.Column='1' Style='{StaticResource SmallButton}' Content='测试' VerticalAlignment='Center'/>
             <ToggleButton x:Name='NativeNotifyToggle' Grid.Column='3' Style='{StaticResource SwitchToggle}' IsChecked='True' VerticalAlignment='Center'/>
@@ -1129,14 +1265,14 @@ namespace FarmHelperLauncher
               <ColumnDefinition Width='*'/>
               <ColumnDefinition Width='Auto'/>
             </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column='0' Text='关闭窗口时最小化到系统托盘（保持后台运行）' FontSize='12' Foreground='#4B5E54' VerticalAlignment='Center'/>
+            <TextBlock Grid.Column='0' Text='关闭窗口时最小化到系统托盘（保持后台运行）' FontSize='12' Foreground='{DynamicResource InkSecondary}' VerticalAlignment='Center'/>
             <ToggleButton x:Name='TrayToggle' Grid.Column='1' Style='{StaticResource SwitchToggle}' IsChecked='True' VerticalAlignment='Center'/>
           </Grid>
         </StackPanel>
       </Border>
 
       <!-- 4. Collapsible Runtime Logs -->
-      <Border Style='{StaticResource CardStyle}' Padding='16,10' Margin='0,0,0,10'>
+      <Border Style='{StaticResource CardStyle}' Padding='18,12' Margin='0,0,0,12'>
         <StackPanel>
           <Grid>
             <Grid.ColumnDefinitions>
@@ -1146,14 +1282,14 @@ namespace FarmHelperLauncher
               <ColumnDefinition Width='6'/>
               <ColumnDefinition Width='Auto'/>
             </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column='0' Text='运行日志' FontSize='12.5' FontWeight='Bold' Foreground='#1D3228' VerticalAlignment='Center' Margin='0,0,10,0'/>
-            <TextBlock x:Name='LatestLogPreview' Grid.Column='1' Text='暂无输出' FontSize='11.5' Foreground='#6B7F74' TextTrimming='CharacterEllipsis' VerticalAlignment='Center'/>
+            <TextBlock Grid.Column='0' Text='运行日志' FontSize='12.5' FontWeight='Bold' Foreground='{DynamicResource InkPrimary}' VerticalAlignment='Center' Margin='0,0,10,0'/>
+            <TextBlock x:Name='LatestLogPreview' Grid.Column='1' Text='暂无输出' FontSize='11.5' Foreground='{DynamicResource InkMuted}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center'/>
             <Button x:Name='ClearLogBtn' Grid.Column='2' Style='{StaticResource SmallButton}' Content='清空' Visibility='Collapsed'/>
             <Button x:Name='LogToggleBtn' Grid.Column='4' Style='{StaticResource SmallButton}' Content='展开日志'/>
           </Grid>
 
-          <Border x:Name='LogPanelContainer' Background='#17211C' CornerRadius='8' Padding='8' Margin='0,10,0,0' Visibility='Collapsed'>
-            <TextBox x:Name='LogTextBox' Height='148' IsReadOnly='True' Background='Transparent' BorderThickness='0' Foreground='#D7E7DC' FontFamily='Cascadia Mono, Consolas' FontSize='11.5' TextWrapping='Wrap' VerticalScrollBarVisibility='Auto' AcceptsReturn='True'/>
+          <Border x:Name='LogPanelContainer' Background='{DynamicResource LogBg}' BorderBrush='{DynamicResource SubBorder}' BorderThickness='1' CornerRadius='14' Padding='10' Margin='0,10,0,0' Visibility='Collapsed'>
+            <TextBox x:Name='LogTextBox' Height='148' IsReadOnly='True' Background='Transparent' BorderThickness='0' Foreground='{DynamicResource LogText}' FontFamily='Cascadia Mono, Consolas' FontSize='11.5' TextWrapping='Wrap' VerticalScrollBarVisibility='Auto' AcceptsReturn='True'/>
           </Border>
         </StackPanel>
       </Border>
@@ -1167,19 +1303,19 @@ namespace FarmHelperLauncher
               <ColumnDefinition Width='Auto'/>
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column='0'>
-              <TextBlock Text='项目与仓库信息' FontSize='12.5' FontWeight='Bold' Foreground='#1D3228'/>
-              <TextBlock x:Name='RepoUrlText' Text='https://github.com/Foch0x97/Farm-Helper' FontFamily='Cascadia Mono, Consolas' FontSize='11.5' Foreground='#2D6A4F' Margin='0,3,0,0'/>
+              <TextBlock Text='项目与仓库信息' FontSize='12.5' FontWeight='Bold' Foreground='{DynamicResource InkPrimary}'/>
+              <TextBlock x:Name='RepoUrlText' Text='https://github.com/Foch0x97/Farm-Helper' FontFamily='Cascadia Mono, Consolas' FontSize='11.5' Foreground='{DynamicResource AccentText}' Margin='0,3,0,0'/>
             </StackPanel>
           </Grid>
 
-          <WrapPanel Orientation='Horizontal'>
-            <Button x:Name='BtnRepo' Style='{StaticResource LinkPillButton}' Content='GitHub 永久仓库' Margin='0,0,8,6'/>
-            <Button x:Name='BtnReleases' Style='{StaticResource LinkPillButton}' Content='最新版本下载' Margin='0,0,8,6'/>
-            <Button x:Name='BtnDocs' Style='{StaticResource LinkPillButton}' Content='功能与部署文档' Margin='0,0,8,6'/>
-            <Button x:Name='BtnDataDir' Style='{StaticResource LinkPillButton}' Content='打开数据目录' Margin='0,0,0,6'/>
-          </WrapPanel>
+          <UniformGrid Columns='4' Margin='0,0,0,4'>
+            <Button x:Name='BtnRepo' Style='{StaticResource LinkPillButton}' Content='GitHub 永久仓库' Padding='6,0' Margin='0,0,6,0'/>
+            <Button x:Name='BtnReleases' Style='{StaticResource LinkPillButton}' Content='最新版本下载' Padding='6,0' Margin='0,0,6,0'/>
+            <Button x:Name='BtnDocs' Style='{StaticResource LinkPillButton}' Content='功能与部署文档' Padding='6,0' Margin='0,0,6,0'/>
+            <Button x:Name='BtnDataDir' Style='{StaticResource LinkPillButton}' Content='打开数据目录' Padding='6,0' Margin='0'/>
+          </UniformGrid>
 
-          <TextBlock x:Name='FooterMetaText' Text='非商业使用许可 · 仅供个人学习与研究 · 数据保存在程序同级 data/ 目录' FontSize='11' Foreground='#73877C' Margin='0,4,0,0'/>
+          <TextBlock x:Name='FooterMetaText' Text='非商业使用许可 · 仅供个人学习与研究 · 数据保存在程序同级 data/ 目录' FontSize='11' Foreground='{DynamicResource InkMuted}' Margin='0,4,0,0'/>
         </StackPanel>
       </Border>
 
@@ -1191,9 +1327,9 @@ namespace FarmHelperLauncher
         private void BuildUi()
         {
             Title = LauncherMeta.AppName + " · 启动器 v" + LauncherMeta.Version;
-            Width = 540;
-            Height = 824;
-            MinWidth = 480;
+            Width = 596;
+            Height = 856;
+            MinWidth = 550;
             MinHeight = 760;
             ResizeMode = ResizeMode.CanMinimize;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -1207,10 +1343,16 @@ namespace FarmHelperLauncher
             catch { }
 
             var root = (Grid)XamlReader.Parse(GetLayoutXaml());
+            _rootGrid = root;
             Content = root;
 
             _brandIconImg = (System.Windows.Controls.Image)root.FindName("BrandIconImg");
             _versionBadgeText = (TextBlock)root.FindName("VersionBadgeText");
+            _surfaceThemeBtn = (Button)root.FindName("SurfaceThemeBtn");
+            _themeToggleBtn = (Button)root.FindName("ThemeToggleBtn");
+            _ambientGlowStop1 = (GradientStop)root.FindName("AmbientGlowStop1");
+            _ambientGlowStop2 = (GradientStop)root.FindName("AmbientGlowStop2");
+            _ambientGlowStop3 = (GradientStop)root.FindName("AmbientGlowStop3");
             _statusPill = (Border)root.FindName("StatusPill");
             _statusDot = (System.Windows.Shapes.Ellipse)root.FindName("StatusDot");
             _statusLabel = (TextBlock)root.FindName("StatusLabel");
@@ -1301,8 +1443,222 @@ namespace FarmHelperLauncher
             _btnDocs.Click += delegate { OpenUrl(LauncherMeta.DocsUrl); };
             _btnDataDir.Click += delegate { OpenDataDirectory(); };
 
+            _surfaceThemeBtn.Click += delegate { CycleSurfaceTheme(); };
+            _themeToggleBtn.Click += delegate { CycleThemeMode(); };
+            SourceInitialized += delegate { ApplyTitleBarTheme(); };
+
             Closing += OnWindowClosing;
             Closed += OnWindowClosed;
+        }
+
+        private string NormalizeThemeMode(string mode)
+        {
+            string m = (mode ?? "system").Trim().ToLowerInvariant();
+            if (m == "light" || m == "dark" || m == "system") return m;
+            return "system";
+        }
+
+        private string NormalizeSurfaceTheme(string surface)
+        {
+            string s = (surface ?? "frost").Trim().ToLowerInvariant();
+            if (s == "mist") return "frost";
+            if (s == "frost" || s == "sky" || s == "slate" || s == "twilight") return s;
+            return "frost";
+        }
+
+        private string SurfaceThemeShortLabel(string surface)
+        {
+            switch (NormalizeSurfaceTheme(surface))
+            {
+                case "sky": return "晴空";
+                case "slate": return "云灰";
+                case "twilight": return "松影";
+                default: return "清霜";
+            }
+        }
+
+        private void CycleSurfaceTheme()
+        {
+            string cur = NormalizeSurfaceTheme(_config.surfaceTheme);
+            string next = cur == "frost" ? "sky" : (cur == "sky" ? "slate" : (cur == "slate" ? "twilight" : "frost"));
+            _config.surfaceTheme = next;
+            SaveConfig();
+            ApplyTheme();
+            UpdateStateUi(_state);
+        }
+
+        private bool DetectSystemDarkMode()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    if (key != null)
+                    {
+                        object val = key.GetValue("AppsUseLightTheme");
+                        if (val is int) return ((int)val) == 0;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private void CycleThemeMode()
+        {
+            string cur = NormalizeThemeMode(_config.themeMode);
+            string next = cur == "system" ? "light" : (cur == "light" ? "dark" : "system");
+            _config.themeMode = next;
+            SaveConfig();
+            ApplyTheme();
+            UpdateStateUi(_state);
+        }
+
+        private void ApplyTheme()
+        {
+            string mode = NormalizeThemeMode(_config.themeMode);
+            string surface = NormalizeSurfaceTheme(_config.surfaceTheme);
+            _config.themeMode = mode;
+            _config.surfaceTheme = surface;
+            if (_forcedPreviewTheme == "light") _isDark = false;
+            else if (_forcedPreviewTheme == "dark") _isDark = true;
+            else _isDark = mode == "dark" || (mode == "system" && DetectSystemDarkMode());
+
+            if (_themeToggleBtn != null)
+            {
+                _themeToggleBtn.Content = mode == "light" ? "浅色" : (mode == "dark" ? "深色" : "自动");
+            }
+            if (_surfaceThemeBtn != null)
+            {
+                _surfaceThemeBtn.Content = SurfaceThemeShortLabel(surface);
+            }
+
+            if (_rootGrid != null)
+            {
+                var r = _rootGrid.Resources;
+                string winBg, cardBg, subBg, glow1, glow2, glow3, cardBorder;
+                if (_isDark)
+                {
+                    switch (surface)
+                    {
+                        case "sky":
+                            winBg = "#0F141B"; cardBg = "#C4161E29"; subBg = "#881E2A38";
+                            glow1 = "#572860A6"; glow2 = "#4218707C"; glow3 = "#3D524A94";
+                            break;
+                        case "slate":
+                            winBg = "#121316"; cardBg = "#C41B1D22"; subBg = "#88262A31";
+                            glow1 = "#47444E5C"; glow2 = "#332A5C48"; glow3 = "#383E4460";
+                            break;
+                        case "twilight":
+                            winBg = "#0F1514"; cardBg = "#C4151D1B"; subBg = "#881F2B28";
+                            glow1 = "#522C7458"; glow2 = "#425E4E98"; glow3 = "#3D265C6C";
+                            break;
+                        default: // frost
+                            winBg = "#101513"; cardBg = "#C4181E1B"; subBg = "#88222B27";
+                            glow1 = "#572A8056"; glow2 = "#3D1E6C72"; glow3 = "#3D30567A";
+                            break;
+                    }
+                    r["WindowBg"] = BrushOf(winBg);
+                    r["CardBg"] = BrushOf(cardBg);
+                    r["CardBorder"] = BrushOf("#1FFFFFFF");
+                    r["SubBg"] = BrushOf(subBg);
+                    r["SubBorder"] = BrushOf("#21FFFFFF");
+                    r["DividerBg"] = BrushOf("#1AFFFFFF");
+                    r["InkPrimary"] = BrushOf("#EEF1ED");
+                    r["InkSecondary"] = BrushOf("#B6BDB6");
+                    r["InkMuted"] = BrushOf("#9AA39B");
+                    r["AccentBg"] = BrushOf("#287A50");
+                    r["AccentHover"] = BrushOf("#32875B");
+                    r["AccentPressed"] = BrushOf("#206340");
+                    r["AccentText"] = BrushOf("#83D2A1");
+                    r["AccentSoftBg"] = BrushOf("#3883D2A1");
+                    r["AccentSoftBorder"] = BrushOf("#5283D2A1");
+                    r["BtnBg"] = BrushOf("#B81D2622");
+                    r["BtnHoverBg"] = BrushOf("#CC25312B");
+                    r["BtnHoverBorder"] = BrushOf("#38FFFFFF");
+                    r["BtnPressedBg"] = BrushOf("#CC18201C");
+                    r["InputBg"] = BrushOf("#C4131A17");
+                    r["InputBorder"] = BrushOf("#33FFFFFF");
+                    r["SwitchOffBg"] = BrushOf("#35463E");
+                    r["TrackBg"] = BrushOf("#2B3832");
+                    r["LogBg"] = BrushOf("#E60C100E");
+                    r["LogText"] = BrushOf("#D2E2D9");
+                }
+                else
+                {
+                    switch (surface)
+                    {
+                        case "sky":
+                            winBg = "#F1F5FA"; cardBg = "#CCFFFFFF"; subBg = "#80FFFFFF"; cardBorder = "#1F182A42";
+                            glow1 = "#6184BCF4"; glow2 = "#4D8EDADA"; glow3 = "#47B6C6F4";
+                            break;
+                        case "slate":
+                            winBg = "#F4F5F7"; cardBg = "#CCFFFFFF"; subBg = "#80FFFFFF"; cardBorder = "#1E181C24";
+                            glow1 = "#52B0C0C6"; glow2 = "#38A4CEBA"; glow3 = "#42BEC6D8";
+                            break;
+                        case "twilight":
+                            winBg = "#EEF3F0"; cardBg = "#CCFCFEFD"; subBg = "#80FCFEFD"; cardBorder = "#1F182822";
+                            glow1 = "#617CBAA0"; glow2 = "#47A8ACDE"; glow3 = "#4792C6D2";
+                            break;
+                        default: // frost
+                            winBg = "#F4F7F5"; cardBg = "#CCFFFFFF"; subBg = "#80FFFFFF"; cardBorder = "#1F14261D";
+                            glow1 = "#5C72C698"; glow2 = "#4784CECE"; glow3 = "#42A4C2E0";
+                            break;
+                    }
+                    r["WindowBg"] = BrushOf(winBg);
+                    r["CardBg"] = BrushOf(cardBg);
+                    r["CardBorder"] = BrushOf(cardBorder);
+                    r["SubBg"] = BrushOf(subBg);
+                    r["SubBorder"] = BrushOf(cardBorder);
+                    r["DividerBg"] = BrushOf("#1A14261D");
+                    r["InkPrimary"] = BrushOf("#1F2924");
+                    r["InkSecondary"] = BrushOf("#55635C");
+                    r["InkMuted"] = BrushOf("#687870");
+                    r["AccentBg"] = BrushOf("#287A50");
+                    r["AccentHover"] = BrushOf("#32875B");
+                    r["AccentPressed"] = BrushOf("#206340");
+                    r["AccentText"] = BrushOf("#287A50");
+                    r["AccentSoftBg"] = BrushOf("#24287A50");
+                    r["AccentSoftBorder"] = BrushOf("#42287A50");
+                    r["BtnBg"] = BrushOf("#CCFFFFFF");
+                    r["BtnHoverBg"] = BrushOf("#EAFFFFFF");
+                    r["BtnHoverBorder"] = BrushOf("#3314261D");
+                    r["BtnPressedBg"] = BrushOf("#D6E4EDE8");
+                    r["InputBg"] = BrushOf("#D6FFFFFF");
+                    r["InputBorder"] = BrushOf("#2E14261D");
+                    r["SwitchOffBg"] = BrushOf("#C6D0CA");
+                    r["TrackBg"] = BrushOf("#DCE6E0");
+                    r["LogBg"] = BrushOf("#EB141A17");
+                    r["LogText"] = BrushOf("#E2EAE5");
+                }
+
+                if (_ambientGlowStop1 != null) _ambientGlowStop1.Color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(glow1);
+                if (_ambientGlowStop2 != null) _ambientGlowStop2.Color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(glow2);
+                if (_ambientGlowStop3 != null) _ambientGlowStop3.Color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(glow3);
+            }
+
+            RefreshAddressDisplay();
+            SetHint(_lastHintTone, _lastHintMessage, _lastHintApplyBtn);
+            ApplyTitleBarTheme();
+        }
+
+        private string _lastHintTone = "info";
+        private string _lastHintMessage = "准备就绪";
+        private bool _lastHintApplyBtn = false;
+
+        private void ApplyTitleBarTheme()
+        {
+            try
+            {
+                IntPtr hwnd = new WindowInteropHelper(this).Handle;
+                if (hwnd == IntPtr.Zero) return;
+                int useDark = _isDark ? 1 : 0;
+                if (DwmSetWindowAttribute(hwnd, 20, ref useDark, sizeof(int)) != 0)
+                {
+                    DwmSetWindowAttribute(hwnd, 19, ref useDark, sizeof(int));
+                }
+            }
+            catch { }
         }
 
         private ImageSource LoadEmbeddedIcon()
@@ -1475,13 +1831,13 @@ namespace FarmHelperLauncher
             if (!validPort)
             {
                 _portCheckText.Text = "请输入 1024 - 65535 之间的有效端口号";
-                _portCheckText.Foreground = BrushOf("#DC2626");
+                _portCheckText.Foreground = BrushOf(_isDark ? "#EE858B" : "#C93B42");
             }
             else
             {
                 _config.port = parsedPort;
                 _portCheckText.Text = "范围 1024 - 65535，默认 3007（已自动保存）";
-                _portCheckText.Foreground = BrushOf("#64786D");
+                _portCheckText.Foreground = BrushOf(_isDark ? "#B6BDB6" : "#55635C");
             }
 
             _config.lanShare = _lanToggle.IsChecked == true;
@@ -1514,7 +1870,7 @@ namespace FarmHelperLauncher
                 _lanUrlBox.Text = string.IsNullOrEmpty(lanIp)
                     ? "http://<本机局域网IP>:" + displayPort
                     : "http://" + lanIp + ":" + displayPort;
-                _lanUrlBox.Foreground = BrushOf("#1B4332");
+                _lanUrlBox.Foreground = BrushOf(_isDark ? "#83D2A1" : "#287A50");
                 _copyLanBtn.IsEnabled = !string.IsNullOrEmpty(lanIp);
                 _lanTipText.Visibility = Visibility.Visible;
             }
@@ -1522,7 +1878,7 @@ namespace FarmHelperLauncher
             {
                 _lanStateText.Text = "当前仅本机访问（127.0.0.1），开启后允许同一局域网设备访问";
                 _lanUrlBox.Text = "未开启局域网共享";
-                _lanUrlBox.Foreground = BrushOf("#7A8D82");
+                _lanUrlBox.Foreground = BrushOf(_isDark ? "#9AA39B" : "#687870");
                 _copyLanBtn.IsEnabled = false;
                 _lanTipText.Visibility = Visibility.Collapsed;
             }
@@ -2001,13 +2357,13 @@ namespace FarmHelperLauncher
             switch (next)
             {
                 case ServiceState.Stopped:
-                    _statusPill.Background = BrushOf("#F1F5F3");
-                    _statusPill.BorderBrush = BrushOf("#DCE4DF");
-                    _statusDot.Fill = BrushOf("#94A3B8");
+                    _statusPill.Background = BrushOf(_isDark ? "#88222B27" : "#80FFFFFF");
+                    _statusPill.BorderBrush = BrushOf(_isDark ? "#21FFFFFF" : "#1F14261D");
+                    _statusDot.Fill = BrushOf(_isDark ? "#9AA39B" : "#687870");
                     _statusLabel.Text = "已停止";
-                    _statusLabel.Foreground = BrushOf("#475569");
+                    _statusLabel.Foreground = BrushOf(_isDark ? "#B6BDB6" : "#55635C");
                     _primaryActionBtn.Content = "启动服务";
-                    _primaryActionBtn.Background = BrushOf("#2D6A4F");
+                    _primaryActionBtn.Background = BrushOf("#287A50");
                     _primaryActionBtn.IsEnabled = true;
                     _openPanelBtn.IsEnabled = false;
                     _restartBtn.IsEnabled = false;
@@ -2016,13 +2372,13 @@ namespace FarmHelperLauncher
                     break;
 
                 case ServiceState.Starting:
-                    _statusPill.Background = BrushOf("#FEF3C7");
-                    _statusPill.BorderBrush = BrushOf("#FDE68A");
-                    _statusDot.Fill = BrushOf("#D97706");
+                    _statusPill.Background = BrushOf(_isDark ? "#29E2AB5F" : "#FBF2E3");
+                    _statusPill.BorderBrush = BrushOf(_isDark ? "#52E2AB5F" : "#E5CC9E");
+                    _statusDot.Fill = BrushOf(_isDark ? "#E2AB5F" : "#A66600");
                     _statusLabel.Text = "启动中…";
-                    _statusLabel.Foreground = BrushOf("#92400E");
+                    _statusLabel.Foreground = BrushOf(_isDark ? "#F0CB90" : "#8A5500");
                     _primaryActionBtn.Content = "取消启动";
-                    _primaryActionBtn.Background = BrushOf("#B45309");
+                    _primaryActionBtn.Background = BrushOf("#946300");
                     _primaryActionBtn.IsEnabled = true;
                     _openPanelBtn.IsEnabled = false;
                     _restartBtn.IsEnabled = false;
@@ -2031,13 +2387,13 @@ namespace FarmHelperLauncher
                     break;
 
                 case ServiceState.Running:
-                    _statusPill.Background = BrushOf("#E8F5ED");
-                    _statusPill.BorderBrush = BrushOf("#BBE0C9");
-                    _statusDot.Fill = BrushOf("#16A34A");
+                    _statusPill.Background = BrushOf(_isDark ? "#3883D2A1" : "#EAF4ED");
+                    _statusPill.BorderBrush = BrushOf(_isDark ? "#5283D2A1" : "#BFE0CB");
+                    _statusDot.Fill = BrushOf(_isDark ? "#83D2A1" : "#287A50");
                     _statusLabel.Text = "运行中 00:00:00";
-                    _statusLabel.Foreground = BrushOf("#166534");
+                    _statusLabel.Foreground = BrushOf(_isDark ? "#83D2A1" : "#1E5F3E");
                     _primaryActionBtn.Content = "停止服务";
-                    _primaryActionBtn.Background = BrushOf("#C53030");
+                    _primaryActionBtn.Background = BrushOf("#C93B42");
                     _primaryActionBtn.IsEnabled = true;
                     _openPanelBtn.IsEnabled = true;
                     _restartBtn.IsEnabled = true;
@@ -2045,11 +2401,11 @@ namespace FarmHelperLauncher
                     break;
 
                 case ServiceState.Stopping:
-                    _statusPill.Background = BrushOf("#F1F5F3");
-                    _statusPill.BorderBrush = BrushOf("#DCE4DF");
-                    _statusDot.Fill = BrushOf("#94A3B8");
+                    _statusPill.Background = BrushOf(_isDark ? "#88222B27" : "#80FFFFFF");
+                    _statusPill.BorderBrush = BrushOf(_isDark ? "#21FFFFFF" : "#1F14261D");
+                    _statusDot.Fill = BrushOf(_isDark ? "#9AA39B" : "#687870");
                     _statusLabel.Text = "停止中…";
-                    _statusLabel.Foreground = BrushOf("#475569");
+                    _statusLabel.Foreground = BrushOf(_isDark ? "#B6BDB6" : "#55635C");
                     _primaryActionBtn.Content = "正在停止…";
                     _primaryActionBtn.IsEnabled = false;
                     _openPanelBtn.IsEnabled = false;
@@ -2058,13 +2414,13 @@ namespace FarmHelperLauncher
                     break;
 
                 case ServiceState.Error:
-                    _statusPill.Background = BrushOf("#FEE2E2");
-                    _statusPill.BorderBrush = BrushOf("#FECACA");
-                    _statusDot.Fill = BrushOf("#DC2626");
+                    _statusPill.Background = BrushOf(_isDark ? "#29EE858B" : "#FAE9EA");
+                    _statusPill.BorderBrush = BrushOf(_isDark ? "#52EE858B" : "#EEBCC0");
+                    _statusDot.Fill = BrushOf(_isDark ? "#EE858B" : "#C93B42");
                     _statusLabel.Text = "启动异常";
-                    _statusLabel.Foreground = BrushOf("#991B1B");
+                    _statusLabel.Foreground = BrushOf(_isDark ? "#EE858B" : "#A1272E");
                     _primaryActionBtn.Content = "重新启动";
-                    _primaryActionBtn.Background = BrushOf("#2D6A4F");
+                    _primaryActionBtn.Background = BrushOf("#287A50");
                     _primaryActionBtn.IsEnabled = true;
                     _openPanelBtn.IsEnabled = false;
                     _restartBtn.IsEnabled = false;
@@ -2202,32 +2558,35 @@ namespace FarmHelperLauncher
 
         private void SetHint(string tone, string message, bool showApplyBtn = false)
         {
-            _hintText.Text = message;
+            _lastHintTone = tone ?? "info";
+            _lastHintMessage = message ?? "";
+            _lastHintApplyBtn = showApplyBtn;
+            _hintText.Text = _lastHintMessage;
             _applyRestartBtn.Visibility = showApplyBtn ? Visibility.Visible : Visibility.Collapsed;
 
             if (tone == "success")
             {
-                _hintBanner.Background = BrushOf("#EAF6EE");
-                _hintBanner.BorderBrush = BrushOf("#BFE2CB");
-                _hintText.Foreground = BrushOf("#1B4D35");
+                _hintBanner.Background = BrushOf(_isDark ? "#3883D2A1" : "#D6EAF4ED");
+                _hintBanner.BorderBrush = BrushOf(_isDark ? "#5283D2A1" : "#42287A50");
+                _hintText.Foreground = BrushOf(_isDark ? "#C4ECD2" : "#1D4D35");
             }
             else if (tone == "warn")
             {
-                _hintBanner.Background = BrushOf("#FEF7E6");
-                _hintBanner.BorderBrush = BrushOf("#F5D89B");
-                _hintText.Foreground = BrushOf("#8A530B");
+                _hintBanner.Background = BrushOf(_isDark ? "#29E2AB5F" : "#E6FBF2E3");
+                _hintBanner.BorderBrush = BrushOf(_isDark ? "#52E2AB5F" : "#47A66600");
+                _hintText.Foreground = BrushOf(_isDark ? "#F0CB90" : "#7A4C00");
             }
             else if (tone == "error")
             {
-                _hintBanner.Background = BrushOf("#FEF2F2");
-                _hintBanner.BorderBrush = BrushOf("#FECACA");
-                _hintText.Foreground = BrushOf("#991B1B");
+                _hintBanner.Background = BrushOf(_isDark ? "#29EE858B" : "#E6FAE9EA");
+                _hintBanner.BorderBrush = BrushOf(_isDark ? "#52EE858B" : "#47C93B42");
+                _hintText.Foreground = BrushOf(_isDark ? "#F4A4A9" : "#9E242B");
             }
             else
             {
-                _hintBanner.Background = BrushOf("#EFF5F1");
-                _hintBanner.BorderBrush = BrushOf("#D2E2D7");
-                _hintText.Foreground = BrushOf("#264638");
+                _hintBanner.Background = BrushOf(_isDark ? "#88222B27" : "#80FFFFFF");
+                _hintBanner.BorderBrush = BrushOf(_isDark ? "#21FFFFFF" : "#1F14261D");
+                _hintText.Foreground = BrushOf(_isDark ? "#CFD6D0" : "#283B32");
             }
         }
 
@@ -2255,7 +2614,7 @@ namespace FarmHelperLauncher
             _logPanelContainer.Visibility = _logsExpanded ? Visibility.Visible : Visibility.Collapsed;
             _clearLogBtn.Visibility = _logsExpanded ? Visibility.Visible : Visibility.Collapsed;
             _logToggleBtn.Content = _logsExpanded ? "收起日志" : "展开日志";
-            Height = _logsExpanded ? 975 : 824;
+            Height = _logsExpanded ? 992 : 840;
             if (_logsExpanded)
             {
                 _logTextBox.Text = string.Join(Environment.NewLine, _logLines.ToArray());
@@ -2474,7 +2833,9 @@ namespace FarmHelperLauncher
             if (args != null && args.Length >= 2 && args[0] == "--render-preview")
             {
                 var previewApp = new Application();
-                var previewWin = new MainWindow(true);
+                string previewTheme = args.Length >= 3 ? args[2] : "";
+                string previewSurface = args.Length >= 4 ? args[3] : "";
+                var previewWin = new MainWindow(true, previewTheme, previewSurface);
                 previewWin.ShowInTaskbar = false;
                 previewWin.WindowStartupLocation = WindowStartupLocation.Manual;
                 previewWin.Left = -20000;

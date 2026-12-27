@@ -33,7 +33,7 @@ test('旅行优先级和牧场好友开关分别持久化，重读后不混入�
 test('本轮新增策略、预算和运行环境完整持久化，嵌套数据不跨账号共享', () => {
     const first = normalizeAccountConfig({});
     const second = normalizeAccountConfig({});
-    mergeAccountConfigPatch(first, { runtimeOverrides: { timeZone: 'UTC', deviceInfo: { deviceId: 'test-device' } },
+    mergeAccountConfigPatch(first, { runtimeOverrides: { clientVersion: '2.0.0', deviceInfo: { deviceId: 'test-device' } },
         plantingLandOverrides: { red: 20001 }, twoByTwoRegion: [1, 2, 7, 8], automation: {
             travel_auto_join: true, travel_auto_limits: { 1001: 25000 }, travel_auto_reserves: { 1001: 10000 },
             firework_auto_gids: ['10001'], firework_auto_daily_limit: 3,
@@ -43,7 +43,8 @@ test('本轮新增策略、预算和运行环境完整持久化，嵌套数据�
     const storage = createConfigStorage(path.join(dir, 'next-settings.json'));
     storage.load(); storage.saveAccount('first', first); storage.saveAccount('second', second);
     const restored = createConfigStorage(path.join(dir, 'next-settings.json')).load().accountConfigs;
-    assert.equal(restored.first.runtimeOverrides.timeZone, 'UTC');
+    assert.equal(restored.first.runtimeOverrides.clientVersion, '2.0.0');
+    assert.equal(restored.first.runtimeOverrides.deviceInfo.deviceId, 'test-device');
     assert.deepEqual(restored.first.twoByTwoRegion, [1, 2, 7, 8]);
     assert.equal(restored.first.automation.travel_auto_limits['1001'], 25000);
     assert.equal(restored.first.automation.ranch_can_keep_normal_items, 2);

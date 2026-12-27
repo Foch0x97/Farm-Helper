@@ -15,12 +15,16 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
 import { useBagStore } from '@/stores/bag'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useFarmStore } from '@/stores/farm'
 import { useSettingStore } from '@/stores/setting'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
 import { formatFarmBucket } from '@/utils/farm-inventory'
 import { interactionItemTargetReason } from '@/utils/interaction-item-rules'
+
+const IMG_BASE = '/game-config/seed_images_named/seed_images'
+const WATER_ICON_URL = `${IMG_BASE}/10007.png`
 
 const farmStore = useFarmStore()
 const accountStore = useAccountStore()
@@ -50,10 +54,10 @@ const stock = computed(() => {
   if (!currentAccountId.value || bagAccountId.value !== currentAccountId.value)
     return []
   return [
-    { id: 1011, label: '普通化肥', icon: 'i-carbon-chemistry text-emerald-500', bucket: true },
-    { id: 1012, label: '有机化肥', icon: 'i-carbon-soil-moisture text-emerald-500', bucket: true },
-    { id: 3001, label: '普通收藏点', icon: 'i-carbon-bookmark text-violet-400' },
-    { id: 3002, label: '典藏收藏点', icon: 'i-carbon-gem text-violet-400' },
+    { id: 1011, label: '普通化肥', image: '/game-config/seed_images_named/seed_images/80001.png', bucket: true },
+    { id: 1012, label: '有机化肥', image: '/game-config/seed_images_named/seed_images/80012.png', bucket: true },
+    { id: 3001, label: '普通收藏点', image: '/game-config/seed_images_named/seed_images/3001.png' },
+    { id: 3002, label: '典藏收藏点', image: '/game-config/seed_images_named/seed_images/3002.png' },
   ].map((item) => {
     const entry = dashboardItems.value.find(row => Number(row.id) === item.id)
     return { ...item, value: item.bucket ? formatFarmBucket(entry) : (Number(entry?.count) || 0).toLocaleString('zh-CN') }
@@ -391,10 +395,10 @@ function interactionFailures() {
 }
 
 const summaryItems = computed(() => [
-  { key: 'harvestable', label: '可收', icon: 'i-carbon-wheat text-amber-600 dark:text-amber-400', value: Number(summary.value?.harvestable) || 0 },
-  { key: 'growing', label: '生长', icon: 'i-carbon-sprout text-green-600 dark:text-green-400', value: Number(summary.value?.growing) || 0 },
-  { key: 'empty', label: '空闲', icon: 'text-gray-500', path: 'M12 4 22 9 12 14 2 9 12 4ZM2 14l10 5 10-5', value: Number(summary.value?.empty) || 0 },
-  { key: 'dead', label: '枯萎', icon: 'text-red-600 dark:text-red-400', path: 'M12 21V11c0-4-2-6-5-6M7 5c-3 0-4 2-4 5 3 0 5-1 5-4M12 15c0-3 2-5 5-5m0 0c3 0 4 2 4 5-3 0-5-1-5-4M8 21h8', value: Number(summary.value?.dead) || 0 },
+  { key: 'harvestable', label: '可收', dot: '#287a50', value: Number(summary.value?.harvestable) || 0 },
+  { key: 'growing', label: '生长', dot: '#3b82f6', value: Number(summary.value?.growing) || 0 },
+  { key: 'empty', label: '空闲', dot: '#9ca3af', value: Number(summary.value?.empty) || 0 },
+  { key: 'dead', label: '枯萎', dot: '#dc2626', value: Number(summary.value?.dead) || 0 },
 ])
 
 // 列数取土地数量的因数，让每一行都排满：24 块地可排成 8×3、6×4、4×6 等。
@@ -664,12 +668,12 @@ onUnmounted(() => {
 
 <template>
   <div class="personal-panel">
-    <div class="personal-panel__card cartoon-card farm-card rounded-2xl bg-white shadow-lg dark:bg-gray-800 !p-0">
+    <div class="personal-panel__card cartoon-card farm-card rounded-2xl !p-0">
       <!-- Header with Title and Actions -->
-      <div class="farm-head panel-sticky flex shrink-0 flex-col gap-3 border-b border-gray-100 p-4 lg:flex-row lg:items-center lg:justify-between dark:border-gray-700 sm:p-5" :class="{ 'is-selecting': selecting }">
+      <div class="farm-head panel-sticky flex shrink-0 flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between sm:p-5" :class="{ 'is-selecting': selecting }">
         <div class="farm-heading flex items-center justify-between gap-3">
           <h3 class="flex items-center gap-2 text-lg font-bold">
-            <span class="i-carbon-sprout text-green-600" /> 土地详情
+            <img src="/nav-icons/farm-land.svg" alt="" width="20" height="20" class="h-5 w-5 shrink-0 object-contain" aria-hidden="true"> 土地详情
           </h3>
           <div class="farm-mobile-actions">
             <NButton size="small" :type="selecting ? 'default' : 'primary'" :secondary="!selecting" :disabled="selectionBusy || !currentAccountRunning || !loaded || !!error" @click="selecting ? exitSelecting() : enterSelecting()">
@@ -695,61 +699,85 @@ onUnmounted(() => {
               </div>
             </NPopover>
           </div>
-          <NButton
-            circle
-            quaternary
+          <RefreshButton
+            icon-only
             title="刷新土地"
-            aria-label="刷新土地"
             :loading="manualRefreshing"
             :disabled="selectionBusy || !currentAccountId || !currentAccountRunning"
             @click="refreshFarm"
-          >
-            <template #icon>
-              <span class="i-carbon-renew" />
-            </template>
-          </NButton>
+          />
         </div>
         <div class="farm-actions" :class="{ 'is-selecting': selecting }">
-          <NButton :type="selecting ? 'default' : 'primary'" :secondary="!selecting" :disabled="selectionBusy || !currentAccountRunning || !loaded || !!error" @click="selecting ? exitSelecting() : enterSelecting()">
-            <span class="i-carbon-checkbox-checked" />
-            {{ selecting ? '退出选择' : '批量操作' }}
+          <NButton
+            v-if="!selecting"
+            size="small"
+            type="primary"
+            :disabled="operating || fertilizePending || farmingLandId !== null || !currentAccountRunning"
+            @click="handleOperate('all')"
+          >
+            <img src="/nav-icons/op-harvest.svg" alt="" width="16" height="16" class="h-4 w-4 shrink-0 object-contain" aria-hidden="true">
+            一键全收
           </NButton>
           <NButton
             v-if="!selecting"
-            :disabled="operating || fertilizePending || farmingLandId !== null || !currentAccountRunning || !loaded || !!error || !lands.some(isFertilizeCandidate)"
-            @click="fertilizerConfirmVisible = true"
-          >
-            <span class="i-carbon-soil-moisture" />
-            一键施肥
-          </NButton>
-          <NButton
-            v-for="op in (selecting ? [] : operations)"
-            :key="op.type"
-            :type="op.buttonType"
+            size="small"
+            type="primary"
+            secondary
             :disabled="operating || fertilizePending || farmingLandId !== null || !currentAccountRunning"
-            @click="handleOperate(op.type)"
+            @click="handleOperate('clear')"
           >
-            <span :class="op.icon" />
-            {{ op.label }}
+            <img :src="WATER_ICON_URL" alt="" width="16" height="16" class="h-4 w-4 shrink-0 object-contain" aria-hidden="true">
+            一键务农
           </NButton>
+          <NButton size="small" :type="selecting ? 'default' : 'default'" :secondary="!selecting" :disabled="selectionBusy || !currentAccountRunning || !loaded || !!error" @click="selecting ? exitSelecting() : enterSelecting()">
+            <span class="i-carbon-checkbox-checked" aria-hidden="true" />
+            {{ selecting ? '退出选择' : '批量操作' }}
+          </NButton>
+          <NPopover v-if="!selecting" trigger="click" placement="bottom-end" :show-arrow="false">
+            <template #trigger>
+              <NButton size="small" :disabled="operating || fertilizePending || farmingLandId !== null || !currentAccountRunning">
+                <span class="i-carbon-overflow-menu-horizontal" aria-hidden="true" />
+                更多操作
+              </NButton>
+            </template>
+            <div class="w-48 flex flex-col gap-1.5 p-1">
+              <NButton
+                size="small"
+                quaternary
+                class="!justify-start"
+                :disabled="operating || fertilizePending || farmingLandId !== null || !currentAccountRunning || !loaded || !!error || !lands.some(isFertilizeCandidate)"
+                @click="fertilizerConfirmVisible = true"
+              >
+                <span class="i-carbon-soil-moisture mr-2" aria-hidden="true" />一键施肥
+              </NButton>
+              <NButton
+                v-for="op in operations.filter(o => !['all', 'clear'].includes(o.type))"
+                :key="op.type"
+                size="small"
+                quaternary
+                class="!justify-start"
+                :disabled="operating || fertilizePending || farmingLandId !== null || !currentAccountRunning"
+                @click="handleOperate(op.type)"
+              >
+                <span :class="[op.icon, 'mr-2']" aria-hidden="true" />{{ op.label }}
+              </NButton>
+            </div>
+          </NPopover>
         </div>
       </div>
 
       <!-- 土地状态与当前库存 -->
-      <div class="farm-summary shrink-0 border-b border-gray-100 px-4 py-3 dark:border-gray-700 sm:px-5">
+      <div class="farm-summary shrink-0 px-4 py-3 sm:px-5">
         <div class="farm-summary__states">
           <span v-for="item in summaryItems" :key="item.key" class="farm-state" :class="{ 'is-zero': item.value === 0 }">
-            <svg v-if="item.path" :class="item.icon" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path :d="item.path" />
-            </svg>
-            <span v-else :class="item.icon" aria-hidden="true" />
+            <i class="inline-block h-2 w-2 shrink-0 rounded-full" :style="{ background: item.dot }" aria-hidden="true" />
             {{ item.label }}<b>{{ loaded && !error ? item.value : '--' }}</b>
           </span>
         </div>
         <div v-if="stock.length && currentAccountConnected" class="farm-summary__stock" aria-label="库存">
           <strong class="text-xs text-gray-500">库存</strong>
           <span v-for="item in stock" :key="item.id">
-            <span :class="item.icon" aria-hidden="true" />{{ item.label }}<b>{{ item.value }}</b>
+            <img :src="item.image" alt="" width="15" height="15" class="h-[15px] w-[15px] shrink-0 object-contain" aria-hidden="true">{{ item.label }}<b>{{ item.value }}</b>
           </span>
         </div>
       </div>
@@ -787,7 +815,7 @@ onUnmounted(() => {
         <div v-else class="personal-panel__card">
           <div v-if="selecting" class="farm-selection-setup">
             <div class="farm-selection-row">
-              <div class="farm-mode-switch" role="group" aria-label="批量操作类型">
+              <div v-liquid-pill="'999px'" class="farm-mode-switch" role="group" aria-label="批量操作类型">
                 <button v-for="option in selectionOptions" :key="option.value" type="button" :aria-pressed="batchAction === option.value" :disabled="selectionBusy" @click="chooseBatchAction(option.value)">
                   <span :class="option.icon" aria-hidden="true" />{{ option.label }}
                 </button>
@@ -927,7 +955,7 @@ onUnmounted(() => {
   gap: 3px;
   padding: 3px;
   border: 1px solid var(--ui-border);
-  border-radius: 12px;
+  border-radius: 999px;
   background: var(--ui-surface-soft);
 }
 
@@ -938,7 +966,7 @@ onUnmounted(() => {
   justify-content: center;
   gap: 5px;
   padding: 7px 6px;
-  border-radius: 9px;
+  border-radius: 999px;
   color: var(--ui-muted);
   font-size: 13px;
   line-height: 18px;
@@ -946,9 +974,9 @@ onUnmounted(() => {
 }
 
 .farm-mode-switch button[aria-pressed='true'] {
-  color: var(--ui-primary);
-  background: var(--ui-surface-strong);
-  box-shadow: 0 1px 4px rgba(32, 58, 43, 0.08);
+  color: var(--ui-selected-ink);
+  background: var(--ui-selected-bg);
+  box-shadow: inset 0 0 0 1px var(--ui-selected-border), var(--ui-selected-shadow);
   font-weight: var(--fw-650);
 }
 
@@ -1208,9 +1236,9 @@ onUnmounted(() => {
     width: auto;
   }
 }
-.farm-head { background:var(--ui-surface-solid); padding:24px; }
+.farm-head { background:transparent; border-bottom:1px solid var(--ui-border); padding:16px 20px; }
 .farm-heading h3 { font-size:17px; letter-spacing:-.3px; }
-.farm-summary { padding:16px 24px; }
+.farm-summary { border-bottom:1px solid var(--ui-border); padding:12px 20px; }
 .farm-state { background:transparent; padding-left:0; margin-right:12px; }
-@media(max-width:639px) { .farm-head { padding:18px 16px; } .farm-summary { padding:12px 16px; } }
+@media(max-width:639px) { .farm-head { padding:14px 16px; } .farm-summary { padding:10px 16px; } }
 </style>

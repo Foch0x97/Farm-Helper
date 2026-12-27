@@ -26,7 +26,7 @@ test('theme store persists independent light and dark accent pairs and PetTravel
 
   const travelSrc = fs.readFileSync(path.join(WEB_DIR, 'src/components/PetTravelPanel.vue'), 'utf8')
   assert.match(travelSrc, /companionFlag:\s*Number\.isFinite/)
-  assert.match(travelSrc, /body\.companionFlag\s*=\s*selectedCompanion\.value\.companionFlag/)
+  assert.match(travelSrc, /companionFlag\s*[:=]\s*selectedCompanion\.value!?\.companionFlag/)
 })
 
 test('RunLogPanel flex scroll prevents vertical overflow, shop icons are distinct, Analytics syncs bag_smart, and preferred seed options include activity/other seeds', async () => {
@@ -35,8 +35,8 @@ test('RunLogPanel flex scroll prevents vertical overflow, shop icons are distinc
   assert.match(runLogSrc, /\.run-log-scroll\s*\{[^}]*height:\s*100%;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/)
 
   const autoSrc = fs.readFileSync(path.join(WEB_DIR, 'src/components/settings/AutomationSettingsForm.vue'), 'utf8')
-  assert.match(autoSrc, /title:\s*'神秘商人'[\s\S]{0,120}icon:\s*'i-carbon-store'/)
-  assert.match(autoSrc, /title:\s*'稀有商店'[\s\S]{0,120}icon:\s*'i-carbon-gem'/)
+  assert.match(autoSrc, /i-carbon-store[\s\S]{0,160}神秘商人/)
+  assert.match(autoSrc, /i-carbon-gem[\s\S]{0,160}稀有商店/)
 
   const analyticsSrc = fs.readFileSync(path.join(WEB_DIR, 'src/views/Analytics.vue'), 'utf8')
   assert.match(analyticsSrc, /getPlantingStrategyLabel/)
@@ -76,7 +76,8 @@ test('RunLogPanel flex scroll prevents vertical overflow, shop icons are distinc
   assert.doesNotMatch(groupDetailSrc, /活动概览/)
   assert.doesNotMatch(groupDetailSrc, /按当前账号背包实时核对/)
   const accountModalSrc = fs.readFileSync(path.join(WEB_DIR, 'src/components/AccountModal.vue'), 'utf8')
-  const tabsSlice = accountModalSrc.slice(accountModalSrc.indexOf('<NTabs'), accountModalSrc.indexOf('</NTabs>'))
-  assert.ok(tabsSlice.indexOf('name="wx_qr"') < tabsSlice.indexOf('name="code"'), 'WeChat login tab should precede Code tab')
-  assert.ok(tabsSlice.indexOf('name="qq_qr"') < tabsSlice.indexOf('name="code"'), 'QQ QR tab should precede Code tab')
+  const tabsStart = accountModalSrc.indexOf('aria-label="账号登录方式"')
+  const tabsSlice = accountModalSrc.slice(tabsStart, accountModalSrc.indexOf('</div>', tabsStart))
+  assert.ok(tabsSlice.indexOf("'wx_qr'") < tabsSlice.indexOf("'code'"), 'WeChat login tab should precede Code tab')
+  assert.ok(tabsSlice.indexOf("'qq_qr'") < tabsSlice.indexOf("'code'"), 'QQ QR tab should precede Code tab')
 })

@@ -258,9 +258,25 @@ async function execute() {
 }
 .journey-progress progress {
   flex-basis: 100%;
-  height: 8px;
-  accent-color: var(--ui-primary);
+  height: var(--progress-height, 6px);
   width: 100%;
+  appearance: none;
+  border: 0;
+  border-radius: var(--progress-radius, 999px);
+  overflow: hidden;
+  background: var(--progress-track);
+}
+.journey-progress progress::-webkit-progress-bar {
+  border-radius: var(--progress-radius, 999px);
+  background: var(--progress-track);
+}
+.journey-progress progress::-webkit-progress-value {
+  border-radius: var(--progress-radius, 999px);
+  background: var(--progress-fill);
+}
+.journey-progress progress::-moz-progress-bar {
+  border-radius: var(--progress-radius, 999px);
+  background: var(--progress-fill);
 }
 .journey-table {
   border: 1px solid var(--ui-border);

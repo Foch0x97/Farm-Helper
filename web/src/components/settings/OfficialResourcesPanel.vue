@@ -77,7 +77,7 @@ onMounted(load)
     </p><p class="feature-muted break-all">
       当前版本：{{ state?.active === 'builtin' ? '项目内置配置' : state?.active || '读取中' }}
     </p><div class="feature-actions">
-      <BaseInput v-model="bundleVersion" label="官方 mainscene 版本号" placeholder="从官方客户端 settings 中读取" :disabled="loading" /><BaseButton :loading="loading" :disabled="!bundleVersion" @click="check">
+      <BaseInput v-model="bundleVersion" label="官方 mainscene 版本号" placeholder="从官方客户端 settings 中读取" :disabled="loading" /><BaseButton size="sm" :loading="loading" :disabled="!bundleVersion" @click="check">
         在线检查
       </BaseButton>
     </div><p class="feature-muted">
@@ -85,10 +85,10 @@ onMounted(load)
     </p><article v-if="checked" class="feature-item">
       <h4>{{ checked.available ? '发现不同的配置版本' : '当前已是该配置版本' }}</h4><p>{{ checked.count }} 份配置 · mainscene {{ checked.bundleVersion }}</p><p class="feature-muted break-all">
         校验标识 {{ checked.version }}
-      </p><BaseButton v-if="checked.available" :disabled="loading" @click="pending = 'install'">
+      </p><BaseButton v-if="checked.available" size="sm" :disabled="loading" @click="pending = 'install'">
         安装此版本
       </BaseButton>
-    </article><BaseButton v-if="state?.previous" variant="secondary" :disabled="loading" @click="pending = 'rollback'">
+    </article><BaseButton v-if="state?.previous" size="sm" variant="secondary" :disabled="loading" @click="pending = 'rollback'">
       回滚到上一个版本
     </BaseButton><ConfirmModal :show="!!pending" :title="pending === 'install' ? '安装官方配置' : '回滚官方配置'" message="请先停止全部游戏账号。完成后需要重启面板进程，以确保配置版本一致。" :loading="loading" @cancel="pending = null" @confirm="execute" />
   </section>

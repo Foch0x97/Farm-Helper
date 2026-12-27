@@ -94,10 +94,11 @@ function choose(type: string, seed: string | number) {
   padding: 12px;
   border: 1px solid var(--ui-border);
   border-radius: 10px;
-  background: var(--ui-surface-solid);
+  background: var(--ui-surface-soft);
 }
 .region-cell--selected {
-  border-color: var(--ui-primary);
-  background: var(--ui-primary-soft);
+  border-color: var(--ui-selected-border);
+  background: var(--ui-selected-bg);
+  color: var(--ui-selected-ink);
 }
 </style>

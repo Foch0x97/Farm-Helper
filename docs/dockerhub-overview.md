@@ -1,6 +1,6 @@
 # 经典农场助手
 
-在自己的服务器上运行农牧场管理面板。一个面板管理多个游戏账号，分别设置农场和牧场策略，支持精细化宠物旅行自动出发、大小号联动、任务进度、运行日志与双栏多渠道通知。牧场支持闪耀培育、装扮与五色图鉴，农场支持按预算自动购买稀有种子。
+在自己的服务器上运行农牧场管理面板。全新光学液态玻璃界面与三层信息架构，一个面板管理多个游戏账号，自由编排 6 大首页模块，分别配置农场和牧场策略，支持精细化宠物旅行自动出发、大小号联动、运行监控、双栏多渠道通知，以及可选 Docker 伴生 NapCat 容器实现 QQ 扫码登录。牧场提供独立「闪耀装扮」入口、闪耀培育与五色图鉴，农场支持按预算自动购买稀有种子。
 
 **当前正式版 [{{VERSION}}](https://github.com/Foch0x97/Farm-Helper/releases/tag/{{VERSION}})** · Linux AMD64（x86-64）和 ARM64 · Docker Compose v2 · 默认端口 `3007`
 
@@ -14,7 +14,7 @@ docker compose up -d --no-build
 docker compose ps
 ```
 
-等面板和会话宿主都就绪后，访问 `http://服务器IP:3007`。群晖可在 Container Manager 的「项目」中导入同一份 Compose 文件。首次使用的管理员设置和账号登录方式见[部署指南](https://github.com/Foch0x97/Farm-Helper/blob/{{VERSION}}/docs/deployment.md#首次使用)。
+等面板和会话宿主都就绪后，访问 `http://服务器IP:3007`。如需启用内置伴生 NapCat 容器支持 QQ 扫码，可附加 `--profile napcat` 参数启动。群晖可在 Container Manager 的「项目」中导入同一份 Compose 文件。首次使用的管理员设置和账号登录方式见[部署指南](https://github.com/Foch0x97/Farm-Helper/blob/{{VERSION}}/docs/deployment.md#首次使用)。
 
 ## 镜像标签
 

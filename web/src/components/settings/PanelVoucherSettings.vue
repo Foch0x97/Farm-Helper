@@ -5,12 +5,14 @@ import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.v
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useToastStore } from '@/stores/toast'
 
 interface Voucher {
   id: string
   type: 'registration' | 'time' | 'quota'
   amount: number
+  quota?: number
   suffix: string
   createdAt: number
   redeemedAt?: number
@@ -22,6 +24,7 @@ interface Voucher {
 const toast = useToastStore()
 const type = ref<string | number>('registration')
 const amount = ref<string | number>(7)
+const quota = ref<string | number>(1)
 const count = ref<string | number>(1)
 const issued = ref('')
 const vouchers = ref<Voucher[]>([])
@@ -53,7 +56,14 @@ async function generate() {
     return
   busy.value = true
   try {
-    const { data } = await api.post('/api/admin/vouchers', { type: type.value, amount: Number(amount.value), count: Number(count.value) }, options)
+    const payload: Record<string, unknown> = {
+      type: type.value,
+      amount: Number(amount.value),
+      count: Number(count.value),
+    }
+    if (type.value === 'registration')
+      payload.quota = Number(quota.value)
+    const { data } = await api.post('/api/admin/vouchers', payload, options)
     if (!data.ok)
       throw new Error(data.error)
     issued.value = data.data.map((voucher: { code: string }) => voucher.code).join('\n')
@@ -100,13 +110,12 @@ onMounted(load)
 <template>
   <section class="surface-panel rounded-xl p-4 space-y-3">
     <SettingsSectionHeader title="卡密管理" icon="i-carbon-ticket">
-      <BaseButton size="sm" variant="secondary" :disabled="loading || busy" @click="load">
-        刷新
-      </BaseButton>
+      <RefreshButton title="刷新卡密列表" :loading="loading" :disabled="loading || busy" @click="load" />
     </SettingsSectionHeader>
-    <form class="grid items-end gap-3 sm:grid-cols-4" @submit.prevent="generate">
+    <form class="grid items-end gap-3" :class="type === 'registration' ? 'sm:grid-cols-5' : 'sm:grid-cols-4'" @submit.prevent="generate">
       <BaseSelect v-model="type" label="卡密类型" :options="types" :disabled="busy" />
       <BaseInput id="panel-voucher-amount" v-model="amount" type="number" :min="1" :label="type === 'registration' ? '注册后有效天数' : type === 'time' ? '续期天数' : '增加额度'" :disabled="busy" />
+      <BaseInput v-if="type === 'registration'" id="panel-voucher-quota" v-model="quota" type="number" :min="1" :max="1000" label="初始账号额度" :disabled="busy" />
       <BaseInput id="panel-voucher-count" v-model="count" type="number" :min="1" :max="100" label="生成张数" :disabled="busy" />
       <BaseButton size="sm" type="submit" :loading="busy" :disabled="!!issued || loading">
         生成卡密
@@ -156,7 +165,7 @@ onMounted(load)
               {{ voucher.poolId ? '免费领取' : voucher.suffix }}
             </td>
             <td class="p-2">
-              {{ voucher.type === 'registration' ? `注册 · ${voucher.amount} 天` : voucher.type === 'time' ? `续期 ${voucher.amount} 天` : `账号额度 +${voucher.amount}` }}
+              {{ voucher.type === 'registration' ? `注册 · ${voucher.amount} 天 · 额度 ${voucher.quota ?? 1}` : voucher.type === 'time' ? `续期 ${voucher.amount} 天` : `账号额度 +${voucher.amount}` }}
             </td>
             <td class="p-2">
               {{ voucher.redeemedAt ? `已兑换 · ${voucher.redeemedByName || '用户'}` : voucher.voidedAt ? '已作废' : '未兑换' }}

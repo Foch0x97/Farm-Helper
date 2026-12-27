@@ -25,27 +25,37 @@ textarea * {
 }
 
 :root {
-  /* Global workspace density: 2K desktop baseline; narrower or shorter windows compact spacing. */
-  --workspace-max-width: 1760px;
-  --workspace-pad: clamp(20px, 2.5vw, 64px);
-  --workspace-gap: clamp(16px, 2vh, 28px);
-  --workspace-card-pad: clamp(16px, 1.7vw, 24px);
+  /* Full-width viewport workspace with uniform 16px gutters and optical glass defaults. */
+  --workspace-max-width: none;
+  --workspace-pad: 16px;
+  --workspace-gap: 16px;
+  --workspace-card-pad: 18px;
+  /* Strict typography scale (4 semantic steps) */
+  --text-caption: 12px;
+  --text-body: 13.5px;
+  --text-heading: 15px;
+  --text-kpi: 18px;
   color-scheme: light;
-  --ui-bg: #f5f5f7;
-  --ui-bg-soft: #ededf0;
-  --ui-segment-selected: #ffffff;
-  --ui-segment-shadow: 0 1px 3px #00000020;
-  --ui-surface: #ffffff;
-  --ui-surface-strong: #ffffff;
-  --ui-surface-solid: #ffffff;
-  --ui-surface-soft: #f5f5f7;
-  --ui-border: #e5e5ea;
-  --ui-border-strong: #c7c7cc;
-  --ui-ink: #1d1d1f;
-  --ui-muted: #636366;
-  --ui-subtle: #737378;
+  --ui-bg: #f4f7f5;
+  --ui-bg-soft: rgba(18, 34, 26, 0.055);
+  --ui-selected-alpha: 0.84;
+  --ui-selected-bg: rgba(255, 255, 255, var(--ui-selected-alpha));
+  --ui-selected-border: rgba(18, 36, 28, 0.1);
+  --ui-selected-ink: var(--ui-ink);
+  --ui-selected-shadow: 0 4px 14px rgba(16, 36, 26, 0.11), 0 1px 3px rgba(16, 36, 26, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --ui-segment-selected: var(--ui-selected-bg);
+  --ui-segment-shadow: var(--ui-selected-shadow);
+  --ui-surface: rgba(255, 255, 255, 0.25);
+  --ui-surface-strong: rgba(255, 255, 255, 0.31);
+  --ui-surface-solid: rgba(255, 255, 255, 0.31);
+  --ui-surface-soft: rgba(255, 255, 255, 0.11);
+  --ui-border: rgba(20, 38, 29, 0.12);
+  --ui-border-strong: rgba(20, 38, 29, 0.2);
+  --ui-ink: #1f2924;
+  --ui-muted: #55635c;
+  --ui-subtle: #687870;
   --ui-primary: #287a50;
-  --ui-primary-soft: #eaf4ed;
+  --ui-primary-soft: rgba(40, 122, 80, 0.12);
   /* 主色作为填充（上面放白字）时使用；深色模式下比文字用的主色更深。 */
   --ui-primary-fill: var(--ui-primary);
   --ui-warning-fill: var(--ui-warning);
@@ -53,25 +63,48 @@ textarea * {
   --ui-teal: #248a3d;
   --ui-warning: #a66600;
   --ui-warning-soft: #fbf2e3;
-  --ui-danger: #d32f36;
+  --ui-danger: #c93b42;
   --ui-danger-soft: #fae9ea;
   --ui-violet: #7857b5;
   --ui-violet-ink: #5b4396;
-  --ui-violet-soft: #e8e0fa;
+  --ui-violet-soft: #efeaf9;
   --ui-violet-border: #d3c4f3;
   --ui-blue: #0066cc;
   --ui-blue-soft: #e8f1fc;
-  --ui-bg-glow: transparent;
-  --ui-bg-glow-2: transparent;
-  --chrome-bg: #f5f5f7;
-  --ui-table-head: #f5f5f7;
-  --ui-radius-control: 8px;
-  --ui-radius-card: 16px;
+  --ui-bg-glow: rgba(114, 198, 152, 0.36);
+  --ui-bg-glow-2: rgba(132, 206, 206, 0.28);
+  --ui-bg-glow-3: rgba(164, 194, 224, 0.26);
+  --chrome-bg: rgba(255, 255, 255, 0.25);
+  --ui-table-head: rgba(20, 38, 29, 0.035);
+  --ui-radius-control: 10px;
+  --ui-radius-card: 20px;
   --ui-dialog-scroll-gap: 12px;
   --ui-dialog-scroll-inset: 8px;
-  --ui-shadow-sm: 0 1px 2px rgba(0,0,0,.025);
-  --ui-shadow-md: 0 4px 18px rgba(0,0,0,.06);
-  --ui-shadow-lg: 0 16px 48px rgba(0,0,0,.14);
+  --ui-shadow-sm: 0 2px 10px rgba(20, 36, 28, 0.045);
+  --ui-shadow-md: 0 10px 30px rgba(20, 36, 28, 0.075);
+  --ui-shadow-lg: 0 20px 56px rgba(20, 36, 28, 0.14);
+  --glass-rgb: 255, 255, 255;
+  --glass-alpha: 0.25;
+  --glass-t1-alpha: 0.25;
+  --glass-t2-alpha: 0.11;
+  --glass-t3-alpha: 0.31;
+  --glass-t4-alpha: 0.88;
+  --glass-alpha-strong: 0.31;
+  --glass-popover-alpha: 0.88;
+  --glass-blur: 5px;
+  --glass-sat: 140%;
+  --glass-filter: blur(5px) saturate(140%);
+  --glass-refraction: 40;
+  --glass-chrome-filter: url(#liquid-glass-edge) blur(5px) saturate(140%) brightness(1.02);
+  --mesh-alpha: 0.9;
+  --cursor-glow-alpha: 0.6;
+  --cursor-glow-size: 200px;
+
+  /* Unified progress bar tokens */
+  --progress-height: 6px;
+  --progress-radius: 999px;
+  --progress-track: color-mix(in srgb, var(--ui-border-strong) 45%, var(--ui-bg-soft));
+  --progress-fill: linear-gradient(90deg, var(--ui-primary-fill), color-mix(in srgb, var(--ui-primary) 78%, #68c996));
 
   /* Compatibility aliases for existing business components. */
   --theme-bg: var(--ui-bg);
@@ -101,12 +134,12 @@ textarea * {
   --theme-sun: #f0c040;
   --theme-gold: #f0c040;
   --theme-wheat: #deb887;
-  --glass-panel: var(--ui-bg);
-  --glass-card: var(--ui-surface);
-  --glass-elevated: var(--ui-surface-strong);
-  --glass-input: var(--ui-surface-solid);
-  --glass-border: var(--ui-border);
-  --glass-highlight: transparent;
+  --glass-panel: rgba(var(--glass-rgb), var(--glass-alpha));
+  --glass-card: rgba(var(--glass-rgb), var(--glass-alpha));
+  --glass-elevated: rgba(var(--glass-rgb), var(--glass-popover-alpha));
+  --glass-input: rgba(var(--glass-rgb), var(--glass-t3-alpha));
+  --glass-border: rgba(20, 38, 29, 0.11);
+  --glass-highlight: rgba(255, 255, 255, 0.68);
   --glass-muted: var(--ui-muted);
   --glass-shadow: var(--ui-shadow-lg);
 
@@ -213,6 +246,32 @@ textarea * {
   --spring-pop-duration: 632ms;
 }
 
+/* Surface theme ambient tints (light mode only; Tier-2 opacity is driven dynamically by theme-palette.ts) */
+:root:not(.dark)[data-surface-theme='sky'] {
+  --ui-bg: #f1f5fa;
+  --ui-bg-glow: rgba(132, 188, 244, 0.38);
+  --ui-bg-glow-2: rgba(142, 218, 218, 0.3);
+  --ui-bg-glow-3: rgba(182, 198, 244, 0.28);
+  --ui-border: rgba(24, 42, 66, 0.12);
+  --glass-border: rgba(24, 42, 66, 0.115);
+}
+:root:not(.dark)[data-surface-theme='slate'] {
+  --ui-bg: #f4f5f7;
+  --ui-bg-glow: rgba(176, 192, 198, 0.32);
+  --ui-bg-glow-2: rgba(164, 206, 186, 0.22);
+  --ui-bg-glow-3: rgba(190, 198, 216, 0.26);
+  --ui-border: rgba(24, 28, 36, 0.115);
+  --glass-border: rgba(24, 28, 36, 0.11);
+}
+:root:not(.dark)[data-surface-theme='twilight'] {
+  --ui-bg: #eef3f0;
+  --ui-bg-glow: rgba(124, 186, 160, 0.38);
+  --ui-bg-glow-2: rgba(168, 172, 222, 0.28);
+  --ui-bg-glow-3: rgba(146, 198, 210, 0.28);
+  --ui-border: rgba(24, 40, 34, 0.12);
+  --glass-border: rgba(24, 40, 34, 0.115);
+}
+
 .dark {
   --fw-300: 260;
   --fw-400: 360;
@@ -225,50 +284,81 @@ textarea * {
   --fw-900: 860;
 
   color-scheme: dark;
-  /* 中性偏冷的深灰底，绿色只作为品牌点缀；层级靠明度区分，不靠饱和度。 */
-  --ui-bg: #161617;
-  --ui-bg-soft: #202022;
-  --ui-segment-selected: #303033;
-  --ui-segment-shadow: 0 1px 3px #00000050;
-  --ui-surface: #242426;
-  --ui-surface-strong: #2c2c2e;
-  --ui-surface-solid: #242426;
-  --ui-surface-soft: #303033;
-  --ui-border: #38383a;
-  --ui-border-strong: #555558;
-  --ui-ink: #f5f5f7;
-  --ui-muted: #b0b0b5;
-  --ui-subtle: #a1a1a6;
+  --ui-bg: #101513;
+  --ui-bg-soft: rgba(0, 0, 0, 0.28);
+  --ui-selected-alpha: 0.24;
+  --ui-selected-bg: rgba(255, 255, 255, var(--ui-selected-alpha));
+  --ui-selected-border: rgba(255, 255, 255, 0.24);
+  --ui-selected-ink: #ffffff;
+  --ui-selected-shadow: 0 4px 14px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --ui-segment-selected: var(--ui-selected-bg);
+  --ui-segment-shadow: var(--ui-selected-shadow);
+  --ui-surface: rgba(24, 30, 27, 0.5);
+  --ui-surface-strong: rgba(24, 30, 27, 0.38);
+  --ui-surface-solid: rgba(24, 30, 27, 0.38);
+  --ui-surface-soft: rgba(24, 30, 27, 0.23);
+  --ui-border: rgba(255, 255, 255, 0.12);
+  --ui-border-strong: rgba(255, 255, 255, 0.22);
+  --ui-ink: #eef1ed;
+  --ui-muted: #b6bdb6;
+  --ui-subtle: #9aa39b;
   /* 主色与状态色提亮、降饱和，深底上可读；淡色背景改为半透明叠加，避免发闷。 */
   --ui-primary: #83d2a1;
-  --ui-primary-soft: #203b2b;
+  --ui-primary-soft: rgba(131, 210, 161, 0.22);
   --ui-primary-fill: #287a50;
   --ui-warning-fill: #b9813a;
   --ui-danger-fill: #c4545c;
   --ui-teal: #65c477;
   --ui-warning: #e2ab5f;
-  --ui-warning-soft: rgba(226, 171, 95, 0.14);
+  --ui-warning-soft: rgba(226, 171, 95, 0.16);
   --ui-danger: #ee858b;
-  --ui-danger-soft: rgba(238, 133, 139, 0.14);
+  --ui-danger-soft: rgba(238, 133, 139, 0.16);
   --ui-violet: #b7a2ea;
   --ui-violet-ink: #ddd2ff;
   --ui-violet-soft: rgba(167, 139, 250, 0.22);
   --ui-violet-border: rgba(183, 162, 234, 0.36);
   --ui-blue: #75baff;
-  --ui-blue-soft: #20364c;
-  --ui-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
-  --ui-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.36);
-  --ui-shadow-lg: 0 20px 56px rgba(0, 0, 0, 0.48);
-  --theme-primary-rgb: 117, 186, 255;
-  --glass-panel: var(--ui-bg);
-  --glass-card: var(--ui-surface);
-  --glass-elevated: #2c2c2e;
-  --glass-input: var(--ui-surface-solid);
-  --glass-highlight: transparent;
-  --ui-bg-glow: transparent;
-  --ui-bg-glow-2: transparent;
-  --chrome-bg: #161617;
-  --ui-table-head: #303033;
+  --ui-blue-soft: rgba(56, 139, 253, 0.2);
+  --ui-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.28);
+  --ui-shadow-md: 0 10px 30px rgba(0, 0, 0, 0.38);
+  --ui-shadow-lg: 0 22px 60px rgba(0, 0, 0, 0.5);
+  --theme-primary-rgb: 131, 210, 161;
+  --glass-rgb: 24, 30, 27;
+  --glass-panel: rgba(var(--glass-rgb), var(--glass-alpha));
+  --glass-card: rgba(var(--glass-rgb), var(--glass-alpha));
+  --glass-elevated: rgba(var(--glass-rgb), var(--glass-popover-alpha));
+  --glass-input: rgba(var(--glass-rgb), var(--glass-t3-alpha));
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-highlight: rgba(255, 255, 255, 0.08);
+  --ui-bg-glow: rgba(42, 128, 86, 0.34);
+  --ui-bg-glow-2: rgba(30, 108, 114, 0.24);
+  --ui-bg-glow-3: rgba(48, 86, 122, 0.24);
+  --chrome-bg: rgba(var(--glass-rgb), var(--glass-alpha));
+  --ui-table-head: rgba(255, 255, 255, 0.05);
+}
+
+.dark[data-surface-theme='sky'] {
+  --ui-bg: #0f141b;
+  --ui-bg-glow: rgba(40, 96, 166, 0.34);
+  --ui-bg-glow-2: rgba(24, 112, 124, 0.26);
+  --ui-bg-glow-3: rgba(82, 74, 148, 0.24);
+  --glass-rgb: 22, 30, 41;
+}
+
+.dark[data-surface-theme='slate'] {
+  --ui-bg: #121316;
+  --ui-bg-glow: rgba(68, 78, 92, 0.28);
+  --ui-bg-glow-2: rgba(42, 92, 72, 0.2);
+  --ui-bg-glow-3: rgba(62, 68, 96, 0.22);
+  --glass-rgb: 27, 29, 34;
+}
+
+.dark[data-surface-theme='twilight'] {
+  --ui-bg: #0f1514;
+  --ui-bg-glow: rgba(44, 116, 88, 0.32);
+  --ui-bg-glow-2: rgba(94, 78, 152, 0.26);
+  --ui-bg-glow-3: rgba(38, 92, 108, 0.24);
+  --glass-rgb: 21, 29, 27;
 }
 
 .dark :is(.n-input, .n-input-number, .n-base-selection) {
@@ -407,6 +497,88 @@ body {
   font-weight: var(--fw-400);
 }
 
+/* Ambient frosted backdrop layer driven by surface theme, bgStyle, and --mesh-alpha */
+body::before,
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 260ms ease;
+}
+
+:root[data-bgstyle='mesh'] body::before {
+  opacity: var(--mesh-alpha, 0.85);
+  background:
+    radial-gradient(ellipse 60% 52% at 10% 8%, var(--ui-bg-glow), transparent 68%),
+    radial-gradient(ellipse 56% 50% at 88% 12%, var(--ui-bg-glow-2), transparent 66%),
+    radial-gradient(ellipse 54% 48% at 72% 88%, var(--ui-bg-glow-3), transparent 70%);
+}
+
+:root[data-bgstyle='bokeh'] body::before {
+  opacity: var(--mesh-alpha, 0.85);
+  background:
+    radial-gradient(circle 280px at 14% 18%, var(--ui-bg-glow) 0%, transparent 66%),
+    radial-gradient(circle 340px at 84% 14%, var(--ui-bg-glow-2) 0%, transparent 64%),
+    radial-gradient(circle 300px at 42% 82%, var(--ui-bg-glow-3) 0%, transparent 66%),
+    radial-gradient(circle 210px at 78% 72%, var(--ui-bg-glow) 0%, transparent 62%);
+}
+
+:root[data-bgstyle='bokeh'] body::after {
+  opacity: calc(var(--mesh-alpha, 0.85) * 0.65);
+  background:
+    radial-gradient(circle 140px at 62% 28%, var(--ui-bg-glow-3) 0%, transparent 68%),
+    radial-gradient(circle 170px at 26% 62%, var(--ui-bg-glow-2) 0%, transparent 68%);
+}
+
+:root[data-bgstyle='grid'] body::before {
+  opacity: var(--mesh-alpha, 0.85);
+  background:
+    radial-gradient(ellipse 64% 56% at 18% 12%, var(--ui-bg-glow), transparent 72%),
+    radial-gradient(ellipse 56% 48% at 84% 86%, var(--ui-bg-glow-2), transparent 72%);
+}
+
+:root[data-bgstyle='grid'] body::after {
+  opacity: calc(var(--mesh-alpha, 0.85) * 0.55);
+  background-image:
+    linear-gradient(to right, rgba(40, 96, 68, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(40, 96, 68, 0.06) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse 92% 90% at 50% 45%, #000 45%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 92% 90% at 50% 45%, #000 45%, transparent 100%);
+}
+
+:root.dark[data-bgstyle='grid'] body::after {
+  background-image:
+    linear-gradient(to right, rgba(131, 210, 161, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(131, 210, 161, 0.07) 1px, transparent 1px);
+}
+
+:root[data-bgstyle='aurora'] body::before {
+  opacity: var(--mesh-alpha, 0.85);
+  background:
+    linear-gradient(128deg, transparent 8%, var(--ui-bg-glow) 28%, transparent 50%, var(--ui-bg-glow-2) 72%, transparent 92%),
+    radial-gradient(ellipse 70% 46% at 22% 90%, var(--ui-bg-glow-3), transparent 70%);
+}
+
+:root[data-bgstyle='aurora'] body::after {
+  opacity: calc(var(--mesh-alpha, 0.85) * 0.58);
+  background:
+    radial-gradient(ellipse 52% 40% at 82% 16%, rgba(56, 189, 136, 0.24), transparent 72%),
+    radial-gradient(ellipse 46% 36% at 14% 24%, rgba(76, 172, 198, 0.22), transparent 70%);
+}
+
+:root[data-bgstyle='minimal'] body::before,
+:root[data-bgstyle='minimal'] body::after {
+  opacity: 0;
+}
+
+#app {
+  position: relative;
+  z-index: 1;
+}
+
 /* 未单独设置字重的强调文字跟随令牌，深色下同样减 40。 */
 b,
 strong,
@@ -535,22 +707,57 @@ th {
   border: 1px solid var(--glass-border) !important;
   border-radius: var(--ui-radius-card) !important;
   background: var(--glass-card) !important;
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
   box-shadow:
-    inset 0 1px 0 var(--glass-highlight),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.72),
+    inset 1px 0 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0.5px rgba(0, 0, 0, 0.04),
     var(--ui-shadow-sm) !important;
   transition:
     border-color 0.16s ease,
-    box-shadow 0.16s ease;
+    box-shadow 0.16s ease,
+    background-color 0.16s ease;
 }
 
 .farm-card,
-.farm-panel {
+.farm-panel,
+.ui-card {
   border: 1px solid var(--glass-border) !important;
   border-radius: var(--ui-radius-card) !important;
   background: var(--glass-card) !important;
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.72),
+    inset 1px 0 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0.5px rgba(0, 0, 0, 0.04),
+    var(--ui-shadow-sm) !important;
+}
+
+/* Tier-2 nested subcard: flat crisp surface inside Tier-1 cards, zero nested blur/shadow */
+.ui-subcard,
+.farm-card .farm-card,
+.ui-card .farm-card,
+.feature-surface .farm-card {
+  border: 1px solid var(--ui-border) !important;
+  border-radius: 12px !important;
+  background: var(--ui-surface-soft) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+/* Unified frosted pill styling for Naive UI message popups */
+.n-message-wrapper .n-message {
+  border: 1px solid var(--glass-border) !important;
+  border-radius: 14px !important;
+  background: rgba(var(--glass-rgb, 255, 255, 255), var(--glass-popover-alpha, 0.94)) !important;
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
-    var(--ui-shadow-sm) !important;
+    var(--ui-shadow-md) !important;
 }
 
 .farm-input {
@@ -561,6 +768,8 @@ th {
 .n-card {
   border-color: var(--glass-border) !important;
   background-color: var(--glass-card) !important;
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
     var(--ui-shadow-sm);
@@ -573,11 +782,11 @@ th {
 .n-dropdown-menu {
   border: 1px solid var(--glass-border) !important;
   background-color: var(--glass-elevated) !important;
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
     var(--glass-shadow) !important;
-
-
 }
 
 .n-input,
@@ -962,32 +1171,47 @@ select:focus-visible {
     position: sticky;
     top: var(--sticky-top, 0px);
     z-index: 6;
-    background: var(--panel-sticky-bg, var(--ui-table-head));
+    background: transparent;
+    transition:
+      background-color 0.2s ease,
+      backdrop-filter 0.2s ease;
   }
 
-  /* 直接放在页面底色上的工具栏：并入顶部栏，细线移到它的下沿。 */
+  .is-scrolled .panel-sticky:not(.panel-sticky--page):not(.panel-sticky--inset) {
+    background: var(--chrome-bg);
+    backdrop-filter: var(--glass-filter);
+    -webkit-backdrop-filter: var(--glass-filter);
+  }
+
+  /* 直接放在页面底色上的工具栏：滚动态呈现与悬浮顶栏一致的圆角磨砂条。 */
   .panel-sticky--page {
     z-index: 9;
-    padding-block: 10px;
+    padding: 8px 12px;
     background: transparent;
-
-
     isolation: isolate;
   }
 
   .panel-sticky--page::before {
     position: absolute;
     z-index: -1;
-    inset: 0 calc(-1 * var(--page-pad, 0px));
+    inset: 0;
+    border: 1px solid transparent;
+    border-radius: 14px;
     content: '';
     transition:
       background-color 0.2s ease,
+      border-color 0.2s ease,
       box-shadow 0.2s ease;
   }
 
   .is-scrolled .panel-sticky--page::before {
+    border-color: var(--glass-border);
     background: var(--chrome-bg);
-    box-shadow: 0 1px 0 var(--ui-border);
+    backdrop-filter: var(--glass-filter);
+    -webkit-backdrop-filter: var(--glass-filter);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      var(--ui-shadow-sm);
   }
 
   /* 卡片内的工具栏：底色向两侧铺满卡片内边距（--panel-pad），吸顶时不露出下面的列表。 */
@@ -1003,10 +1227,43 @@ select:focus-visible {
     position: absolute;
     z-index: -1;
     inset: 0 calc(-1 * var(--panel-pad, 20px));
-    background: var(--panel-sticky-bg, var(--ui-table-head));
+    background: transparent;
     box-shadow: 0 1px 0 var(--ui-border);
     content: '';
+    transition:
+      background-color 0.2s ease,
+      backdrop-filter 0.2s ease;
   }
+
+  .is-scrolled .panel-sticky--inset::before {
+    background: var(--chrome-bg);
+    backdrop-filter: var(--glass-filter);
+    -webkit-backdrop-filter: var(--glass-filter);
+  }
+}
+
+/* Dark mode glass rim tweak so bright white highlights never look harsh */
+.dark .glass-panel,
+.dark .page-header-content,
+.dark .settings-save-bar,
+.dark .app-sidebar {
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.16),
+    inset 1px 0 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0.5px rgba(0, 0, 0, 0.25),
+    var(--ui-shadow-sm) !important;
+}
+.dark .page-header-content::before,
+.dark .settings-save-bar::before,
+.dark .app-sidebar::before {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.01) 48%,
+      rgba(255, 255, 255, 0.03) 100%
+    ),
+    var(--chrome-bg) !important;
 }
 
 .font-mono {
@@ -1352,12 +1609,10 @@ select:focus-visible {
   background-color: color-mix(in srgb, var(--ui-surface-soft) 70%, #ffffff 8%) !important;
 }
 
-/* 底部导航是悬浮的：牧场空间的卡片比农场页更高，滚动容器自身的 padding-bottom
-   在内容溢出时留不出导航的高度，最后一行卡片的按钮会被压在导航下面点不到。
-   这里按导航实际高度（66px）加下边距和安全区再补 12px 空隙。 */
+/* 移动端底部导航已停靠为 flex 底栏，滚动容器只需保留常规底部间距。 */
 @media (max-width: 1023px) {
   .app-main:has(+ .mobile-bottom-nav) .page-scroll {
-    padding-bottom: calc(66px + max(12px, env(safe-area-inset-bottom)) + 12px);
+    padding-bottom: 14px;
   }
 }
 
@@ -1369,7 +1624,7 @@ button:focus-visible, a:focus-visible, [role="checkbox"]:focus-visible { outline
 .page-stack { min-width:0; }
 .settings-body { padding-top:8px; }
 .settings-body > h3 { margin-bottom:22px; font-size:20px; letter-spacing:-.4px; }
-.setting-option { min-height:52px; padding:12px 14px; border-radius:9px; background:var(--ui-surface-solid); align-items:center; }
+.setting-option { min-height:52px; padding:12px 14px; border-radius:9px; background:var(--ui-surface-soft); align-items:center; }
 .base-switch.setting-option { width:100%; flex-direction:row-reverse; justify-content:space-between; }
 .base-switch.setting-option > .base-switch__label { text-align:left; }
 .setting-option--with-note { justify-content:space-between; flex-wrap:wrap; gap:8px 24px; }
@@ -1378,7 +1633,7 @@ button:focus-visible, a:focus-visible, [role="checkbox"]:focus-visible { outline
 .base-switch { gap:12px; }
 .base-switch__label { font-size:14px; }
 .font-display { font-family:inherit; letter-spacing:-.3px; }
-.surface-panel { background:var(--ui-surface-solid); border:1px solid var(--ui-border); }
+.surface-panel { background:var(--glass-card); border:1px solid var(--glass-border); }
 @media (max-width:1023px) {
   .n-button:not(.n-button--text-type):not(.n-button--tiny-type) { min-height:40px; }
   .setting-option { min-height:56px; }
@@ -1387,10 +1642,10 @@ button:focus-visible, a:focus-visible, [role="checkbox"]:focus-visible { outline
   *, *::before, *::after { scroll-behavior:auto !important; animation-duration:.01ms !important; transition-duration:.01ms !important; }
 }
 
-.feature-surface { padding:var(--workspace-card-pad); border:1px solid var(--ui-border); border-radius:20px; background:var(--ui-surface-solid); color:var(--ui-ink); display:flex; flex-direction:column; gap:20px; min-width:0; }
-.feature-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:start; gap:12px 16px; }
-.feature-heading :is(h2, h3, h4) { font-size:20px; font-weight:650; margin:0 0 6px; }
-.feature-heading p,.feature-muted { color:var(--ui-muted); font-size:13px; line-height:1.65; }
+.feature-surface { padding:18px 20px; border:1px solid var(--glass-border); border-radius:20px; background:var(--glass-card); backdrop-filter:var(--glass-filter); -webkit-backdrop-filter:var(--glass-filter); box-shadow:inset 0 1px 0 var(--glass-highlight),var(--ui-shadow-sm); color:var(--ui-ink); display:flex; flex-direction:column; gap:14px; min-width:0; }
+.feature-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:start; gap:10px 14px; }
+.feature-heading :is(h2, h3, h4) { font-size:var(--text-heading, 15px); font-weight:var(--fw-600); margin:0 0 4px; }
+.feature-heading p,.feature-muted { color:var(--ui-muted); font-size:var(--text-caption, 12px); line-height:1.5; }
 .feature-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px; }
 .feature-item { padding:16px; border:1px solid var(--ui-border); border-radius:12px; display:flex; flex-direction:column; align-items:start; gap:12px; min-width:0; overflow-wrap:anywhere; }
 .feature-item h3 {font-weight:600} .feature-item p {font-size:14px;line-height:1.65}
@@ -1413,16 +1668,16 @@ button:focus-visible, a:focus-visible, [role="checkbox"]:focus-visible { outline
   padding: 10px 12px;
   border: 1px solid var(--ui-border);
   border-radius: 10px;
-  background: var(--ui-surface-solid);
+  background: var(--ui-surface-soft);
 }
 .configuration-switch > .base-switch { width: 100%; flex-direction: row-reverse; justify-content: space-between; }
 .configuration-switch > .base-switch > .base-switch__label { text-align: left; }
 
 @media (min-width: 1024px) and (max-height: 800px) {
   :root {
-    --workspace-gap: 16px;
-    --workspace-card-pad: 18px;
-    --workspace-pad: 24px;
+    --workspace-gap: 14px;
+    --workspace-card-pad: 16px;
+    --workspace-pad: 16px;
   }
   .feature-surface {
     gap: 16px;
@@ -1435,3 +1690,246 @@ button:focus-visible, a:focus-visible, [role="checkbox"]:focus-visible { outline
 .commerce-panel { min-width: 0; display: flex; flex-direction: column; gap: 20px; }
 .commerce-panel > header { margin-bottom: -8px; }
 .farm-card > .panel-sticky { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+
+/* Unified frosted segmented control for inner sub-views across Farm, Ranch, Mall, Books & Monitor */
+.segmented-pill {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--ui-bg-soft);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+}
+.segmented-pill > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-muted);
+  font-size: 13px;
+  font-weight: var(--fw-500);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .segmented-pill > button:hover:not(.is-active):not([aria-selected='true']):not([aria-pressed='true']):not(:disabled) {
+    color: var(--ui-ink);
+    background: rgba(255, 255, 255, 0.34);
+  }
+  .dark .segmented-pill > button:hover:not(.is-active):not([aria-selected='true']):not([aria-pressed='true']):not(:disabled) {
+    background: rgba(255, 255, 255, 0.08);
+  }
+}
+.segmented-pill > button.is-active {
+  color: var(--ui-selected-ink);
+  font-weight: var(--fw-600);
+  background: var(--ui-selected-bg);
+  box-shadow: inset 0 0 0 1px var(--ui-selected-border), var(--ui-selected-shadow);
+}
+.segmented-pill > button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.subtab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+@media (max-width: 480px) {
+  .subtab-bar {
+    flex-wrap: nowrap;
+  }
+  .subtab-bar > .segmented-pill,
+  .subtab-bar > .page-tabs-scroll {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .segmented-pill {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .segmented-pill > button {
+    padding: 0 10px;
+  }
+}
+
+/* Scheme 4A: Reactive Fresnel specular rim matching 1:1 Convex Squircle Snell optics */
+.lg-fresnel-rim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0.9;
+  transition: opacity 180ms ease;
+}
+.lg-fresnel-rim::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--lg-angle, 132deg),
+    rgba(255, 255, 255, 0.92) 0deg,
+    rgba(186, 230, 253, 0.56) 38deg,
+    rgba(255, 255, 255, 0.08) 96deg,
+    rgba(255, 255, 255, 0.04) 172deg,
+    rgba(255, 255, 255, 0.72) 216deg,
+    rgba(167, 243, 208, 0.5) 256deg,
+    rgba(255, 255, 255, 0.08) 318deg,
+    rgba(255, 255, 255, 0.92) 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.dark .lg-fresnel-rim::before {
+  background: conic-gradient(
+    from var(--lg-angle, 132deg),
+    rgba(255, 255, 255, 0.42) 0deg,
+    rgba(125, 211, 252, 0.28) 38deg,
+    rgba(255, 255, 255, 0.05) 96deg,
+    rgba(255, 255, 255, 0.02) 172deg,
+    rgba(255, 255, 255, 0.3) 216deg,
+    rgba(110, 231, 183, 0.26) 256deg,
+    rgba(255, 255, 255, 0.05) 318deg,
+    rgba(255, 255, 255, 0.42) 360deg
+  );
+}
+[data-lg-active='0'] > .lg-fresnel-rim {
+  opacity: 0;
+}
+[data-lg-mode='top-edge'] > .lg-fresnel-rim {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lg-fresnel-rim {
+    transition: none;
+  }
+}
+
+/* Gooey Metaball water-bridge indicator (Scheme B) for all connected segmented menus */
+.liquid-pill-host {
+  position: relative;
+  isolation: isolate;
+}
+.liquid-pill-host > :not(.liquid-pill-stage) {
+  position: relative;
+  z-index: 1;
+}
+.liquid-pill-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+.liquid-pill-goo-wrap {
+  position: absolute;
+  inset: 0;
+  opacity: var(--lp-stage-opacity, var(--ui-selected-alpha, 0.89));
+  filter: var(
+    --lp-stage-shadow,
+    drop-shadow(0 4px 12px rgba(16, 36, 26, 0.13)) drop-shadow(0 1px 2px rgba(16, 36, 26, 0.08))
+  );
+}
+.liquid-pill-goo {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+/* Apply SVG gooey metaball bridge cleanly during Scheme B water-drop flow across all segmented menus & PageTabs */
+.liquid-pill-host[data-lp-goo='1'] .liquid-pill-goo {
+  filter: url(#liquid-goo-bridge);
+  -webkit-filter: url(#liquid-goo-bridge);
+}
+.liquid-pill-host[data-lp-goo='1'] .liquid-pill-goo.liquid-pill-goo--sm {
+  filter: url(#liquid-goo-bridge-sm);
+  -webkit-filter: url(#liquid-goo-bridge-sm);
+}
+.liquid-pill-host[data-lp-goo='1'] .liquid-pill-goo.liquid-pill-goo--wide {
+  filter: url(#liquid-goo-bridge-wide);
+  -webkit-filter: url(#liquid-goo-bridge-wide);
+}
+/* Blobs MUST stay solid pure white inside feColorMatrix alpha threshold; translucency is controlled uniformly via --lp-stage-opacity (--ui-selected-alpha) */
+.liquid-pill-blob {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: var(--lp-goo-color, #ffffff);
+  transform-origin: center center;
+  will-change: transform, width, height;
+}
+.liquid-pill-blob--lead {
+  border-radius: var(--lp-radius, 999px);
+  transition: box-shadow 140ms ease;
+}
+.liquid-pill-host:not([data-lp-goo='1']) .liquid-pill-blob--lead {
+  box-shadow: inset 0 0 0 1px var(--ui-selected-border);
+}
+.liquid-pill-blob--bridge,
+.liquid-pill-blob--tail {
+  border-radius: 999px;
+}
+.liquid-pill-glint {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: var(--lp-radius, 999px);
+  pointer-events: none;
+  border: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0) 52%);
+  will-change: transform, width, height, opacity;
+}
+.dark .liquid-pill-host {
+  --lp-goo-color: #ffffff;
+  --lp-stage-shadow: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.34));
+}
+.dark .liquid-pill-glint {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0) 52%);
+}
+.liquid-pill-host[data-lp-ready='1'] > .is-active,
+.liquid-pill-host[data-lp-ready='1'] > [aria-selected='true'],
+.liquid-pill-host[data-lp-ready='1'] > [aria-pressed='true'],
+.liquid-pill-host[data-lp-ready='1'] > .mobile-bottom-nav__item--active {
+  background: transparent !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+/* Mobile bottom nav uses the exact same pure-white higher-opacity selection pill */
+.mobile-bottom-nav.liquid-pill-host {
+  --lp-goo-color: #ffffff;
+  --lp-stage-shadow: drop-shadow(0 2px 8px rgba(18, 32, 24, 0.08));
+}
+@media (prefers-reduced-motion: reduce) {
+  .liquid-pill-stage {
+    transition: none;
+  }
+  .liquid-pill-goo,
+  .liquid-pill-goo.liquid-pill-goo--sm {
+    filter: none;
+    -webkit-filter: none;
+  }
+}

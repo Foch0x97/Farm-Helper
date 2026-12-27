@@ -18,16 +18,18 @@ const basis = computed(() => ({ planted: isRanch.value ? '按当前动物' : '�
 </script>
 
 <template>
-  <div class="mt-2 text-xs space-y-1" aria-label="升级预测">
-    <div class="flex flex-wrap items-center justify-between gap-1">
-      <span class="text-gray-700 dark:text-gray-200">{{ timeText }}</span>
-      <span class="text-gray-400">{{ basis }}</span>
-    </div>
-    <div v-if="scheduledCount" class="text-gray-500" :title="isRanch ? '按当前可收获或已有成熟时间的动物基础经验估算' : '按当前季作物和土地经验加成估算，不计未确认的随机加成。'">
-      {{ isRanch ? `涵盖 ${scheduledCount} 只动物` : `已种植 ${scheduledCount} 处` }} · 预计 {{ forecast.scheduledExp.toLocaleString('zh-CN') }} 经验
-    </div>
-    <div v-if="scheduledCount && !forecast.automatic" class="text-amber-600 dark:text-amber-400">
-      收获时间取决于手动操作或恢复自动{{ isRanch ? '牧场' : '农场' }}
-    </div>
+  <div class="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs" aria-label="升级预测">
+    <span class="font-medium text-[var(--ui-ink)]">{{ timeText }}</span>
+    <span v-if="basis" class="inline-flex items-center rounded-md bg-[var(--ui-surface-soft)] px-1.5 py-0.5 text-[11px] text-[var(--ui-muted)]">{{ basis }}</span>
+    <span
+      v-if="scheduledCount"
+      class="text-[var(--ui-muted)] tabular-nums"
+      :title="isRanch ? '按当前可收获或已有成熟时间的动物基础经验估算' : '按当前季作物和土地经验加成估算，不计未确认的随机加成。'"
+    >
+      · {{ isRanch ? `涵盖 ${scheduledCount} 只动物` : `已种 ${scheduledCount} 处` }}（预计 +{{ forecast.scheduledExp.toLocaleString('zh-CN') }} 经验）
+    </span>
+    <span v-if="scheduledCount && !forecast.automatic" class="inline-flex items-center rounded-md bg-[var(--ui-warning-soft)] px-1.5 py-0.5 text-[11px] text-[var(--ui-warning)]">
+      需手动或开启自动
+    </span>
   </div>
 </template>
