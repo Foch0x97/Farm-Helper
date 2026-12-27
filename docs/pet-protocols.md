@@ -1,8 +1,7 @@
 # 宠物协议资料
 
 宠物中心 → 看护与喂食页面上的每个动作都是一次 `gamepb.dogpb.DogService` RPC。本文结论来自
-2026-09-14 的抓包复核（目录由解码脚本参数传入，
-`pnpm -C core exec tsx ../tools/decode-latest-protocols.js <capture-dir> --all`）。
+2026-09-14 的协议抓包复核。
 
 ## 图鉴项的状态位
 

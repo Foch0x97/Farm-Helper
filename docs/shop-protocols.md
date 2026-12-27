@@ -94,12 +94,3 @@ field 8 对应官方 `is_available_purchase`，但普通不限购商品会省略
 两条 `ItemNotify` 中的 `corepb.Item.field 100` 是 `ItemShow` 展示元数据，多数为空；
 商品 1029 奖励的 29003 带有 `sell_price`（1001=金币，数量 12000）。项目已保留这个
 强类型字段，因此通知也可以无损重编码。
-
-可复现解码：
-
-```text
-pnpm -C core exec node ../tools/decode-shop-protocols.js "D:\path\to\captures"
-```
-
-每行输出中的 `roundtrip: true` 表示“解码后重新编码”的字节与抓包业务 body 完全一致，
-可用于确认没有遗漏任何 wire 字段。

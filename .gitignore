@@ -72,6 +72,10 @@ cleanup.bat
 # Local protocol captures and generated runtime analysis
 protocol-captures/
 /docs/performance-analysis/
+/tools/audit-capture-compatibility.js
+/tools/audit-qingmei-flow.js
+/tools/decode-latest-protocols.js
+/tools/decode-shop-protocols.js
 
 /runtime/
 /releases/
