@@ -12,8 +12,7 @@
 <p align="center">
   <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载最新正式版</strong></a>
   &nbsp;·&nbsp; <a href="#docker-compose">Docker 部署</a>
-  &nbsp;·&nbsp; <a href="docs/functional-specification.md">功能说明</a>
-  &nbsp;·&nbsp; <a href="DESIGN.md">设计标准</a>
+  &nbsp;·&nbsp; <a href="docs/features.md">功能与截图</a>
   &nbsp;·&nbsp; <a href="CHANGELOG.md">更新日志</a>
 </p>
 
@@ -31,7 +30,7 @@
 
 微信扫码支持应用宝、手游助手与腾讯电脑管家，已保存授权支持掉线自动重连、持续续期提醒及重启后自动恢复；QQ 支持手动 Code 登录与管理员开启的 QQ 扫码登录（支持可选 **Docker 伴生 NapCat 容器 + 内置 OpenAuth 插件**，同时保留外接 NapCat 网关）。面板同时提供用户与卡密管理（注册卡支持配置初始账号额度）、验证器二次验证、双栏多渠道通知、结构化安全审计与全链路运行日报。
 
-完整架构映射与功能清单见[完整项目功能说明](docs/functional-specification.md)，页面截图与操作细节见[功能与截图](docs/features.md)，跨端视觉与交互规范见[设计标准（DESIGN.md）](DESIGN.md)，验证范围见[使用限制](docs/feature-expansion.md)。
+页面截图与操作细节见[功能与截图](docs/features.md)，验证范围见[使用限制](docs/feature-expansion.md)。
 
 ## 开始使用
 
@@ -117,8 +116,8 @@ pnpm dev
 
 | 了解与使用 | 部署与维护 |
 | --- | --- |
-| [完整项目功能说明](docs/functional-specification.md) · [功能与截图](docs/features.md) | [部署与升级](docs/deployment.md) · [开发参考](docs/development.md) |
-| [配置指南](docs/settings.md) · [使用限制与验证范围](docs/feature-expansion.md) | [跨端设计标准（DESIGN.md）](DESIGN.md) · [工具与专题索引](docs/README.md) · [更新日志](CHANGELOG.md) |
+| [功能与截图](docs/features.md) · [配置指南](docs/settings.md) | [部署与升级](docs/deployment.md) · [开发参考](docs/development.md) |
+| [使用限制与验证范围](docs/feature-expansion.md) | [工具与专题索引](docs/README.md) · [更新日志](CHANGELOG.md) |
 
 ---
 

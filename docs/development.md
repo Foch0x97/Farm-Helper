@@ -40,7 +40,6 @@ Farm-Helper/
 │   ├── win-launcher/           # Windows 单文件无黑框图形化启动器源码（WPF + 4 套材质 + 原生通知 + 系统托盘）
 │   └── build-win-gui.cjs       # Windows 单文件图形化 Farm-Helper.exe 打包脚本
 ├── docs/                       # 功能说明、专题文档和脱敏截图
-├── DESIGN.md                   # WebUI 双端与 Windows 启动器统一设计标准
 ├── docker-compose.yml          # 双服务及可选 napcat profile 部署配置
 ├── pnpm-workspace.yaml         # 工作区配置
 └── package.json                # 构建、测试和打包入口

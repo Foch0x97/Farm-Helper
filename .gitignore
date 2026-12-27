@@ -82,3 +82,5 @@ protocol-captures/
 /.agents/
 /ANTIGRAVITY_HANDOFF.md
 /ARCHITECTURE_REVIEW.md
+/DESIGN.md
+/docs/functional-specification.md
