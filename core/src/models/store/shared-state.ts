@@ -158,6 +158,21 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         winter_wish_auto_claim: false,
         winter_wish_auto_draw: 0,
         winter_wish_auto_max_tickets: 100,
+        restaurant_auto_orders: true,
+        restaurant_auto_restock: true,
+        restaurant_auto_research: false,
+        restaurant_auto_study: false,
+        restaurant_auto_staff_claim: true,
+        restaurant_auto_hire: false,
+        restaurant_auto_use_takeout: false,
+        restaurant_event_claim: true,
+        restaurant_auto_tasks: true,
+        restaurant_auto_daily_gift: true,
+        restaurant_auto_build: false,
+        restaurant_auto_skin: false,
+        restaurant_check_seconds: 300,
+        restaurant_check_minutes: 5,
+        restaurant_restock_threshold_percent: 20,
         winter_wish_auto_reserve_tickets: 0,
         winter_wish_auto_exchange_id: '',
         winter_wish_auto_reserve_stardust: 0,
@@ -626,6 +641,14 @@ function applyAutomationPatch(target: AutomationConfig, rawAutomation: Record<st
             target.fertilizer_land_types = normalizeFertilizerLandTypes(v, target.fertilizer_land_types);
         } else if (k.startsWith('ranch_')) {
             (target as any)[k] = normalizeRanchSetting(k, v);
+        } else if (k === 'restaurant_check_seconds') {
+            target.restaurant_check_seconds = Math.max(30, Math.min(3600, Math.floor(Number(v) || 300)));
+        } else if (k === 'restaurant_check_minutes') {
+            target.restaurant_check_minutes = Math.max(1, Math.min(60, Math.floor(Number(v) || 5)));
+        } else if (k === 'restaurant_restock_threshold_percent') {
+            target.restaurant_restock_threshold_percent = Math.max(1, Math.min(100, Math.floor(Number(v) || 20)));
+        } else if (k.startsWith('restaurant_')) {
+            (target as any)[k] = !!v;
         } else if (k.startsWith('pet_')) {
             (target as any)[k] = normalizePetAutomationSetting(k, v);
         } else if (k === 'fertilizer_smart_seconds') {

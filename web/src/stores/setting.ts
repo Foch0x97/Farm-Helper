@@ -187,6 +187,21 @@ export interface AutomationConfig {
   winter_wish_auto_reserve_tickets?: number
   winter_wish_auto_exchange_id?: string
   winter_wish_auto_reserve_stardust?: number
+  restaurant_auto_orders?: boolean
+  restaurant_auto_restock?: boolean
+  restaurant_auto_research?: boolean
+  restaurant_auto_study?: boolean
+  restaurant_auto_staff_claim?: boolean
+  restaurant_auto_hire?: boolean
+  restaurant_auto_use_takeout?: boolean
+  restaurant_event_claim?: boolean
+  restaurant_auto_tasks?: boolean
+  restaurant_auto_daily_gift?: boolean
+  restaurant_auto_build?: boolean
+  restaurant_auto_skin?: boolean
+  restaurant_check_minutes?: number
+  restaurant_check_seconds?: number
+  restaurant_restock_threshold_percent?: number
 }
 
 export interface IntervalsConfig {

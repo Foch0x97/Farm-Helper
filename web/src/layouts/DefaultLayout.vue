@@ -23,7 +23,7 @@ watch(isOrdinaryUser, (ordinary) => {
     appStore.voucherRedeemOpen = false
 })
 // 页头作为 sticky 磨砂浮层悬浮在主滚动区内部，让卡片真实穿过玻璃背后；活动详情自带标题栏，打开时隐藏通用页头。
-const activityDetail = computed(() => ['activity-center', 'ranch-activity-center'].includes(String(route.name)) && activityDetailOpen.value)
+const activityDetail = computed(() => ['activity-center', 'ranch-activity-center', 'restaurant-activity-center'].includes(String(route.name)) && activityDetailOpen.value)
 const showPageHeader = computed(() => !route.meta.fullBleed && !activityDetail.value)
 const scrolled = ref(false)
 const scrollEl = ref<HTMLElement | null>(null)

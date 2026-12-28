@@ -101,6 +101,11 @@ test('activity directory sorts events and preserves a verified undated detail en
     { id: 'later', startTime: now + 9000, endTime: now + 10000 },
     { id: 'past', startTime: now - 9000, endTime: now - 1000 },
     { id: 'server-qa', name: '纯服务器活动测试', startTime: now - 90000, endTime: now - 50000 },
+    { id: '2026122600', name: '牧歌初启', startTime: now - 5000, endTime: now + 90000000000 },
+    { id: '2026122800', name: '开业大吉', startTime: now - 5000, endTime: now + 90000000000 },
+    { id: '2026122900', name: '餐厅相聚', startTime: now - 5000, endTime: now + 9000 },
+    { id: '2026123000', name: '爆单计划', startTime: now - 5000, endTime: now + 9000 },
+    { id: '2026123100', name: '新手红包', startTime: now - 5000, endTime: now + 9000 },
     { id: 'new', startTime: now - 1000, endTime: now + 8000 },
     { id: 'soon', startTime: now + 2000, endTime: now + 7000 },
   ].map(item => ({ ...item, name: item.name ?? item.id, activityIds: item.activityIds ?? [item.id] }))

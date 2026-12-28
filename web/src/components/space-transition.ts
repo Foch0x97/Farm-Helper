@@ -1,1 +1,1 @@
-export type GameSpace = 'farm' | 'ranch'
+export type GameSpace = 'farm' | 'ranch' | 'restaurant'

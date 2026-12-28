@@ -9,9 +9,15 @@ interface FarmPatrolSettings {
     open_companion_gift?: boolean;
 }
 
-export async function runFarmPatrol(settings: FarmPatrolSettings): Promise<void> {
+interface FarmPatrolOptions {
+    deferDailyTasks?: boolean;
+}
+
+export async function runFarmPatrol(settings: FarmPatrolSettings, options: FarmPatrolOptions = {}): Promise<void> {
     if (settings.farm) await checkFarm();
-    if (settings.task) await checkAndClaimTasks();
-    if (settings.fertilizer_gift) await openFertilizerGiftPacksSilently();
-    if (settings.open_companion_gift) await openCompanionGiftPacksSilently();
+    if (!options.deferDailyTasks) {
+        if (settings.task) await checkAndClaimTasks();
+        if (settings.fertilizer_gift) await openFertilizerGiftPacksSilently();
+        if (settings.open_companion_gift) await openCompanionGiftPacksSilently();
+    }
 }

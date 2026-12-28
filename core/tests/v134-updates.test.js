@@ -20,21 +20,21 @@ const { normalizeTravelDogStrategy } = require('../dist/config/travel-automation
 const { pickTripDog } = require('../dist/services/travel-auto');
 const { refreshWxCredentials, WxAuthorizationExpired } = require('../dist/services/wx-login/credentials');
 
-test('default QQ and WeChat client versions upgrade to 1.18.3.29_20261223 and normalize NetType/VPN', () => {
-    assert.equal(DEFAULT_CLIENT_VERSION, '1.18.3.29_20261223');
-    assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.18.3.29_20261223');
-    assert.equal(DEFAULT_CLIENT_VERSION_UPDATED_AT, 1798110183000);
-    assert.equal(DEFAULT_WX_CLIENT_VERSION_UPDATED_AT, 1798110183000);
+test('default QQ and WeChat client versions upgrade to 1.19.0.2_20261228 and normalize NetType/VPN', () => {
+    assert.equal(DEFAULT_CLIENT_VERSION, '1.19.0.2_20261228');
+    assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.19.0.2_20261228');
+    assert.equal(DEFAULT_CLIENT_VERSION_UPDATED_AT, 1798397400000);
+    assert.equal(DEFAULT_WX_CLIENT_VERSION_UPDATED_AT, 1798397400000);
 
-    // Users with previous default timestamps automatically upgrade
-    const upgradedQq = resolveClientVersion('1.18.3.27_20261223', 1798014665000, 'qq');
-    const upgradedWx = resolveClientVersion('1.18.3.27_20261223', 1798014665000, 'wx');
-    assert.equal(upgradedQq.clientVersion, '1.18.3.29_20261223');
-    assert.equal(upgradedWx.clientVersion, '1.18.3.29_20261223');
+    // Users with previous default timestamps or legacy default versions automatically upgrade
+    const upgradedQq = resolveClientVersion('1.18.3.29_20261223', 1798397400000 + 5000, 'qq');
+    const upgradedWx = resolveClientVersion('1.18.3.29_20261223', 1798110183000, 'wx');
+    assert.equal(upgradedQq.clientVersion, '1.19.0.2_20261228');
+    assert.equal(upgradedWx.clientVersion, '1.19.0.2_20261228');
 
     // Explicit user override with newer timestamp is still respected
-    const custom = resolveClientVersion('1.19.0.0_20270101', 1798110183000 + 1000, 'wx');
-    assert.equal(custom.clientVersion, '1.19.0.0_20270101');
+    const custom = resolveClientVersion('1.19.1.0_20270101', 1798397400000 + 1000, 'wx');
+    assert.equal(custom.clientVersion, '1.19.1.0_20270101');
 
     // UA NetType/VPN is normalized to NetType/WIFI
     assert.equal(

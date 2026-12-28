@@ -128,7 +128,7 @@ const sharedLayouts = new Map<string, {
   items: Ref<OverviewWidgetState[]>
 }>()
 
-export function useOverviewLayout(space: 'farm' | 'ranch', definitions: readonly OverviewWidgetDef[]) {
+export function useOverviewLayout(space: 'farm' | 'ranch' | 'restaurant', definitions: readonly OverviewWidgetDef[]) {
   const storageKey = `${STORAGE_PREFIX}${space}`
   let entry = sharedLayouts.get(space)
   if (!entry) {

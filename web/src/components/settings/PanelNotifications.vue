@@ -12,7 +12,14 @@ import { useNotificationStore } from '@/stores/notifications'
 const props = defineProps<{ renewalNotice?: string }>()
 const emit = defineEmits<{ noticeHandled: [] }>()
 const route = useRoute()
-const notificationSettingsPath = computed(() => `${route.meta.gameSpace === 'ranch' ? '/ranch/settings' : '/settings'}?tab=notifications`)
+const notificationSettingsPath = computed(() => {
+  const base = route.meta.gameSpace === 'ranch'
+    ? '/ranch/settings'
+    : route.meta.gameSpace === 'restaurant'
+      ? '/restaurant/settings'
+      : '/settings'
+  return `${base}?tab=notifications`
+})
 const show = defineModel<boolean>({ default: false })
 const renewalAccount = ref('')
 const openedRenewalNotice = ref('')

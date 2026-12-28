@@ -15,7 +15,7 @@ import ActivityGroupDetailPage from './activity-center/ActivityGroupDetailPage.v
 import StellarActivityPage from './activity-center/StellarActivityPage.vue'
 import WinterWishPage from './activity-center/WinterWishPage.vue'
 
-const props = withDefaults(defineProps<{ space?: 'farm' | 'ranch' }>(), { space: 'farm' })
+const props = withDefaults(defineProps<{ space?: 'farm' | 'ranch' | 'restaurant' }>(), { space: 'farm' })
 const router = useRouter()
 const route = useRoute()
 const journeyOpen = computed(() => props.space === 'farm' && route.query.activity === 'pet-journey')

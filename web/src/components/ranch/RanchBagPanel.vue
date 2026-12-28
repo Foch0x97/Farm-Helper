@@ -61,11 +61,27 @@ const sorted = computed(() => [...items.value].sort((a, b) => RANK[categoryOf(a)
   || String(a.uid).localeCompare(String(b.uid))))
 const filtered = computed(() => category.value === 'all' ? sorted.value : sorted.value.filter(item => categoryOf(item) === category.value))
 const canSellProducts = computed(() => items.value.some(item => !item.shineAdult && item.canSell && [106, 107].includes(Number(item.type))))
-const selectedItems = computed(() => filtered.value.filter(item => item.lockable && selectedUids.value.includes(item.uid)))
+const lockableFiltered = computed(() => filtered.value.filter(item => item.lockable))
+const shineLockableFiltered = computed(() => lockableFiltered.value.filter(item => item.shineAdult))
+const selectedItems = computed(() => lockableFiltered.value.filter(item => selectedUids.value.includes(item.uid)))
+const allLockableSelected = computed(() =>
+  lockableFiltered.value.length > 0 && selectedItems.value.length === lockableFiltered.value.length,
+)
 
 function toggleBatchLockMode() {
   batchLockMode.value = !batchLockMode.value
   selectedUids.value = []
+}
+
+function toggleSelectAllLockable() {
+  if (allLockableSelected.value)
+    selectedUids.value = []
+  else
+    selectedUids.value = lockableFiltered.value.map(item => item.uid)
+}
+
+function selectAllShineLockable() {
+  selectedUids.value = shineLockableFiltered.value.map(item => item.uid)
 }
 
 function submitBatchLock(locked: boolean) {
@@ -100,11 +116,24 @@ const active = ref<{ item: any, action: BagAction } | null>(null)
 const destination = ref<string>('')
 const activeAction = computed(() => active.value?.action)
 const activeItem = computed(() => active.value?.item)
+/** 罐头桶容量上限（秒），对齐物品配置 7003/7004 的 max_count。 */
+const CAN_BUCKET_CAPACITY = 3_599_999
+function bucketIdOf(item: any): number {
+  return item.can?.feed_type === '有机罐头' ? 7004 : 7003
+}
 const activeMax = computed(() => {
   const item = activeItem.value
   if (!item)
     return 1
   const owned = Math.min(2147483647, Number(item.count) || 1)
+  if (activeAction.value?.key === 'useCan') {
+    const per = Number(item.can?.speed_up_secs) || 1
+    const bucket = state.value?.buckets?.find((b: any) => Number(b.id) === bucketIdOf(item))
+    const current = Number(bucket?.seconds ?? 0)
+    const room = Math.max(0, CAN_BUCKET_CAPACITY - current)
+    const fillable = Math.floor(room / per)
+    return Math.min(owned, fillable)
+  }
   if (activeAction.value?.key !== 'place')
     return owned
   const pen = pens.value.find(f => f.id === destination.value)
@@ -195,7 +224,26 @@ watch(currentAccountId, () => {
         </div>
 
         <div v-if="batchLockMode" class="flex flex-wrap items-center gap-2 pb-3" role="group" aria-label="批量锁定操作">
-          <span class="text-sm text-gray-500">已选 {{ selectedItems.length }} 格</span>
+          <span class="text-sm text-gray-500">已选 {{ selectedItems.length }} / {{ lockableFiltered.length }} 格</span>
+          <NButton
+            attr-type="button"
+            size="small"
+            secondary
+            :disabled="disabled || !lockableFiltered.length"
+            @click="toggleSelectAllLockable"
+          >
+            {{ allLockableSelected ? '取消全选' : '全选当前' }}
+          </NButton>
+          <NButton
+            v-if="shineLockableFiltered.length"
+            attr-type="button"
+            size="small"
+            secondary
+            :disabled="disabled"
+            @click="selectAllShineLockable"
+          >
+            全选闪耀 ({{ shineLockableFiltered.length }})
+          </NButton>
           <NButton attr-type="button" size="small" secondary :disabled="disabled || !selectedItems.some(item => !item.locked)" @click="submitBatchLock(true)">
             批量上锁
           </NButton>
@@ -271,7 +319,9 @@ watch(currentAccountId, () => {
       :image="activeItem?.image"
       :caption="caption(activeItem)"
       :max="activeMax"
-      :ready="activeAction?.key !== 'place' || !!destination"
+      :default-count="activeAction?.key === 'useCan' ? activeMax : 1"
+      :label="activeAction?.key === 'useCan' ? '添加数量' : '数量'"
+      :ready="(activeAction?.key !== 'place' || !!destination) && (activeAction?.key !== 'useCan' || activeMax > 0)"
       :submit-text="activeAction?.submit"
       @close="active = null"
       @submit="submit"
@@ -279,6 +329,9 @@ watch(currentAccountId, () => {
       <BaseSelect v-if="activeAction?.key === 'place'" v-model="destination" label="放养到" :options="penOptions" placeholder="选择窝或棚" />
       <p v-if="activeAction?.key === 'place' && !penOptions.some(option => !option.disabled)" class="bag-hint">
         {{ activeItem?.husbandryType || '窝和棚' }}已住满，先收获或升级设施。
+      </p>
+      <p v-if="activeAction?.key === 'useCan' && activeMax <= 0" class="bag-hint">
+        当前罐头桶已接近容量上限，消耗部分时长后再继续添加。
       </p>
     </RanchAmountDialog>
   </div>

@@ -13,7 +13,7 @@ const { RANCH_SWITCH_KEYS, RANCH_MARKET_ALL_KEYS, RANCH_MARKET_SWITCH_BY_CURRENC
 const { getAutomation, getRanchFriendBlacklist } = require('../../models/store');
 const { inScene, isUnlocked } = require('./transport');
 const { loadRaw, isPendingShed, shedAwaitingActivation, snapshot, inventory, catalog, market, readMarketRotation, balance } = require('./state');
-const { cubMap, quantity } = require('./model');
+const { cubMap, quantity, canMap } = require('./model');
 const { prepareAction, operate } = require('./actions');
 const { getServerTimeSec, getSystemClockMinutes, log, randomDelay } = require('../../utils/utils');
 const { getShopGoodsById } = require('../../config/gameConfig');
@@ -58,6 +58,13 @@ let ownRecheckUsed = false;
 const completedPhases = new Set<string>();
 const completedSteps = new Set<string>();
 const pendingBookKinds = new Set<'normal' | 'giant'>();
+/** 罐头桶满记忆：bucketId(7003 普通 / 7004 有机) -> 记满时桶内剩余秒数。
+ *  桶被喂养消耗、剩余秒数下降后自动解除；未下降前跳过该桶的所有罐头，避免每轮空打 1003002。 */
+const canBucketFullAt = new Map<number, bigint>();
+function canBucketId(itemId: number, feedType?: string): number {
+    const type = feedType || canMap?.get?.(Number(itemId))?.feed_type;
+    return type === '有机罐头' ? 7004 : 7003;
+}
 let shedCheckPending = true;
 let shedNotifyRevision = 0;
 const PATROL_SLICE_MS = 5000;
@@ -476,6 +483,13 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                         const canBucketFull = action === 'useCan' && error.code === 1003002
                             && /罐头容器已(?:达到上限|满)/.test(error.errorMessage ?? error.message);
                         if (canBucketFull || ['AUTO_SPENDING_BLOCKED', 'INSUFFICIENT_BALANCE', 'RESERVE_PROTECTED', 'PENDING_CONFIRMATION', 'RANCH_OFFER_CHANGED', 'RANCH_EXCHANGE_UNAVAILABLE', 'GOODS_UNAVAILABLE', 'RANCH_STATE_CHANGED'].includes(error.code)) {
+                            if (canBucketFull) {
+                                const itemId = Number(input.itemId);
+                                if (input.feedType || canMap?.has?.(itemId)) {
+                                    const bucketId = canBucketId(itemId, input.feedType);
+                                    canBucketFullAt.set(bucketId, available(bucketId));
+                                }
+                            }
                             if (action === 'claimIllustrated' && error.code === 'RANCH_OFFER_CHANGED') pendingBookKinds.add(input.kind);
                             completedSteps.add(step);
                             markStep(action);
@@ -688,6 +702,13 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                 await phase('cans', async () => {
                     if (enabled('ranch_fill_cans')) {
                         for (const item of inventory(raw).filter((item: any) => item.can && !item.locked)) {
+                            const bucketId = canBucketId(Number(item.id), item.can?.feed_type);
+                            const bucketRemaining = available(bucketId);
+                            const fullAt = canBucketFullAt.get(bucketId);
+                            if (fullAt !== undefined) {
+                                if (bucketRemaining >= fullAt) continue;
+                                canBucketFullAt.delete(bucketId);
+                            }
                             const kind = item.can.feed_type === '有机罐头' ? 'organic' : 'normal';
                             const sameKindIds = new Set<number>(inventory(raw).filter((row: any) => row.can && !row.locked
                                 && row.can.feed_type === item.can.feed_type).map((row: any) => Number(row.id)));
@@ -695,7 +716,7 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                             const spare = total - BigInt(getAutomation()[`ranch_can_keep_${kind}_items`] || 0);
                             const usable = available(item.id) < spare ? available(item.id) : spare;
                             const count = Number(BigInt(item.count) < usable ? BigInt(item.count) : usable);
-                            if (count > 0) await act('ranch_fill_cans', 'useCan', { uid: item.uid, count });
+                            if (count > 0) await act('ranch_fill_cans', 'useCan', { uid: item.uid, count, itemId: item.id, feedType: item.can?.feed_type });
                         }
                     }
                 });
@@ -894,7 +915,7 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
 }
 
 module.exports = {
-    run, getRoutineState, getPatrolStatus, selectAnimal, requestMarketCheck, noteMarketVisit, noteBookReward, noteRanchFacilities,
+    run, getRoutineState, getPatrolStatus, selectAnimal, requestMarketCheck, noteMarketVisit, noteBookReward, noteRanchFacilities, canBucketId,
     resetSchedule: () => {
         requestMarketCheck();
         nextOwnCheckAt = 0;
@@ -902,6 +923,7 @@ module.exports = {
         lastMarketRotation = null;
         lastMarketBalances.clear();
         friendRetryAt.clear();
+        canBucketFullAt.clear();
         shedCheckPending = true;
         shedNotifyRevision++;
         retryAt = 0;

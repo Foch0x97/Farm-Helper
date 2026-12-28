@@ -69,7 +69,8 @@ export async function getShinePanel(bag: any) {
     state.available = state.available.map((entry: any) => {
         const item = stocks.get(entry.uid);
         const locked = Boolean(item?.is_locked);
-        const inBagUsable = !!item && !locked && BigInt(quantity(item.count)) > 0n
+        // 官方游戏支持带锁闪耀动物直接放置与收回（锁定防误卖，自动出售也会排除闪耀成体）
+        const inBagUsable = !!item && BigInt(quantity(item.count)) > 0n
             && (Number(item.id) === entry.itemId || entry.fromPanel === true || isShineAdult(item));
         const canPlace = item ? inBagUsable : entry.fromPanel === true;
         const { fromPanel: _fromPanel, ...rest } = entry;

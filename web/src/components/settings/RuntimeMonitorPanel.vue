@@ -7,7 +7,7 @@ import { useAccountResource } from '@/composables/useAccountResource'
 import { describeScheduledTask, scheduledTaskTime, taskMatchesSpace } from '@/utils/task-presentation'
 
 const props = defineProps<{
-  space: 'farm' | 'ranch'
+  space: 'farm' | 'ranch' | 'restaurant'
 }>()
 
 const { accountId, data, error, loading, busy, load, act } = useAccountResource<{
@@ -24,7 +24,11 @@ const history = computed(() =>
   (data.value?.history || []).filter((row: any) =>
     row.space
       ? row.space === props.space
-      : (row.task.startsWith('ranch:') ? props.space === 'ranch' : props.space === 'farm'),
+      : row.task.startsWith('ranch:')
+        ? props.space === 'ranch'
+        : row.task.startsWith('restaurant:')
+          ? props.space === 'restaurant'
+          : props.space === 'farm',
   ),
 )
 

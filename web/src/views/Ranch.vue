@@ -47,7 +47,6 @@ const SECTIONS: Record<Section, Tab[]> = {
   ],
   friends: [
     { key: 'friends', label: '好友牧场', icon: 'i-carbon-user-multiple', panel: RanchFriendsPanel },
-    { key: 'activity', label: '牧场活动', icon: 'i-carbon-gift', panel: RanchActivityPanel },
   ],
   activity: [
     { key: 'activity', label: '牧场活动', icon: 'i-carbon-gift', panel: RanchActivityPanel },
@@ -64,11 +63,15 @@ useRanchUnmountReset()
 
 const section = computed<Section>(() => (route.meta.ranchSection as Section) || 'personal')
 
-// 旧版 ?tab=shine 跳转至独立「闪耀装扮」一级入口
+// 旧版 ?tab=shine 与 ?tab=activity 跳转至对应一级入口
 watch([section, () => route.query.tab], ([sec, tab]) => {
   if (sec === 'personal' && tab === 'shine') {
     const { tab: _old, ...query } = route.query
     void router.replace({ path: '/ranch/shine', query, hash: route.hash })
+  }
+  else if (sec === 'friends' && tab === 'activity') {
+    const { tab: _old, ...query } = route.query
+    void router.replace({ path: '/ranch/activity', query, hash: route.hash })
   }
 }, { immediate: true })
 

@@ -37,5 +37,7 @@ export function legacyConfigurationRoute(name: unknown, tab: unknown) {
     return 'Configuration'
   if (name === 'ranch-Settings')
     return 'ranch-Configuration'
+  if (name === 'restaurant-Settings')
+    return 'restaurant-Configuration'
   return undefined
 }

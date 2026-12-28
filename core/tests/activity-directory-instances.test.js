@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildActivityDirectory } = require('../dist/services/activity-center');
+const { buildActivityDirectory, classifyActivitySpace } = require('../dist/services/activity-center');
 
 test('milk tea and identically named share reward instances keep independent directory entries', () => {
     const windows = ['2026110100', '2026110101', '2026110102', '2026110103', '2026110104']
@@ -33,4 +33,25 @@ test('pet travel and its growth activity are excluded from the regular activity 
  assert.equal(entries.some(entry=>entry.activityIds.some(id=>['2026122500','2026122501'].includes(id))),false);
  assert.equal(isPetTravelActivity({id:'future',gameplayKey:'pet-travel'}),true);
  assert.equal(isPetTravelActivity({id:'2026072700',gameplayKey:'stellar'}),false);
+});
+
+test('activities are separated across farm, ranch, and restaurant spaces', () => {
+ const windows = [
+  { id: '2026122200', name: '雪乡围炉', beginTime: 100, endTime: 200 },
+  { id: '2026092200', name: '开启新田园', beginTime: 100, endTime: 900 },
+  { id: '2026122600', name: '牧歌初启', beginTime: 100, endTime: 900 },
+  { id: '2026122800', name: '开业大吉', beginTime: 100, endTime: 900 },
+  { id: '2026122900', name: '餐厅相聚', beginTime: 100, endTime: 200 },
+  { id: '2026123000', name: '爆单计划', beginTime: 100, endTime: 200 },
+  { id: '2026123100', name: '新手红包', beginTime: 100, endTime: 200 },
+ ];
+ assert.equal(classifyActivitySpace({ id: '2026122200', name: '雪乡围炉' }), 'farm');
+ assert.equal(classifyActivitySpace({ id: '2026122600', name: '牧歌初启' }), 'ranch');
+ assert.equal(classifyActivitySpace({ id: '2026122800', name: '开业大吉' }), 'restaurant');
+ assert.equal(classifyActivitySpace({ id: '2026122900', name: '餐厅相聚' }), 'restaurant');
+ assert.equal(classifyActivitySpace({ id: '2026123000', name: '爆单计划' }), 'restaurant');
+ assert.equal(classifyActivitySpace({ id: '2026123100', name: '新手红包' }), 'restaurant');
+ assert.deepEqual(buildActivityDirectory(windows, null, null, null, null, 'farm').map(e => e.name), ['雪乡围炉', '开启新田园']);
+ assert.deepEqual(buildActivityDirectory(windows, null, null, null, null, 'ranch').map(e => e.name), ['牧歌初启']);
+ assert.deepEqual(buildActivityDirectory(windows, null, null, null, null, 'restaurant').map(e => e.name), ['开业大吉', '餐厅相聚', '爆单计划', '新手红包']);
 });

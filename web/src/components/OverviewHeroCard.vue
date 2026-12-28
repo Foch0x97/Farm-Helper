@@ -13,7 +13,7 @@ export interface HeroAssetItem {
 }
 
 const props = withDefaults(defineProps<{
-  space: 'farm' | 'ranch'
+  space: 'farm' | 'ranch' | 'restaurant'
   sectionLabel: string
   displayName: string
   avatar?: string
@@ -30,6 +30,7 @@ const props = withDefaults(defineProps<{
   expNeeded: string
   expPercent: number
   expRate: string
+  expRateLabel?: string
   forecast?: any
   showForecast?: boolean
   expHint: string
@@ -38,6 +39,7 @@ const props = withDefaults(defineProps<{
   platformLabel: '',
   refreshing: false,
   refreshTitle: '刷新',
+  expRateLabel: '效率',
   forecast: null,
   showForecast: false,
 })
@@ -125,7 +127,7 @@ function formatDelta(value: number) {
         <div class="hero-exp__stats">
           <span>经验 <b>{{ expCurrent }} / {{ expNeeded }}</b></span>
           <span class="hero-sep">{{ Math.floor(Math.min(100, Math.max(0, expPercent))) }}%</span>
-          <span class="hero-sep">效率 {{ expRate }}</span>
+          <span class="hero-sep">{{ expRateLabel }} {{ expRate }}</span>
         </div>
         <LevelForecast v-if="showForecast && forecast" :space="space === 'ranch' ? 'ranch' : undefined" :forecast="forecast" />
         <span v-else class="hero-exp__hint">{{ expHint }}</span>

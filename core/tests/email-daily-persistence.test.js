@@ -216,6 +216,7 @@ test('上游 Worker 的登录与跨日强制任务遵守邮箱时刻，同日整
             assert.equal(ms, 30000);
             tick = fn;
         } }) },
+        '../services/daily-stagger': { getDailyStaggerUntilMs: () => 0, getDailyStaggerOffsetMs: () => 0, formatStaggerDuration: () => '' },
         '../services/share': { checkDailyShareStatus: async () => { otherRoutines += 1; } },
         '../services/monthcard': { performDailyMonthCardGift: noop },
         '../services/mall': { buyFreeGifts: noop },

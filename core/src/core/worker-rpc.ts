@@ -178,6 +178,7 @@ const commerceHandlers: Record<string, RpcHandler> = {
 
 const activityHandlers: Record<string, RpcHandler> = {
     getRanchActivityDirectorySnapshot: () => require('../services/activity-center').getRanchActivityDirectorySnapshot(),
+    getRestaurantActivityDirectorySnapshot: () => require('../services/activity-center').getRestaurantActivityDirectorySnapshot(),
     getActivityDirectorySnapshot: () => require('../services/activity-center').getActivityDirectorySnapshot(),
     getActivityGroupDetail: args => require('../services/activity-center').getActivityGroupDetail(String(args[0] || ''), Number(args[1] || 1)),
     getActivityCenterSnapshot: () => require('../services/activity-center').getActivityCenterSnapshot(),
@@ -222,6 +223,12 @@ const activityHandlers: Record<string, RpcHandler> = {
     deployTravelDog: (args, ctx) => require('../services/activity-center').deployTravelDog(ctx.accountId(), ...args),
 };
 
+const restaurantHandlers: Record<string, RpcHandler> = {
+    getRestaurantPage: args => require('../services/restaurant/service').getPage(String(args[0] || 'overview')),
+    operateRestaurant: args => require('../services/restaurant/actions').manual(String(args[0] || ''), args[1]),
+    claimRestaurantEvents: () => require('../services/restaurant/automation').claimEventsManual(),
+};
+
 const diagnosticHandlers: Record<string, RpcHandler> = {
     getSchedulers: async (_args, ctx) => {
         await ctx.persistRoutineSnapshot();
@@ -231,6 +238,7 @@ const diagnosticHandlers: Record<string, RpcHandler> = {
 
 export const WORKER_RPC_HANDLERS = defineDomainHandlers(
     ranchHandlers,
+    restaurantHandlers,
     farmHandlers,
     catalogAndDailyHandlers,
     friendAndSocialHandlers,

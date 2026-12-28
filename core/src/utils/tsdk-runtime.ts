@@ -10,11 +10,12 @@ const { CONFIG } = require('../config/config');
 const { ensureDataDir, getResourcePath } = require('../config/runtime-paths');
 const { log, logWarn } = require('./utils');
 
-const TSDK_VERSION = 'v3.9.0.1797075610';
-const TSDK_SHA256 = '661c420379be59ff9b73602e3451e262b53203505f8be04c3127d363dcc0e68c';
+// 两端独立构建：QQ v3.9.0.1798376485 (1.19.0.2_20261228) / 微信 v3.9.0.1798375661 (1.19.0.2_20261228)
+const TSDK_VERSION = 'v3.9.0.1798376485';
+const TSDK_SHA256 = '354e69c49b7cfba706229a0adfd8aca46c235120d537913980670931c25d43d6';
 const TSDK_BUILDS = Object.freeze({
     qq: { file: 'tsdk.wasm', version: TSDK_VERSION, sha256: TSDK_SHA256 },
-    wx: { file: 'tsdk-wx.wasm', version: 'v3.9.0.1798110183', sha256: '1e4294c22c8944ac2adf245acfc73636caa36d4edf463b0f92def736989c4aa6' },
+    wx: { file: 'tsdk-wx.wasm', version: 'v3.9.0.1798375661', sha256: 'ab251328dbf0e232e14bff51a40e8d8b6471ecb86974142de5977018ee9365fa' },
 });
 const MINI_PROGRAM_APP_IDS = Object.freeze({
     qq: '1112386029',

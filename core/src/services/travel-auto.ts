@@ -94,8 +94,13 @@ export function isTravelAutomationEnabled(automation: any = {}): boolean {
 }
 
 export function isTraveling(state: any): boolean {
-    return (state?.dogs || []).some((dog: any) => dog?.busy === true || number(dog?.state) === 2)
-        || number(state?.trip?.remainingSec) > 0;
+    const remainingSec = number(state?.trip?.remainingSec);
+    if (remainingSec > 0) return true;
+    const settlePending = state?.settlePending === true || state?.trip?.settlePending === true;
+    return (state?.dogs || []).some((dog: any) => {
+        if (settlePending && dog?.pendingClaim === true) return false;
+        return dog?.busy === true || number(dog?.state) === 2;
+    });
 }
 
 export function rankTravelDogs(dogs: any[], priority: unknown = []): any[] {
@@ -416,6 +421,27 @@ export function pickTravelToy(state: any, automation: any = {}, chosenFood: any 
 
 const skipLogged = new Map<string, string>();
 
+function diagnoseTravelFoodShortage(state: any, automation: any = {}): string {
+    const unlocked = (state?.foods || []).filter((food: any) => food && food.unlocked === true);
+    if (!unlocked.length) return '尚未解锁任何可用的旅行食物，跳过出发';
+    const strategy = normalizeTravelFoodStrategy(automation?.travel_auto_food_strategy);
+    const configuredCount = normalizeTravelFoodCount(automation?.travel_auto_food_count);
+    const allowBuy = automation?.travel_auto_buy_food === true;
+    if (strategy === 'gold_first') {
+        return allowBuy
+            ? `「金币优先」策略下暂无满足 ${configuredCount} 份的金币食物（可能受金币开关、每日预算或保留余额限制），跳过出发`
+            : `「金币优先」策略下金币食物库存不足 ${configuredCount} 份且未开启自动买粮，跳过出发`;
+    }
+    if (strategy === 'priority' && normalizeTravelFoodPriority(automation?.travel_auto_food_priority).length > 0) {
+        return allowBuy
+            ? `「优先食物列表」内暂无满足 ${configuredCount} 份或可购买的食物（请检查库存、币种开关及预算/保留余额），跳过出发`
+            : `「优先食物列表」内食物库存不足 ${configuredCount} 份且未开启自动买粮，跳过出发`;
+    }
+    return allowBuy
+        ? `行囊食物不足 ${configuredCount} 份，且受自动买粮币种开关、每日预算或保留余额限制无法补购，跳过出发`
+        : `行囊食物不足 ${configuredCount} 份且未开启自动买粮，跳过出发`;
+}
+
 async function startTrip(automation: any, deps: any, initialState: any, ctx: any): Promise<void> {
     const { summary, tlog, skip, run, pause, refresh, getState } = ctx;
     let state = initialState;
@@ -535,7 +561,7 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
         let food = pickTravelFood(state, { ...automation, travel_auto_limits: remainingLimits }, 0, ctx.progress);
         if (!food) {
             await restoreWithdrawnGuard('没有可用行囊食物');
-            skip('no-food', '没有已解锁且可用的行囊食物，跳过出发');
+            skip('no-food', diagnoseTravelFoodShortage(state, { ...automation, travel_auto_limits: remainingLimits }));
             return;
         }
         const foodCount = Number(food.tripFoodCount || 1);
@@ -899,11 +925,11 @@ export async function runTravelAutomation(automation: any, deps: any): Promise<a
     if (petTravelEnabled && state) {
         if (!isTravelDepartEnabled(automation)) {
             skip('depart-disabled', '已关闭自动派遣宠物出发，本轮仅执行领奖与巡查');
+        } else if (!settleClearedThisTick && (state?.settlePending === true || state?.trip?.settlePending === true)) {
+            skip('settle-pending', '游历结算待领取，请开启自动领取结算或先手动结算后再出发');
         } else if (isTraveling(state)) {
             const left = number(state?.trip?.remainingSec);
             skip('traveling', `已有宠物犬在旅行中${left > 0 ? `（剩余 ${Math.ceil(left / 60)} 分钟）` : ''}，跳过出发`);
-        } else if (!settleClearedThisTick && (state?.settlePending === true || state?.trip?.settlePending === true)) {
-            skip('settle-pending', '游历结算待领取，先结算再出发');
         } else if (placeTravelItem) {
             let companion: any = null;
             if (automation.travel_auto_join === true && getTravelInvites) {
@@ -1090,6 +1116,7 @@ export function startTravelTimer(scheduler: any, isReady: () => boolean, forceRe
         return;
     }
     if (!forceReset && typeof scheduler.has === 'function' && scheduler.has('travel_interval')) return;
+    if (forceReset) skipLogged.clear();
     stopTravelTimer(scheduler);
     const delayMs = forceReset ? TRAVEL_AFTER_SAVE_DELAY_MS : TRAVEL_INITIAL_DELAY_MS;
     scheduler.setTimeoutTask('travel_initial', delayMs, () => {

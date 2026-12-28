@@ -86,6 +86,9 @@ const displayName = computed(() => {
 })
 
 const expRate = computed(() => {
+  const farmRate = status.value?.farmRate
+  if (farmRate?.available && Number.isFinite(Number(farmRate.expPerHour)) && Number(farmRate.expPerHour) > 0)
+    return `${Math.floor(Number(farmRate.expPerHour)).toLocaleString('zh-CN')}/时`
   const gain = status.value?.sessionExpGained || 0
   const uptime = status.value?.sessionElapsedSeconds ?? status.value?.uptime ?? 0
   if (!uptime)
@@ -93,6 +96,17 @@ const expRate = computed(() => {
   const hours = uptime / 3600
   const rate = hours > 0 ? (gain / hours) : 0
   return `${Math.floor(rate).toLocaleString('zh-CN')}/时`
+})
+
+const expHintText = computed(() => {
+  if (!currentAccount.value)
+    return '添加账号后开始同步'
+  const farmRate = status.value?.farmRate
+  if (isOnline.value && farmRate?.available && Number(farmRate.growingCount) > 0) {
+    const goldRate = Math.floor(Number(farmRate.grossGoldPerHour || 0)).toLocaleString('zh-CN')
+    return `理论时均（在种 ${farmRate.growingCount} 块 · 金币约 ${goldRate}/时）`
+  }
+  return '上线后实时预测升级时间'
 })
 
 const fertilizerNormal = computed(() => dashboardItems.value.find((i: any) => Number(i.id) === 1011))
@@ -581,7 +595,7 @@ function onResizeHeight(id: string, height: number | null) {
           :exp-rate="currentAccount ? expRate : '—'"
           :forecast="status?.levelForecast"
           :show-forecast="isOnline && !!status?.levelForecast"
-          :exp-hint="currentAccount ? '上线后实时预测升级时间' : '添加账号后开始同步'"
+          :exp-hint="expHintText"
           @refresh="handleHeroRefresh"
         />
 

@@ -30,9 +30,14 @@ test('both spaces follow the 3-layer IA and preserve legacy management and featu
   for (const routes of [menu.menuRoutes, menu.ranchMenuRoutes]) {
     assert.equal(routes.some(route => /official-resources|runtime-diagnostics|security-audit|task-center/.test(route.name)), false)
   }
-  assert.equal(menu.legacyManagementRoutes.length, 6)
+  assert.equal(menu.legacyManagementRoutes.length, 9)
   for (const route of menu.legacyManagementRoutes) {
-    assert.equal(route.target, route.path.startsWith('ranch/') ? 'ranch-Settings' : 'Settings')
+    const expected = route.path.startsWith('ranch/')
+      ? 'ranch-Settings'
+      : route.path.startsWith('restaurant/')
+        ? 'restaurant-Settings'
+        : 'Settings'
+    assert.equal(route.target, expected)
     assert.ok(tabs.visibleSettingsTabs('general', true).some(tab => tab.key === tabs.resolveSettingsTab('general', route.tab, null, true)))
   }
   const redirects = Object.fromEntries(menu.legacyFeatureRedirects.map(r => [r.path, `${r.target}:${r.tab}`]))
@@ -40,7 +45,7 @@ test('both spaces follow the 3-layer IA and preserve legacy management and featu
   assert.equal(redirects.analytics, 'illustrated:analytics')
   assert.equal(redirects['task-center'], 'Configuration:monitor')
   assert.equal(redirects['ranch/task-center'], 'ranch-Configuration:monitor')
-  assert.equal(redirects['ranch/activity'], 'ranch-friends:activity')
+  assert.equal(redirects['restaurant/task-center'], 'restaurant-Configuration:monitor')
 })
 
 test('scheduler presentation handles unknown tasks and invalid times without leaking internal identifiers', () => {
@@ -63,6 +68,7 @@ test('ordinary users get personal preferences while admins get full system setti
   assert.deepEqual(tabs.visibleSettingsTabs('configuration', false).map(tab => tab.key), ['strategy', 'automation', 'monitor'])
   assert.equal(tabs.legacyConfigurationRoute('Settings', 'monitor'), 'Configuration')
   assert.equal(tabs.legacyConfigurationRoute('ranch-Settings', 'monitor'), 'ranch-Configuration')
+  assert.equal(tabs.legacyConfigurationRoute('restaurant-Settings', 'monitor'), 'restaurant-Configuration')
 })
 
 test('system tools share the system settings page and legacy entry points remain valid', () => {
@@ -74,14 +80,24 @@ test('system tools share the system settings page and legacy entry points remain
   assert.equal(tabs.visibleSettingsTabs('general', true).some(tab => ['official-resources', 'runtime-diagnostics'].includes(tab.key)), false)
 })
 
-test('farm and ranch navigation follow the native 3-layer workflow with standalone ranch shine entry', () => {
+test('farm, ranch, and restaurant navigation follow the native 3-layer workflow with standalone entries', () => {
   const farm = menu.getSpaceMenu(false).map(item => item.name)
   const ranch = menu.getSpaceMenu(true).map(item => item.name.replace(/^ranch-/, ''))
+  const restaurant = menu.getSpaceMenu('restaurant').map(item => item.name.replace(/^restaurant-/, ''))
   assert.deepEqual(farm, ['dashboard', 'personal', 'friends', 'pets', 'activity-center', 'game-mall', 'illustrated', 'Configuration', 'Settings'])
-  assert.deepEqual(ranch, ['dashboard', 'personal', 'friends', 'shine', 'game-mall', 'illustrated', 'Configuration', 'Settings'])
+  assert.deepEqual(ranch, ['dashboard', 'personal', 'friends', 'shine', 'activity-center', 'game-mall', 'illustrated', 'Configuration', 'Settings'])
+  assert.deepEqual(restaurant, ['dashboard', 'personal', 'friends', 'recipes', 'staff', 'decor', 'activity-center', 'game-mall', 'illustrated', 'Configuration', 'Settings'])
+  assert.equal(menu.menuRoutes.find(route => route.name === 'activity-center').label, '农场活动')
+  assert.equal(menu.ranchMenuRoutes.find(route => route.name === 'ranch-activity-center').label, '牧场活动')
+  assert.equal(menu.restaurantMenuRoutes.find(route => route.name === 'restaurant-activity-center').label, '餐厅活动')
+  assert.equal(menu.restaurantMenuRoutes.find(route => route.name === 'restaurant-game-mall').label, '餐厅商店')
   assert.equal(menu.ranchMenuRoutes.find(route => route.name === 'ranch-shine').label, '闪耀装扮')
   assert.ok(menu.menuRoutes.every(route => route.label.length === 4 && !route.label.includes('与')))
   assert.ok(menu.ranchMenuRoutes.every(route => route.label.length === 4 && !route.label.includes('与')))
+  assert.ok(menu.restaurantMenuRoutes.every(route => route.label.length === 4 && !route.label.includes('与')))
+  const enabledRestaurant = menu.restaurantMenuRoutes.filter(route => !route.meta?.disabled).map(route => route.name)
+  assert.equal(enabledRestaurant.length, 11)
+  assert.equal(menu.restaurantMenuRoutes.some(route => route.meta?.disabled), false)
 })
 
 test('farm and ranch schedules stay isolated while shared maintenance remains visible', () => {
@@ -91,7 +107,9 @@ test('farm and ranch schedules stay isolated while shared maintenance remains vi
   }
   assert.equal(presentation.taskMatchesSpace('ranch', 'ranch_check', 'ranch'), true)
   assert.equal(presentation.taskMatchesSpace('ranch', 'ranch_check', 'farm'), false)
-  for (const space of ['farm', 'ranch'])
+  assert.equal(presentation.taskMatchesSpace('restaurant', 'restaurant_patrol', 'restaurant'), true)
+  assert.equal(presentation.taskMatchesSpace('restaurant', 'restaurant_patrol', 'farm'), false)
+  for (const space of ['farm', 'ranch', 'restaurant'])
     assert.equal(presentation.taskMatchesSpace('worker', 'status_sync', space), true)
   assert.equal(menu.ranchMenuRoutes.find(route => route.name === 'ranch-dashboard').label, '牧场概览')
 })

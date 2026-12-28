@@ -2,6 +2,7 @@ import { mountGameConfigRoutes } from './game-config-routes';
 import { installOperationAudit, mountOperationsRoutes } from './operations-routes';
 import { mountPetRoutes } from './pet-routes';
 import { mountRanchRoutes } from './ranch-routes';
+import { mountRestaurantRoutes } from './restaurant-routes';
 import { mountSocialCommerceRoutes } from './social-commerce-routes';
 import type { AdminContext } from './context';
 import { mountYybScanRoutes } from './yyb-scan-routes';
@@ -144,6 +145,7 @@ function startAdminServer(dataProvider: any): void {
     mountPetRoutes(app, ctx);
     mountGameConfigRoutes(app, ctx);
     mountRanchRoutes(app, ctx);
+    mountRestaurantRoutes(app, ctx);
     mountFriendRoutes(app, ctx);
     mountAccountRoutes(app, ctx);
     mountActivityCenterRoutes(app, ctx);

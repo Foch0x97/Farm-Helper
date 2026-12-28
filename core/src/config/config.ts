@@ -43,20 +43,40 @@ interface RuntimeConfig extends SystemConfig {
 // ============ 设备预设 ============
 
 // clientVersion 由 CONFIG.clientVersion 动态获取，不写死在预设中
-// 2026-12-25: QQ 与微信统一升级至 1.18.3.29_20261223，匹配最新客户端版本校验。
-const DEFAULT_CLIENT_VERSION = '1.18.3.29_20261223';
-const DEFAULT_CLIENT_VERSION_UPDATED_AT = 1798110183000;
-const DEFAULT_WX_CLIENT_VERSION = '1.18.3.29_20261223';
-const DEFAULT_WX_CLIENT_VERSION_UPDATED_AT = 1798110183000;
+// 2026-12-28: QQ 与微信统一升级至 1.19.0.2_20261228，匹配最新客户端版本校验。
+const DEFAULT_CLIENT_VERSION = '1.19.0.2_20261228';
+const DEFAULT_CLIENT_VERSION_UPDATED_AT = 1798397400000;
+const DEFAULT_WX_CLIENT_VERSION = '1.19.0.2_20261228';
+const DEFAULT_WX_CLIENT_VERSION_UPDATED_AT = 1798397400000;
 const DEFAULT_TIME_ZONE = 'Asia/Shanghai';
+
+const LEGACY_DEFAULT_CLIENT_VERSIONS: Record<'qq' | 'wx', readonly string[]> = {
+    qq: [
+        '1.18.3.29_20261223',
+        '1.18.3.27_20261223',
+        '1.18.2.25_20261218',
+        '1.18.2.24_20261218',
+        '1.18.1.20_20261210',
+        '1.18.1.19_20261210',
+    ],
+    wx: [
+        '1.18.3.29_20261223',
+        '1.18.3.27_20261223',
+        '1.18.2.25_20261218',
+        '1.18.2.24_20261218',
+        '1.18.1.20_20261210',
+        '1.18.1.19_20261210',
+    ],
+};
 
 function resolveClientVersion(savedVersion: unknown, savedUpdatedAt: unknown, platform = 'qq'): { clientVersion: string; clientVersionUpdatedAt: number } {
     const isWechat = ['wx', 'wechat'].includes(platform);
     const defaultVersion = isWechat ? DEFAULT_WX_CLIENT_VERSION : DEFAULT_CLIENT_VERSION;
     const defaultUpdatedAt = isWechat ? DEFAULT_WX_CLIENT_VERSION_UPDATED_AT : DEFAULT_CLIENT_VERSION_UPDATED_AT;
+    const legacyDefaults = isWechat ? LEGACY_DEFAULT_CLIENT_VERSIONS.wx : LEGACY_DEFAULT_CLIENT_VERSIONS.qq;
     const version = String(savedVersion || '').trim();
     const updatedAt = Number(savedUpdatedAt);
-    if (version && Number.isFinite(updatedAt) && updatedAt > defaultUpdatedAt) {
+    if (version && !legacyDefaults.includes(version) && Number.isFinite(updatedAt) && updatedAt > defaultUpdatedAt) {
         return { clientVersion: version, clientVersionUpdatedAt: updatedAt };
     }
     return {

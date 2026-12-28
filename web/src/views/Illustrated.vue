@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NTab } from 'naive-ui/es/tabs'
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import CollectionsPanel from '@/components/CollectionsPanel.vue'
 import EncyclopediaPanel from '@/components/EncyclopediaPanel.vue'
@@ -16,6 +16,11 @@ const AnalyticsView = defineAsyncComponent(() => import('@/views/Analytics.vue')
 
 const route = useRoute()
 const router = useRouter()
+
+watch(() => route.query.tab, (tab) => {
+  if (tab === 'restaurant')
+    void router.replace({ name: 'restaurant-illustrated' })
+}, { immediate: true })
 
 const activeRawTab = computed<RawBookTab>(() => {
   const raw = String(route.query.tab || '')

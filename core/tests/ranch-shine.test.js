@@ -6,7 +6,7 @@ const { getShinePanel, isShineAdult, planShineAction, verifyShineAction } = requ
 const { getLab, labActivation, planLabActivation, planResearch, verifyResearch } = require('../dist/services/ranch/lab');
 const { getShineBook, prepareBookClaim, claimBook } = require('../dist/services/ranch/book');
 
-test('闪耀装扮只允许背包里的未锁定成体，礼包与装扮位按真实回包字段确认', async t => {
+test('闪耀装扮允许带锁成体直接放置防误卖，礼包与装扮位按真实回包字段确认', async t => {
     await loadProto();
     const entry = { slot_index: 4, item_id: 2067002, drop: { pending_count: 2 } };
     const panel = {
@@ -30,16 +30,18 @@ test('闪耀装扮只允许背包里的未锁定成体，礼包与装扮位按�
     });
     const view = await getShinePanel(bag);
     assert.equal(view.colors[0].percent, 3);
-    assert.deepEqual(view.available.map(animal => animal.canPlace), [true, false, true]);
+    assert.deepEqual(view.available.map(animal => animal.canPlace), [true, true, true]);
     assert.deepEqual(view.available.map(animal => animal.locked), [false, true, false]);
-    // 面板返回的未放置成体即使 item_id 与背包物品 ID 不同或未在背包中出现，只要未锁定也可放置
+    // 面板返回的未放置成体即使带锁、item_id 与背包物品 ID 不同或未在背包中出现，只要库存大于 0 均可直接放置
     const bagMismatch = { physical_items: [{ uid: '9007199254740997', id: 2060002, count: 1, is_locked: false },
-        { uid: 6, id: 2067003, count: 1, is_locked: true }] };
+        { uid: 6, id: 2067003, count: 0, is_locked: true }] };
     const viewMismatch = await getShinePanel(bagMismatch);
     assert.deepEqual(viewMismatch.available.map(animal => animal.canPlace), [true, false]);
     const viewPanelOnly = await getShinePanel({ physical_items: [] });
     assert.deepEqual(viewPanelOnly.available.map(animal => animal.canPlace), [true, true]);
-    await assert.rejects(planShineAction('shine-place', { uid: 6 }, bag), /不可放置/);
+    await assert.rejects(planShineAction('shine-place', { uid: 6 }, bagMismatch), /不可放置/);
+    const lockedPlace = await planShineAction('shine-place', { uid: 6 }, bag);
+    assert.equal(lockedPlace.payload.item_uid, '6');
     const place = await planShineAction('shine-place', { uid: '9007199254740997' }, bag);
     assert.equal(place.payload.item_uid, '9007199254740997');
     const blockedRecall = await planShineAction('shine-recall', { slot: 4 }, bag);

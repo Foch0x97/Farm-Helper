@@ -11,28 +11,41 @@ defineProps<{ compact?: boolean, collapsed?: boolean }>()
 const spaces = [
   { id: 'farm', label: '农场', icon: 'i-carbon-sprout', iconImg: '/nav-icons/farm-home.svg' },
   { id: 'ranch', label: '牧场', icon: 'i-farm-barn', iconImg: '/nav-icons/ranch-home.svg' },
+  { id: 'restaurant', label: '餐厅', icon: 'i-carbon-restaurant', iconImg: '/nav-icons/restaurant-home.svg' },
 ] as const
 
 const route = useRoute()
 const router = useRouter()
 const app = useAppStore()
-const inRanch = computed(() => route.meta.gameSpace === 'ranch')
-const currentSpace = computed<GameSpace>(() => inRanch.value ? 'ranch' : 'farm')
-const otherSpace = computed(() => inRanch.value ? spaces[0] : spaces[1])
+const currentSpace = computed<GameSpace>(() => (
+  route.meta.gameSpace === 'ranch'
+    ? 'ranch'
+    : route.meta.gameSpace === 'restaurant'
+      ? 'restaurant'
+      : 'farm'
+))
+const nextSpace = computed(() => {
+  const idx = spaces.findIndex(space => space.id === currentSpace.value)
+  return spaces[(idx + 1) % spaces.length]!
+})
 const label = computed(() => {
-  const destination = inRanch.value ? '去农场' : '去牧场'
-  return route.name === 'activity-center' || route.name === 'ranch-activity-center'
+  const destination = `去${nextSpace.value.label}`
+  return ['activity-center', 'ranch-activity-center', 'restaurant-activity-center'].includes(String(route.name))
     ? `${destination}活动`
     : destination
 })
 
 function destinationOf(target: GameSpace) {
-  const baseName = String(route.name || 'dashboard').replace(/^ranch-/, '')
-  const targetName = `${target === 'ranch' ? 'ranch-' : ''}${baseName}`
-  const item = getSpaceMenu(target === 'ranch').find(entry => entry.name === targetName)
-  if (item && route.meta.settingsSection)
-    return { name: item.name, query: route.query, hash: route.hash }
-  return `/${item?.path ?? (target === 'ranch' ? 'ranch' : '')}`
+  const baseName = String(route.name || 'dashboard').replace(/^(?:ranch|restaurant)-/, '')
+  const prefix = target === 'farm' ? '' : `${target}-`
+  const targetName = `${prefix}${baseName}`
+  const spaceRoutes = getSpaceMenu(target)
+  const matched = spaceRoutes.find(entry => entry.name === targetName && !entry.meta?.disabled)
+  if (matched && route.meta.settingsSection)
+    return { name: matched.name, query: route.query, hash: route.hash }
+  const fallback = spaceRoutes.find(entry => !entry.meta?.disabled)
+  const targetItem = matched || fallback
+  return `/${targetItem?.path ?? (target === 'ranch' ? 'ranch' : target === 'restaurant' ? 'restaurant' : '')}`
 }
 
 async function switchSpace(target: GameSpace) {
@@ -59,14 +72,14 @@ async function switchSpace(target: GameSpace) {
     :class="{ 'game-space-switch--collapsed': collapsed }"
     :disabled="app.spaceSwitching"
     :title="label" :aria-label="label"
-    @click="switchSpace(otherSpace.id)"
+    @click="switchSpace(nextSpace.id)"
   >
     <template #icon>
-      <img :src="otherSpace.iconImg" alt="" width="18" height="18" class="h-[18px] w-[18px] shrink-0 object-contain" aria-hidden="true">
+      <img :src="nextSpace.iconImg" alt="" width="18" height="18" class="h-[18px] w-[18px] shrink-0 object-contain" aria-hidden="true">
     </template>
     <span v-if="!collapsed">{{ label }}</span>
   </NButton>
-  <div v-else v-liquid-pill="'999px'" class="space-picker" role="group" aria-label="切换农场或牧场">
+  <div v-else v-liquid-pill="'999px'" class="space-picker" role="group" aria-label="切换农场、牧场或餐厅">
     <button
       v-for="space in spaces" :key="space.id"
       type="button" class="space-picker__button"
@@ -74,8 +87,8 @@ async function switchSpace(target: GameSpace) {
       :disabled="app.spaceSwitching"
       @click="switchSpace(space.id)"
     >
-      <img :src="space.iconImg" alt="" width="18" height="18" class="h-[18px] w-[18px] shrink-0 object-contain" aria-hidden="true">
-      {{ space.label }}
+      <img :src="space.iconImg" alt="" width="18" height="18" class="space-picker__icon h-[18px] w-[18px] shrink-0 object-contain" aria-hidden="true">
+      <span>{{ space.label }}</span>
     </button>
   </div>
 </template>
@@ -83,8 +96,8 @@ async function switchSpace(target: GameSpace) {
 <style scoped>
 .space-picker {
   display: grid;
-  min-width: 144px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 214px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 3px;
   padding: 3px;
   border: 1px solid var(--glass-border);
@@ -103,10 +116,30 @@ async function switchSpace(target: GameSpace) {
   color: var(--ui-muted);
   font-size: 13px;
   font-weight: var(--fw-600);
+  white-space: nowrap;
   transition:
     background-color 150ms ease,
     color 150ms ease,
     box-shadow 150ms ease;
+}
+
+@media (max-width: 480px) {
+  .space-picker {
+    min-width: 0;
+    gap: 2px;
+    padding: 2px;
+  }
+
+  .space-picker__button {
+    gap: 4px;
+    padding: 4px 8px;
+    font-size: 12.5px;
+  }
+
+  .space-picker__icon {
+    width: 16px;
+    height: 16px;
+  }
 }
 
 .space-picker__button[aria-pressed='true'] {

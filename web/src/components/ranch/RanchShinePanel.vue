@@ -317,12 +317,14 @@ async function confirmReplace() {
                 </NButton>
               </template>
               <template v-else>
-                <span v-if="animal.locked" class="shine-meta">已锁定，请先在牧场背包解锁</span>
+                <span v-if="animal.locked" class="shine-lock-badge" title="已锁定防误卖，支持直接放置与收回">
+                  <span class="i-carbon-locked" aria-hidden="true" />已锁保护
+                </span>
                 <NButton
                   size="small"
                   type="primary"
                   :disabled="disabled || replacing || !animal.canPlace || shine.placed.length >= shine.limit"
-                  :title="animal.locked ? '已锁定，请先在牧场背包解锁' : shine.placed.length >= shine.limit ? '装扮位已满' : ''"
+                  :title="shine.placed.length >= shine.limit ? '装扮位已满' : !animal.canPlace ? '当前不可放置' : ''"
                   @click="request('shine-place', { uid: animal.uid })"
                 >
                   放置
@@ -369,6 +371,18 @@ async function confirmReplace() {
   margin: 4px 0 0;
   color: var(--ui-muted);
   font-size: 13px;
+}
+.shine-lock-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ui-primary) 28%, var(--ui-border));
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+  font-size: 12px;
+  font-weight: var(--fw-600, 600);
 }
 .shine-colors {
   display: grid;

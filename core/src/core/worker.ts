@@ -16,6 +16,7 @@ const { startFriendCheckLoop, stopFriendCheckLoop } = require('../services/frien
 const { processInviteCodes } = require('../services/invite');
 const { runExclusiveAutomationTask } = require('../services/automation-lock');
 const ranchAutomation = require('../services/ranch/automation');
+const restaurantAutomation = require('../services/restaurant/automation');
 const { isRanchMarketEnabled, isRanchMarketCurrencyEnabled } = require('../config/ranch-automation');
 const { createScheduler } = require('../services/scheduler');
 const { refreshActivityWindows } = require('../services/activity-windows');
@@ -36,6 +37,7 @@ const { loadProto } = require('../utils/proto');
 const { runWithRequestClass } = require('../utils/request-context');
 const { configureAccountLedger } = require('../services/account-ledger');
 const { setLogHook, log, logWarn, toNum, getSystemDateKey, formatSystemDateTime24 } = require('../utils/utils');
+const { getDailyStaggerUntilMs, getDailyStaggerOffsetMs, formatStaggerDuration } = require('../services/daily-stagger');
 
 // Extend CONFIG with the unified friend-task interval used by this worker.
 interface WorkerRuntimeConfig {
@@ -120,6 +122,23 @@ let wsErrorHandledAt: number = 0;
 let shutdownStarted: boolean = false;
 let runtimeGeneration: number = 0;
 let lastDailyRunDate: string = '';
+let lastDailyStaggerNoticeDate: string = '';
+function dailyStaggerUntilMs(nowMs: number = Date.now()): number {
+    return getDailyStaggerUntilMs(process.env.FARM_ACCOUNT_ID || '', nowMs);
+}
+function logDailyStaggerOnce(reason: string, nowMs: number = Date.now()): void {
+    const today = getSystemDateKey(nowMs);
+    if (lastDailyStaggerNoticeDate === today) return;
+    lastDailyStaggerNoticeDate = today;
+    const offsetMs = getDailyStaggerOffsetMs(process.env.FARM_ACCOUNT_ID || '');
+    if (offsetMs <= 0) return;
+    log('系统', `每日错峰：本账号新一天任务延后 ${formatStaggerDuration(offsetMs)} 执行，当前先跳过${reason}`, {
+        module: 'system',
+        event: '每日任务错峰',
+        result: 'defer',
+        delayMs: offsetMs,
+    });
+}
 let farmRewardTask: Promise<void> | null = null;
 let nextFarmRewardCheckAt = 0;
 let farmRewardCheckedAt = 0;
@@ -242,6 +261,11 @@ function startDailyRoutineTimer(runImmediately: boolean = true): void {
                     if (loginReady && !automationIsPaused()) await checkAndClaimEmails();
                 }).catch(() => null);
             }
+            return;
+        }
+        const now = Date.now();
+        if (dailyStaggerUntilMs(now) > now) {
+            logDailyStaggerOnce('每日礼包与日常任务', now);
             return;
         }
         lastDailyRunDate = today;
@@ -447,6 +471,9 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
     const ranchChanged = Object.keys(nextRanchAuto).some(key => key.startsWith('ranch_')
         && JSON.stringify(nextRanchAuto[key]) !== JSON.stringify(prevAuto[key]));
     if (ranchChanged) ranchAutomation.resetSchedule();
+    const restaurantChanged = Object.keys(nextRanchAuto).some(key => key.startsWith('restaurant_')
+        && JSON.stringify(nextRanchAuto[key]) !== JSON.stringify(prevAuto[key]));
+    if (restaurantChanged) restaurantAutomation.resetSchedule();
     if (rev > appliedConfigRevision) appliedConfigRevision = rev;
 
     // 优先使用本次下发的间隔，避免 worker 内部 store 漂移导致回退默认值
@@ -1003,9 +1030,11 @@ function syncStatus(force: boolean = false): void {
     fullStats.automationPausedUntil = paused ? automationPausedUntil : 0;
     fullStats.preferredSeed = getPreferredSeed();
     fullStats.levelProgress = expProgress;
-    fullStats.levelForecast = require('../services/level-forecast').getLevelForecast(
+    const levelForecastService = require('../services/level-forecast');
+    fullStats.levelForecast = levelForecastService.getLevelForecast(
         userState, expProgress, fullStats, fullStats.automation, farmQuiet,
     );
+    fullStats.farmRate = levelForecastService.getTheoreticalFarmRate(userState);
     pollRoutineSideEffects(connected, fullStats);
     fullStats.configRevision = appliedConfigRevision;
     if (!force && require('../models/runtime-preferences').readRuntimePreferences().lowMemory && Date.now() - lastStatusSentAt < 30_000) return;

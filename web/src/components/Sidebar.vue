@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { GameSpace } from '@/components/space-transition'
 import { useIntervalFn, useMediaQuery, useNow } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
 import { NTooltip } from 'naive-ui/es/tooltip'
@@ -300,8 +301,24 @@ const connectionStatus = computed(() => {
   }
 })
 
+const currentSpace = computed<GameSpace>(() => (
+  route.meta.gameSpace === 'ranch'
+    ? 'ranch'
+    : route.meta.gameSpace === 'restaurant'
+      ? 'restaurant'
+      : 'farm'
+))
+
+const settingsRouteName = computed(() => (
+  currentSpace.value === 'ranch'
+    ? 'ranch-Settings'
+    : currentSpace.value === 'restaurant'
+      ? 'restaurant-Settings'
+      : 'Settings'
+))
+
 const navItems = computed(() => {
-  return getSpaceMenu(route.meta.gameSpace === 'ranch')
+  return getSpaceMenu(currentSpace.value)
     .filter(item => !item.meta?.adminOnly || userStore.userInfo?.role === 'admin')
     .map((item) => {
       const group = item.meta?.navGroup || (item.meta?.settingsSection === 'configuration' ? 'automation' : item.meta?.settingsSection === 'general' ? 'account' : 'game')
@@ -313,12 +330,18 @@ const navItems = computed(() => {
         icon: item.icon,
         iconImg: isPrefs ? '/nav-icons/nav-prefs.svg' : item.iconImg,
         group,
+        disabled: Boolean(item.meta?.disabled),
+        disabledHint: item.meta?.disabledHint || '等待适配',
       }
     })
 })
 
 const navGroups = computed(() => [
-  { key: 'game', label: route.meta.gameSpace === 'ranch' ? '牧场日常' : '农场日常', items: navItems.value.filter(item => item.group === 'game') },
+  {
+    key: 'game',
+    label: currentSpace.value === 'ranch' ? '牧场日常' : currentSpace.value === 'restaurant' ? '餐厅日常' : '农场日常',
+    items: navItems.value.filter(item => item.group === 'game'),
+  },
   { key: 'automation', label: '自动托管', items: navItems.value.filter(item => item.group === 'automation') },
   { key: 'account', label: isOrdinaryUser.value ? '个人设置' : '系统管理', items: navItems.value.filter(item => item.group === 'account') },
 ].filter(group => group.items.length > 0))
@@ -558,7 +581,7 @@ async function copyToken() {
             </NButton>
             <router-link
               v-if="userStore.userInfo?.role !== 'user'"
-              :to="{ name: route.meta.gameSpace === 'ranch' ? 'ranch-Settings' : 'Settings', query: { tab: 'account' } }"
+              :to="{ name: settingsRouteName, query: { tab: 'account' } }"
               class="account-dropdown-action"
               @click="showAccountDropdown = false"
             >
@@ -601,13 +624,26 @@ async function copyToken() {
         <NTooltip
           v-for="item in group.items"
           :key="item.path"
-          :disabled="!isSidebarCollapsed"
+          :disabled="!isSidebarCollapsed && !item.disabled"
           placement="right"
           :show-arrow="false"
           :theme-overrides="sidebarTooltipTheme"
         >
           <template #trigger>
+            <div
+              v-if="item.disabled"
+              class="sidebar-nav__link sidebar-nav__link--disabled group flex items-center gap-3 rounded-lg px-3 py-2.5"
+              aria-disabled="true"
+              :data-nav="item.path"
+              data-disabled="true"
+              :aria-label="isSidebarCollapsed ? `${item.label}（${item.disabledHint}）` : undefined"
+            >
+              <img v-if="item.iconImg" :src="item.iconImg" alt="" width="20" height="20" class="nav-icon-img" aria-hidden="true">
+              <span v-else class="nav-icon" :class="item.icon" />
+              <span v-show="!isSidebarCollapsed" class="font-body whitespace-nowrap">{{ item.label }}</span>
+            </div>
             <router-link
+              v-else
               :to="item.path"
               class="sidebar-nav__link group flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors duration-150"
               :active-class="item.path === '/' ? '' : 'font-medium'"
@@ -619,7 +655,12 @@ async function copyToken() {
               <span v-show="!isSidebarCollapsed" class="font-body whitespace-nowrap">{{ item.label }}</span>
             </router-link>
           </template>
-          {{ item.label }}
+          <template v-if="item.disabled">
+            {{ isSidebarCollapsed ? `${item.label} · ${item.disabledHint}` : item.disabledHint }}
+          </template>
+          <template v-else>
+            {{ item.label }}
+          </template>
         </NTooltip>
       </section>
     </nav>
@@ -1047,6 +1088,19 @@ async function copyToken() {
   margin-bottom: 2px;
   color: var(--ui-muted);
   border: 1px solid transparent;
+}
+
+.sidebar-nav__link--disabled {
+  color: var(--ui-muted);
+  opacity: 0.46;
+  cursor: not-allowed;
+  user-select: none;
+}
+
+.sidebar-nav__link--disabled .nav-icon-img,
+.sidebar-nav__link--disabled .nav-icon {
+  filter: grayscale(1);
+  opacity: 0.72;
 }
 
 nav a:hover:not(.router-link-active):not(.router-link-exact-active) {

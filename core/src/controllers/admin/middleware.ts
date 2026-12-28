@@ -74,8 +74,8 @@ const userAccountReads = new Set([
     '/account-ledger', '/status', '/diamond', '/lands', '/bag', '/bag/seeds', '/seeds', '/daily-gifts', '/analytics', '/settings', '/settings/strategy-template',
     '/pets', '/pets/protect-logs', '/dog/skill-gifts', '/collections', '/illustrated', '/farm/interaction-items',
     '/friends', '/friends/cache', '/interact-records', '/friend-interaction-items', '/friend-blacklist', '/friend-known-gids',
-    '/ranch', '/ranch-friend-blacklist', '/solar-calendar', '/farm-shops', '/props-shop', '/game-mall', '/mystery-shop',
-    '/activity-center/activities', '/activity-center/ranch-activities', '/activity-center/snapshot', '/activity-center/group',
+    '/ranch', '/ranch-friend-blacklist', '/restaurant/page', '/solar-calendar', '/farm-shops', '/props-shop', '/game-mall', '/mystery-shop',
+    '/activity-center/activities', '/activity-center/ranch-activities', '/activity-center/restaurant-activities', '/activity-center/snapshot', '/activity-center/group',
 ]);
 const userAccountWrites = new Set([
     '/friends/rankings/careers',
@@ -129,6 +129,7 @@ const userAccountWrites = new Set([
     '/friends/clear-cache', '/friend-blacklist/toggle', '/friend-known-gids', '/friend-known-gids/remove',
     '/friend-known-gids/batch-add', '/friend-known-gids/batch-remove',
     '/ranch/illustrated/clear-new', '/ranch-friend-blacklist/toggle',
+    '/restaurant/action', '/restaurant/events/claim',
     '/farm-shops/purchase', '/props-shop/purchase', '/game-mall/purchase', '/mystery-shop/purchase', '/gift-code/redeem',
 ]);
 const userGeneralReads = new Set([

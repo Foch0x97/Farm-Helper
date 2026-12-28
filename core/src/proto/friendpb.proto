@@ -4,6 +4,7 @@ package gamepb.friendpb;
 
 import "avatarframepb.proto";
 import "weatherpb.proto";
+import "restaurantpb.proto";
 
 // ============ 好友农场摘要信息 ============
 message Plant {
@@ -55,6 +56,7 @@ message GameFriend {
     gamepb.weatherpb.WeatherStatus weather = 20;
     BigFarmStatus big_farm_status = 23;
     int64 big_farm_level = 25;
+    FriendRestaurant restaurant = 101;
     // field 11 reserved
     // Illustrated illustrated = 12;  // 略
     // repeated AvatarFrame equip_avatar_frames = 13;  // 略
@@ -67,6 +69,12 @@ message FriendIllustrated {
 
 message FriendTitle {
     int64 title_id = 1;
+}
+
+message FriendRestaurant {
+    gamepb.restaurantpb.RestaurantBrief restaurant = 1;
+    gamepb.restaurantpb.StudyFriendBrief study = 2;
+    gamepb.restaurantpb.SocialFriendBrief social = 3;
 }
 
 message FriendActivity {

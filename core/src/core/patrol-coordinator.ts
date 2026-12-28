@@ -7,10 +7,12 @@ const { CONFIG } = require('../config/config');
 const { getAutomation } = require('../models/store');
 const { runExclusiveAutomationTask } = require('../services/automation-lock');
 const ranchAutomation = require('../services/ranch/automation');
+const restaurantAutomation = require('../services/restaurant/automation');
 const { isGatewayHealthyForBusiness, isGatewayIdleForLowPriority, nextBusinessBackoffMs } = require('../utils/low-priority-gate');
 const { getGatewayLoad } = require('../utils/network');
 const { runWithRequestClass } = require('../utils/request-context');
-const { log, logWarn } = require('../utils/utils');
+const { getSystemDateKey, log, logWarn } = require('../utils/utils');
+const { getDailyStaggerUntilMs, getDailyStaggerOffsetMs, formatStaggerDuration } = require('../services/daily-stagger');
 
 interface PatrolLifecycle {
     isReady: () => boolean;
@@ -30,11 +32,32 @@ export function createPatrolCoordinator(timer: Pick<Scheduler, 'clear' | 'setTim
     let nextFriendRunAt: number = 0;
     let nextProtectDogRunAt = Number.POSITIVE_INFINITY;
     // 网关卡住时各定时任务的退避时长（毫秒），0 表示按正常间隔跑
-    const businessBackoffMs = { farm: 0, friend: 0, ranch: 0 };
+    const businessBackoffMs = { farm: 0, friend: 0, ranch: 0, restaurant: 0 };
     let ranchRoutineQueued = false;
+    let restaurantRoutineQueued = false;
     let initialFarmCheckDone = false;
     let initialFriendCheckDone = false;
     let ranchDeferredUntil = 0;
+    let restaurantDeferredUntil = 0;
+    let lastDailyStaggerNoticeDate = '';
+
+    function dailyStaggerUntilMs(nowMs: number = Date.now()): number {
+        return getDailyStaggerUntilMs(process.env.FARM_ACCOUNT_ID || '', nowMs);
+    }
+
+    function logDailyStaggerOnce(reason: string, nowMs: number = Date.now()): void {
+        const today = getSystemDateKey(nowMs);
+        if (lastDailyStaggerNoticeDate === today) return;
+        lastDailyStaggerNoticeDate = today;
+        const offsetMs = getDailyStaggerOffsetMs(process.env.FARM_ACCOUNT_ID || '');
+        if (offsetMs <= 0) return;
+        log('系统', `每日错峰：本账号新一天任务延后 ${formatStaggerDuration(offsetMs)} 执行，当前先跳过${reason}`, {
+            module: 'system',
+            event: '每日任务错峰',
+            result: 'defer',
+            delayMs: offsetMs,
+        });
+    }
 
     function isCurrent(run: number, generation: number): boolean {
         return unifiedSchedulerRunning && run === currentRun && generation === lifecycle.generation();
@@ -42,10 +65,50 @@ export function createPatrolCoordinator(timer: Pick<Scheduler, 'clear' | 'setTim
 
     function ranchNextRunAt(): number {
         // 首轮农场和好友巡查先完成；长好友轮次的访问间隔也不插入场景切换。
-        if (!unifiedSchedulerRunning || ranchRoutineQueued || farmTaskRunning || friendTaskRunning
+        if (!unifiedSchedulerRunning || ranchRoutineQueued || restaurantRoutineQueued || farmTaskRunning || friendTaskRunning
             || !initialFarmCheckDone || (!initialFriendCheckDone && Number.isFinite(nextFriendDeadline()))) return Infinity;
         const state = ranchAutomation.getRoutineState();
-        return Math.max(state.nextCheckAt, ranchDeferredUntil);
+        const now = Date.now();
+        const staggerUntil = dailyStaggerUntilMs(now);
+        if (staggerUntil > now && state.nextCheckAt <= now) logDailyStaggerOnce('牧场巡查', now);
+        return Math.max(state.nextCheckAt, ranchDeferredUntil, staggerUntil);
+    }
+
+    function restaurantNextRunAt(): number {
+        if (!unifiedSchedulerRunning || restaurantRoutineQueued || ranchRoutineQueued || farmTaskRunning || friendTaskRunning
+            || !initialFarmCheckDone || (!initialFriendCheckDone && Number.isFinite(nextFriendDeadline()))) return Infinity;
+        const state = restaurantAutomation.getRoutineState();
+        if (state.doneToday) return Infinity;
+        const now = Date.now();
+        const staggerUntil = dailyStaggerUntilMs(now);
+        if (staggerUntil > now && state.nextCheckAt <= now) logDailyStaggerOnce('餐厅巡查', now);
+        return Math.max(state.nextCheckAt, restaurantDeferredUntil, staggerUntil);
+    }
+
+    function runRestaurantRoutine(detached = false): Promise<void> {
+        if (!lifecycle.isReady() || Date.now() < restaurantNextRunAt()) return Promise.resolve();
+        const generation = lifecycle.generation();
+        const run = currentRun;
+        restaurantRoutineQueued = true;
+        return runExclusiveAutomationTask('restaurant_routine', async () => {
+            if (!lifecycle.isReady() || lifecycle.isPaused() || !isCurrent(run, generation)) return;
+            if (ranchRoutineQueued || farmTaskRunning || friendTaskRunning || Date.now() >= Math.min(nextFarmRunAt, nextFriendDeadline())) return;
+            const deferMs = nextBusinessTickDeferMs('restaurant');
+            if (deferMs > 0) {
+                restaurantDeferredUntil = Date.now() + deferMs;
+                return;
+            }
+            if (!isGatewayIdleForLowPriority(getGatewayLoad())) {
+                restaurantDeferredUntil = Date.now() + 1000;
+                return;
+            }
+            const state = restaurantAutomation.getRoutineState();
+            if (state.doneToday || Date.now() < state.nextCheckAt) return;
+            await runWithRequestClass('friend', () => restaurantAutomation.run());
+        }, { detached }).finally(() => {
+            restaurantRoutineQueued = false;
+            scheduleUnifiedNextTick();
+        });
     }
 
     function runRanchRoutine(detached = false): Promise<void> {
@@ -109,7 +172,7 @@ export function createPatrolCoordinator(timer: Pick<Scheduler, 'clear' | 'setTim
         businessBackoffMs.friend = 0;
     }
 
-    const BUSINESS_TICK_LABEL = { farm: '农场定时任务', friend: '好友定时任务', ranch: '牧场定时任务' };
+    const BUSINESS_TICK_LABEL = { farm: '农场定时任务', friend: '好友定时任务', ranch: '牧场定时任务', restaurant: '餐厅定时任务' };
 
     function describeGatewayStall(load: any): string {
         const parts: string[] = [];
@@ -165,9 +228,12 @@ export function createPatrolCoordinator(timer: Pick<Scheduler, 'clear' | 'setTim
         }
         farmTaskRunning = true;
         const farmMs = farmIntervalMs();
+        const now = Date.now();
+        const deferredDaily = dailyStaggerUntilMs(now) > now;
+        if (deferredDaily) logDailyStaggerOnce('每日任务领取', now);
         try {
             // 自己农场的定时任务统一挂在 farm 班次：优先级高于好友任务，低于用户前台操作。
-            await runWithRequestClass('farm', () => runFarmPatrol(auto));
+            await runWithRequestClass('farm', () => runFarmPatrol(auto, { deferDailyTasks: deferredDaily }));
         } catch {
             // ignore
         } finally {
@@ -185,6 +251,14 @@ export function createPatrolCoordinator(timer: Pick<Scheduler, 'clear' | 'setTim
         const runRegular = now >= nextFriendRunAt;
         const runProtectDogHelp = now >= nextProtectDogRunAt;
         if (friendTaskRunning) return;
+        const staggerUntil = dailyStaggerUntilMs(now);
+        if (staggerUntil > now) {
+            if (runRegular) nextFriendRunAt = Math.max(nextFriendRunAt, staggerUntil);
+            if (runProtectDogHelp) nextProtectDogRunAt = Math.max(nextProtectDogRunAt, staggerUntil);
+            initialFriendCheckDone = true;
+            logDailyStaggerOnce('好友巡查', now);
+            return;
+        }
         const friendMs = friendIntervalMs();
         const friendDeferMs = nextBusinessTickDeferMs('friend');
         if (friendDeferMs > 0) {
@@ -219,7 +293,7 @@ export function createPatrolCoordinator(timer: Pick<Scheduler, 'clear' | 'setTim
         const now = Date.now();
         const dueFarm = now >= nextFarmRunAt;
         const dueFriend = now >= nextFriendDeadline();
-        if (!dueFarm && !dueFriend && now < ranchNextRunAt()) return;
+        if (!dueFarm && !dueFriend && now < ranchNextRunAt() && now < restaurantNextRunAt()) return;
 
         const auto = getAutomation();
         // 好友按单次访问持锁，等待间隔不阻塞后续农场巡查。
@@ -229,6 +303,7 @@ export function createPatrolCoordinator(timer: Pick<Scheduler, 'clear' | 'setTim
         if (!isCurrent(run, generation) || !lifecycle.isReady()) return;
         if (dueFriend && !friendTaskRunning) void runFriendTick(run, generation);
         void runRanchRoutine(true).catch((error: any) => logWarn('牧场', `牧场例程失败：${error.message}`));
+        void runRestaurantRoutine(true).catch((error: any) => logWarn('餐厅', `餐厅例程失败：${error.message}`));
     }
 
     function scheduleUnifiedNextTick(): void {
@@ -244,6 +319,7 @@ export function createPatrolCoordinator(timer: Pick<Scheduler, 'clear' | 'setTim
             farmTaskRunning ? Number.POSITIVE_INFINITY : (Number(nextFarmRunAt) || (now + 1000)),
             friendTaskRunning ? Number.POSITIVE_INFINITY : (nextFriendDeadline() || (now + 1000)),
             ranchNextRunAt(),
+            restaurantNextRunAt(),
         );
         if (!Number.isFinite(nextAt)) return;
         const delayMs = Math.max(1000, nextAt - now); // 最低 1 秒
@@ -266,7 +342,9 @@ export function createPatrolCoordinator(timer: Pick<Scheduler, 'clear' | 'setTim
         initialFarmCheckDone = false;
         initialFriendCheckDone = false;
         ranchDeferredUntil = 0;
+        restaurantDeferredUntil = 0;
         businessBackoffMs.ranch = 0;
+        businessBackoffMs.restaurant = 0;
         unifiedSchedulerRunning = true;
         resetUnifiedSchedule();
         scheduleUnifiedNextTick();
@@ -302,5 +380,6 @@ export function createPatrolCoordinator(timer: Pick<Scheduler, 'clear' | 'setTim
         isRunning: () => unifiedSchedulerRunning,
         deadlines: () => ({ farmAt: nextFarmRunAt, friendAt: nextFriendDeadline() }),
         ranchStatus: () => ranchAutomation.getPatrolStatus(ranchDeferredUntil),
+        restaurantStatus: () => restaurantAutomation.getPatrolStatus(restaurantDeferredUntil),
     };
 }

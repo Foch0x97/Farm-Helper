@@ -3,12 +3,17 @@ import type { ActivityDirectoryItemDto } from '@/stores/activity-center'
 import { computed, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import ActivityBackBar from '@/components/activity/ActivityBackBar.vue'
+import BaseButton from '@/components/ui/BaseButton.vue'
+import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useAccountStore } from '@/stores/account'
+import { useRestaurantStore } from '@/stores/restaurant'
+import { useStatusStore } from '@/stores/status'
+import { useToastStore } from '@/stores/toast'
 
 const props = withDefaults(defineProps<{
   activity: ActivityDirectoryItemDto
   icon?: string
-  space?: 'farm' | 'ranch'
+  space?: 'farm' | 'ranch' | 'restaurant'
 }>(), {
   icon: '',
   space: 'farm',
@@ -17,10 +22,23 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ back: [] }>()
 
 const accountStore = useAccountStore()
+const statusStore = useStatusStore()
+const restaurantStore = useRestaurantStore()
+const toast = useToastStore()
+
 const loading = ref(false)
 const error = ref('')
 const detail = ref<any>(null)
 let loadSeq = 0
+
+const autoClaimRestaurant = ref(true)
+const autoLoaded = ref(false)
+const autoSaving = ref(false)
+let autoLoadSeq = 0
+
+const isRestaurant = computed(() => props.space === 'restaurant')
+const isOnline = computed(() => statusStore.currentAccountConnected)
+const busy = computed(() => restaurantStore.busy)
 
 const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
@@ -45,7 +63,13 @@ function formatMs(ms: number | null | undefined) {
   return dateTimeFormatter.format(n)
 }
 
-const backLabel = computed(() => props.space === 'ranch' ? '返回牧场活动' : '返回农场活动')
+const backLabel = computed(() => (
+  props.space === 'ranch'
+    ? '返回牧场活动'
+    : props.space === 'restaurant'
+      ? '返回餐厅活动'
+      : '返回农场活动'
+))
 const title = computed(() => detail.value?.name || props.activity.name || `活动 ${props.activity.id}`)
 const subtitle = computed(() => {
   const parts: string[] = [`编号 ${props.activity.id}`]
@@ -77,7 +101,170 @@ const allRules = computed(() => {
 
 const showcaseItems = computed(() => Array.isArray(detail.value?.showcaseItems) ? detail.value.showcaseItems : [])
 const ownedShowcaseCount = computed(() => showcaseItems.value.filter((item: any) => item.owned).length)
-const hasAnyContent = computed(() => showcaseItems.value.length > 0 || allGoods.value.length > 0 || allRules.value.length > 0)
+
+// Live restaurant activity data matched by activity ID or name
+const restaurantEventsPayload = computed(() => restaurantStore.pages.events || null)
+
+function matchesCurrentActivity(entry: any): boolean {
+  if (!entry)
+    return false
+  const targetId = Number(props.activity.id || 0)
+  if (targetId > 0 && Number(entry.id) === targetId)
+    return true
+  const targetName = String(props.activity.name || detail.value?.name || '').trim()
+  const entryName = String(entry.name || '').trim()
+  return Boolean(targetName && entryName && (entryName === targetName || entryName.includes(targetName) || targetName.includes(entryName)))
+}
+
+const matchedTaskEvents = computed<any[]>(() => {
+  if (!isRestaurant.value)
+    return []
+  return (restaurantEventsPayload.value?.events || []).filter(matchesCurrentActivity)
+})
+
+const matchedGrowthFunds = computed<any[]>(() => {
+  if (!isRestaurant.value)
+    return []
+  return (restaurantEventsPayload.value?.growthFunds || []).filter((g: any) => matchesCurrentActivity(g) && (g.tiers || []).length > 0)
+})
+
+const matchedInviteEvents = computed<any[]>(() => {
+  if (!isRestaurant.value)
+    return []
+  return (restaurantEventsPayload.value?.inviteEvents || []).filter(matchesCurrentActivity)
+})
+
+const hasMatchedRestaurantLive = computed(() =>
+  matchedTaskEvents.value.length > 0 || matchedGrowthFunds.value.length > 0 || matchedInviteEvents.value.length > 0,
+)
+
+const matchedClaimableCount = computed(() => {
+  let sum = 0
+  for (const ev of matchedTaskEvents.value) {
+    sum += (ev.tasks || []).filter((t: any) => Number(t.status) === 2).length
+    sum += (ev.tiers || []).filter((t: any) => Number(t.status) === 2).length
+  }
+  for (const gf of matchedGrowthFunds.value)
+    sum += (gf.tiers || []).filter((t: any) => t.claimable).length
+  for (const ig of matchedInviteEvents.value)
+    sum += (ig.tiers || []).filter((t: any) => t.claimable).length
+  return sum
+})
+
+const hasAnyContent = computed(() =>
+  hasMatchedRestaurantLive.value || showcaseItems.value.length > 0 || allGoods.value.length > 0 || allRules.value.length > 0,
+)
+
+async function loadRestaurantAutoSetting(accountId: string) {
+  const seq = ++autoLoadSeq
+  autoLoaded.value = false
+  if (!accountId || !isRestaurant.value)
+    return
+  try {
+    const { data } = await api.get('/api/settings', {
+      headers: { 'x-account-id': accountId },
+      skipErrorToast: true,
+    } as any)
+    if (seq !== autoLoadSeq)
+      return
+    const automation = data?.data?.automation || {}
+    autoClaimRestaurant.value = automation.restaurant_event_claim !== false
+    autoLoaded.value = true
+  }
+  catch {
+    if (seq === autoLoadSeq)
+      autoLoaded.value = false
+  }
+}
+
+async function toggleAutoClaimRestaurant(nextValue?: boolean) {
+  const value = Boolean(nextValue)
+  const id = String(accountStore.currentAccountId || '')
+  if (!id || autoSaving.value)
+    return
+  const previous = autoClaimRestaurant.value
+  autoClaimRestaurant.value = value
+  autoSaving.value = true
+  try {
+    const { data } = await api.post('/api/settings/save', {
+      automation: { restaurant_event_claim: value },
+    }, {
+      headers: { 'x-account-id': id },
+      skipErrorToast: true,
+    } as any)
+    if (!data?.ok)
+      throw new Error(getApiErrorMessage(data, '保存失败'))
+    toast.success(value ? '已开启自动领取餐厅活动奖励' : '已关闭自动领取餐厅活动奖励')
+  }
+  catch (cause) {
+    autoClaimRestaurant.value = previous
+    toast.error(getApiErrorMessage(cause, '保存自动领奖开关失败'))
+  }
+  finally {
+    autoSaving.value = false
+  }
+}
+
+function formatRewards(list: any[]) {
+  if (!Array.isArray(list) || !list.length)
+    return '—'
+  return list.map(x => `${x.name || `物品 #${x.id}`} ×${Number(x.count || 0).toLocaleString('zh-CN')}`).join('、')
+}
+
+async function claimTaskItem(activityId: number, taskId: number) {
+  const id = String(accountStore.currentAccountId || '')
+  if (!id)
+    return
+  const res = await restaurantStore.runAction(id, 'claimEventTask', { activityId, taskId }, ['events', 'overview'])
+  if (res.ok)
+    toast.success('已领取活动任务奖励')
+  else
+    toast.error(res.error || '领取失败')
+}
+
+async function claimTierItem(activityId: number, tierId: number) {
+  const id = String(accountStore.currentAccountId || '')
+  if (!id)
+    return
+  const res = await restaurantStore.runAction(id, 'claimEventTier', { activityId, tierId }, ['events', 'overview'])
+  if (res.ok)
+    toast.success('已领取活动进度档位奖励')
+  else
+    toast.error(res.error || '领取失败')
+}
+
+async function claimGrowthTier(activityId: number, tierId: number) {
+  const id = String(accountStore.currentAccountId || '')
+  if (!id)
+    return
+  const res = await restaurantStore.runAction(id, 'claimGrowthFundTier', { activityId, tierId }, ['events', 'overview'])
+  if (res.ok)
+    toast.success('已领取爆单计划档位奖励')
+  else
+    toast.error(res.error || '领取失败')
+}
+
+async function claimInviteTier(activityId: number, tierId: number) {
+  const id = String(accountStore.currentAccountId || '')
+  if (!id)
+    return
+  const res = await restaurantStore.runAction(id, 'claimInviteTier', { activityId, tierId }, ['events', 'overview'])
+  if (res.ok)
+    toast.success('已领取餐厅相聚邀请奖励')
+  else
+    toast.error(res.error || '领取失败')
+}
+
+async function claimAllRestaurantEvents() {
+  const id = String(accountStore.currentAccountId || '')
+  if (!id)
+    return
+  const res = await restaurantStore.claimEvents(id, ['events', 'overview'])
+  if (res.ok)
+    toast.success(res.claimed > 0 ? `已领取 ${res.claimed} 项餐厅活动奖励` : '当前暂无可领奖励')
+  else
+    toast.error(res.error || '活动领奖失败')
+}
 
 async function load() {
   const accountId = String(accountStore.currentAccountId || '')
@@ -90,13 +277,22 @@ async function load() {
   }
   loading.value = true
   try {
-    const { data } = await api.get('/api/activity-center/group', {
-      params: { groupId, scene: props.space === 'ranch' ? 2 : 1 },
-      headers: { 'x-account-id': accountId },
-      skipErrorToast: true,
-    } as any)
+    const reqs: Promise<any>[] = [
+      api.get('/api/activity-center/group', {
+        params: { groupId, scene: props.space === 'restaurant' ? 3 : props.space === 'ranch' ? 2 : 1 },
+        headers: { 'x-account-id': accountId },
+        skipErrorToast: true,
+      } as any),
+    ]
+    if (isRestaurant.value) {
+      reqs.push(loadRestaurantAutoSetting(accountId))
+      if (isOnline.value)
+        reqs.push(restaurantStore.loadPage(accountId, 'events', { silent: true }))
+    }
+    const [groupRes] = await Promise.all(reqs)
     if (seq !== loadSeq)
       return
+    const data = groupRes?.data
     if (!data?.ok)
       throw new Error(getApiErrorMessage(data, '读取活动详情失败'))
     detail.value = data.data || null
@@ -111,7 +307,7 @@ async function load() {
   }
 }
 
-watch(() => [accountStore.currentAccountId, props.activity.id, props.space], () => {
+watch(() => [accountStore.currentAccountId, props.activity.id, props.space, isOnline.value], () => {
   void load()
 }, { immediate: true })
 </script>
@@ -130,12 +326,151 @@ watch(() => [accountStore.currentAccountId, props.activity.id, props.space], () 
       @back="emit('back')"
     />
 
+    <section v-if="isRestaurant" class="feature-surface" aria-label="餐厅活动自动领奖">
+      <div class="activity-auto-bar">
+        <BaseSwitch
+          :model-value="autoClaimRestaurant"
+          label="自动领取餐厅活动奖励"
+          :disabled="!accountStore.currentAccountId || !autoLoaded || autoSaving"
+          @update:model-value="toggleAutoClaimRestaurant"
+        />
+      </div>
+    </section>
+
     <p v-if="error" role="alert" class="feature-error">
       {{ error }}
     </p>
-    <p v-if="loading && !detail" role="status" class="feature-muted">
+    <p v-if="loading && !detail && !hasMatchedRestaurantLive" role="status" class="feature-muted">
       正在读取活动详情…
     </p>
+
+    <template v-if="isRestaurant && hasMatchedRestaurantLive">
+      <section v-for="ev in matchedTaskEvents" :key="`rst-ev-${ev.id}`" class="feature-surface" aria-label="餐厅活动任务与进度">
+        <header class="feature-heading">
+          <div>
+            <h3>活动进度与任务</h3>
+            <p class="feature-muted">
+              累计进度分 {{ ev.tierPoints || 0 }} · 任务 {{ (ev.tasks || []).length }} 项
+            </p>
+          </div>
+          <BaseButton variant="primary" size="sm" :disabled="busy || matchedClaimableCount === 0" @click="claimAllRestaurantEvents">
+            {{ matchedClaimableCount > 0 ? `一键领取 (${matchedClaimableCount})` : '暂无可领' }}
+          </BaseButton>
+        </header>
+
+        <div v-if="(ev.tiers || []).length" class="rst-detail-grid">
+          <article v-for="tier in ev.tiers" :key="tier.tierId" class="rst-detail-card">
+            <div class="rst-detail-card__top">
+              <strong>累计 {{ tier.threshold }} 分</strong>
+              <span class="rst-detail-pill" :class="{ 'is-ready': Number(tier.status) === 2 }">
+                {{ Number(tier.status) === 2 ? '可领取' : Number(tier.status) === 3 ? '已领取' : '未达成' }}
+              </span>
+            </div>
+            <p class="feature-muted">
+              {{ formatRewards(tier.rewards) }}
+            </p>
+            <div v-if="Number(tier.status) === 2" class="rst-detail-card__actions">
+              <BaseButton variant="primary" size="sm" :disabled="busy" @click="claimTierItem(Number(ev.id), Number(tier.tierId))">
+                领取
+              </BaseButton>
+            </div>
+          </article>
+        </div>
+
+        <div v-if="(ev.tasks || []).length" class="rst-detail-grid">
+          <article v-for="task in ev.tasks" :key="task.taskId" class="rst-detail-card">
+            <div class="rst-detail-card__top">
+              <strong>{{ task.desc || `任务 #${task.taskId}` }}</strong>
+              <span class="rst-detail-num">{{ task.progress || 0 }} / {{ task.target || 0 }}</span>
+            </div>
+            <div class="rst-detail-bar">
+              <div
+                class="rst-detail-bar__fill"
+                :style="{ width: `${Number(task.target) > 0 ? Math.min(100, (Number(task.progress || 0) / Number(task.target)) * 100) : 0}%` }"
+              />
+            </div>
+            <div class="rst-detail-card__foot">
+              <p class="feature-muted min-w-0 flex-1 truncate">
+                {{ formatRewards(task.rewards) }}
+              </p>
+              <BaseButton v-if="Number(task.status) === 2" variant="primary" size="sm" :disabled="busy" @click="claimTaskItem(Number(ev.id), Number(task.taskId))">
+                领取
+              </BaseButton>
+              <span v-else class="rst-detail-pill">
+                {{ Number(task.status) === 3 ? '已领取' : '进行中' }}
+              </span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section v-for="fund in matchedGrowthFunds" :key="`rst-gf-${fund.id}`" class="feature-surface" aria-label="爆单计划档位">
+        <header class="feature-heading">
+          <div>
+            <h3>{{ fund.name || '爆单计划' }}</h3>
+            <p class="feature-muted">
+              {{ fund.unlocked ? '已解锁进阶奖励' : '免费档位达成后可直接领取' }}
+            </p>
+          </div>
+          <BaseButton variant="primary" size="sm" :disabled="busy || matchedClaimableCount === 0" @click="claimAllRestaurantEvents">
+            {{ matchedClaimableCount > 0 ? `一键领取 (${matchedClaimableCount})` : '暂无可领' }}
+          </BaseButton>
+        </header>
+        <div class="rst-detail-grid">
+          <article v-for="tier in fund.tiers" :key="tier.tierId" class="rst-detail-card">
+            <div class="rst-detail-card__top">
+              <strong>档位 {{ tier.tierId }}</strong>
+              <span class="rst-detail-pill" :class="{ 'is-ready': tier.claimable }">
+                {{ tier.claimable ? '可领取' : Number(tier.state) === 3 ? '已领取' : '未达成' }}
+              </span>
+            </div>
+            <p class="feature-muted">
+              免费：{{ formatRewards(tier.freeRewards) }}
+            </p>
+            <p v-if="(tier.rewards || []).length" class="feature-muted">
+              进阶：{{ formatRewards(tier.rewards) }}
+            </p>
+            <div v-if="tier.claimable" class="rst-detail-card__actions">
+              <BaseButton variant="primary" size="sm" :disabled="busy" @click="claimGrowthTier(Number(fund.id), Number(tier.tierId))">
+                领取
+              </BaseButton>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section v-for="ig in matchedInviteEvents" :key="`rst-ig-${ig.id}`" class="feature-surface" aria-label="餐厅相聚邀请档位">
+        <header class="feature-heading">
+          <div>
+            <h3>{{ ig.name || '餐厅相聚' }}</h3>
+            <p class="feature-muted">
+              有效邀请 {{ ig.validInvites || 0 }} 人
+            </p>
+          </div>
+          <BaseButton variant="primary" size="sm" :disabled="busy || matchedClaimableCount === 0" @click="claimAllRestaurantEvents">
+            {{ matchedClaimableCount > 0 ? `一键领取 (${matchedClaimableCount})` : '暂无可领' }}
+          </BaseButton>
+        </header>
+        <div class="rst-detail-grid">
+          <article v-for="tier in ig.tiers" :key="tier.tierId" class="rst-detail-card">
+            <div class="rst-detail-card__top">
+              <strong>邀请 {{ tier.requiredInvites }} 人</strong>
+              <span class="rst-detail-pill" :class="{ 'is-ready': tier.claimable }">
+                {{ tier.claimable ? '可领取' : Number(tier.status) === 2 ? '已领取' : '未达成' }}
+              </span>
+            </div>
+            <p class="feature-muted">
+              {{ formatRewards(tier.rewards) }}
+            </p>
+            <div v-if="tier.claimable" class="rst-detail-card__actions">
+              <BaseButton variant="primary" size="sm" :disabled="busy" @click="claimInviteTier(Number(ig.id), Number(tier.tierId))">
+                领取
+              </BaseButton>
+            </div>
+          </article>
+        </div>
+      </section>
+    </template>
 
     <section v-if="showcaseItems.length" class="feature-surface" aria-label="本期奖励与持有情况">
       <header class="feature-heading">
@@ -218,6 +553,99 @@ watch(() => [accountStore.currentAccountId, props.activity.id, props.space], () 
 </template>
 
 <style scoped>
+.activity-auto-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ui-bg-soft) 60%, var(--ui-surface-solid));
+}
+
+.activity-auto-bar :deep(.base-switch) {
+  width: 100%;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.activity-auto-bar :deep(.base-switch__label) {
+  text-align: left;
+  font-weight: 600;
+}
+
+.rst-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.rst-detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  background: var(--ui-surface-soft);
+  min-width: 0;
+}
+
+.rst-detail-card__top,
+.rst-detail-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--ui-ink);
+}
+
+.rst-detail-card__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.rst-detail-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ui-bg-soft);
+  color: var(--ui-muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rst-detail-pill.is-ready {
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+}
+
+.rst-detail-num {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rst-detail-bar {
+  height: 6px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--progress-track);
+}
+
+.rst-detail-bar__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--progress-fill);
+}
+
 .showcase-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
@@ -323,5 +751,17 @@ watch(() => [accountStore.currentAccountId, props.activity.id, props.space], () 
   font-size: 12.5px;
   color: var(--ui-muted);
   line-height: 1.6;
+}
+
+@media (max-width: 1199px) {
+  .rst-detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .rst-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

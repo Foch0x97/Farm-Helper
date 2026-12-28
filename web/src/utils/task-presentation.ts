@@ -24,7 +24,8 @@ const descriptions: Record<string, ScheduledTaskDescription> = {
   'worker/fertilizer_immediate_after_save': { label: '保存后检查化肥', description: '应用新配置后检查化肥余量。', category: 'game' },
   'worker/automation_resume': { label: '恢复自动任务', description: '到达设置的恢复时间后继续自动任务。', category: 'game' },
   'worker/status_sync': { label: '面板数据更新', description: '更新当前账号在面板上的状态和统计。', category: 'maintenance' },
-  'worker/unified_next_tick': { label: '巡查时间安排', description: '根据到期时间安排农场、好友和牧场巡查。', category: 'maintenance' },
+  'worker/unified_next_tick': { label: '巡查时间安排', description: '根据到期时间安排农场、好友、牧场与餐厅巡查。', category: 'maintenance' },
+  'restaurant/restaurant_patrol': { label: '餐厅自动巡查', description: '按当前配置处理上菜结账、补货、研发、偷师、任务与装修。', category: 'game' },
   'travel-auto/travel_initial': { label: '宠物旅行首次巡查', description: '登录后延时检查宠物旅行与川蜀纪行状态。', category: 'game' },
   'travel-auto/travel_interval': { label: '宠物旅行自动巡查', description: '定时检查宠物旅行、来信、结算、集卡与川蜀纪行奖励。', category: 'game' },
   'worker/close_friend_initial': { label: '密友自动首次巡查', description: '登录后延时检查密友奖励与选定好友互动道具。', category: 'game' },
@@ -40,9 +41,11 @@ export function scheduledTaskTime(value: unknown): string {
   return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(at))
 }
 
-export function taskMatchesSpace(namespace: string, name: string, space: 'farm' | 'ranch'): boolean {
+export function taskMatchesSpace(namespace: string, name: string, space: 'farm' | 'ranch' | 'restaurant'): boolean {
   if (namespace.startsWith('ranch') || name.startsWith('ranch_'))
     return space === 'ranch'
+  if (namespace.startsWith('restaurant') || name.startsWith('restaurant_'))
+    return space === 'restaurant'
   if (['farm', 'friend', 'friend-pet-sync', 'friend-pet-cache', 'task', 'travel-auto'].includes(namespace))
     return space === 'farm'
   if (namespace === 'worker' && ['farm_reward_notify', 'daily_routine_interval', 'pet_auto_feed', 'mystery_shop_interval', 'rare_shop_interval', 'fertilizer_immediate_after_save', 'close_friend_initial', 'close_friend_interval'].includes(name))

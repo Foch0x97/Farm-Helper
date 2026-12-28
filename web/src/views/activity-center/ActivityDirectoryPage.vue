@@ -10,7 +10,7 @@ import { useAccountStore } from '@/stores/account'
 import { normalizeActivityDirectory, useActivityCenterStore } from '@/stores/activity-center'
 import { useActivityClock } from './useActivityClock'
 
-const props = withDefaults(defineProps<{ space?: 'farm' | 'ranch' }>(), { space: 'farm' })
+const props = withDefaults(defineProps<{ space?: 'farm' | 'ranch' | 'restaurant' }>(), { space: 'farm' })
 const emit = defineEmits<{
   back: []
   open: [activity: ActivityDirectoryItemDto, icon?: string]
@@ -21,19 +21,21 @@ const activityStore = useActivityCenterStore()
 const { currentAccountId } = storeToRefs(accountStore)
 const { activities: farmActivities, season, shop, solarTerms, constellation, loading: farmLoading, error: farmError, loadedAccountId: farmLoadedAccountId, serverClockOffset: farmClockOffset } = storeToRefs(activityStore)
 const { serverNow: farmNow } = useActivityClock()
-const ranchDirectory = ref<ActivityDirectoryItemDto[]>([])
-const ranchLoading = ref(false)
-const ranchError = ref('')
-const ranchLoadedAccountId = ref('')
-const ranchClockOffset = ref(0)
+const scopedDirectory = ref<ActivityDirectoryItemDto[]>([])
+const scopedLoading = ref(false)
+const scopedError = ref('')
+const scopedLoadedAccountId = ref('')
+const scopedClockOffset = ref(0)
 let directorySequence = 0
-const activities = computed(() => props.space === 'ranch' ? ranchDirectory.value : farmActivities.value)
-const loading = computed(() => props.space === 'ranch' ? ranchLoading.value : farmLoading.value)
-const error = computed(() => props.space === 'ranch' ? ranchError.value : farmError.value)
-const loadedAccountId = computed(() => props.space === 'ranch' ? ranchLoadedAccountId.value : farmLoadedAccountId.value)
-const serverNow = computed(() => props.space === 'ranch' ? farmNow.value - farmClockOffset.value + ranchClockOffset.value : farmNow.value)
+const isScopedSpace = computed(() => props.space === 'ranch' || props.space === 'restaurant')
+const activities = computed(() => isScopedSpace.value ? scopedDirectory.value : farmActivities.value)
+const loading = computed(() => isScopedSpace.value ? scopedLoading.value : farmLoading.value)
+const error = computed(() => isScopedSpace.value ? scopedError.value : farmError.value)
+const loadedAccountId = computed(() => isScopedSpace.value ? scopedLoadedAccountId.value : farmLoadedAccountId.value)
+const serverNow = computed(() => isScopedSpace.value ? farmNow.value - farmClockOffset.value + scopedClockOffset.value : farmNow.value)
 
 type ActivityStatus = 'active' | 'upcoming' | 'ended'
+type ActivitySpace = 'farm' | 'ranch' | 'restaurant'
 
 interface ArchivedActivity {
   name: string
@@ -41,7 +43,7 @@ interface ArchivedActivity {
   startTime?: number
   endTime?: number
   icon?: string
-  space?: 'ranch'
+  space?: ActivitySpace
 }
 
 const archivedActivities: ArchivedActivity[] = [
@@ -156,7 +158,13 @@ const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
   day: '2-digit',
 })
 
-const accountDataLoaded = computed(() => !!currentAccountId.value && loadedAccountId.value === String(currentAccountId.value))
+const accountDataLoaded = computed(() => {
+  if (!currentAccountId.value)
+    return false
+  return isScopedSpace.value
+    ? loadedAccountId.value === `${props.space}:${String(currentAccountId.value)}`
+    : loadedAccountId.value === String(currentAccountId.value)
+})
 const stellarDetailEntry = computed<ActivityDirectoryItemDto | null>(() => {
   if (props.space !== 'farm' || !(season.value || shop.value || constellation.value || solarTerms.value))
     return null
@@ -178,8 +186,27 @@ function isInternalTestActivity(activity: ActivityDirectoryItemDto) {
   return /服务器.*测试|测试活动/.test(name)
 }
 
+const RANCH_ID_PREFIXES = ['2026111700', '2026111702', '2026111703', '2026111704', '2026111705', '20261226']
+const RESTAURANT_ID_PREFIXES = ['20261228', '20261229', '20261230', '20261231']
+
+function classifyActivitySpace(activity: ActivityDirectoryItemDto): ActivitySpace {
+  const ids = [activity.id, ...(activity.activityIds || [])]
+  const name = String(activity.name || '').trim()
+  if (ids.some(id => RESTAURANT_ID_PREFIXES.some(prefix => id.startsWith(prefix))) || /餐厅|开业大吉|爆单计划|新手红包|美食节|厨神/.test(name))
+    return 'restaurant'
+  if (ids.some(id => RANCH_ID_PREFIXES.some(prefix => id.startsWith(prefix))) || /牧场|牧歌/.test(name))
+    return 'ranch'
+  return 'farm'
+}
+
 const displayActivities = computed<ActivityDirectoryItemDto[]>(() => {
-  const entries = activities.value.filter(activity => !archivedActivity(activity) && !isInternalTestActivity(activity))
+  const entries = activities.value.filter((activity) => {
+    if (archivedActivity(activity) || isInternalTestActivity(activity))
+      return false
+    if (props.space === 'farm')
+      return classifyActivitySpace(activity) === 'farm'
+    return true
+  })
   const stellar = stellarDetailEntry.value
   if (stellar) {
     const match = entries.findIndex(item => item.activityIds.includes(stellar.id))
@@ -229,43 +256,46 @@ function accountId() {
   return String(currentAccountId.value || '')
 }
 async function load(force = false) {
-  if (props.space === 'ranch') {
+  if (isScopedSpace.value) {
     const id = accountId()
+    const space = props.space
     const version = ++directorySequence
-    if (ranchLoadedAccountId.value !== id)
-      ranchDirectory.value = []
-    ranchError.value = ''
-    ranchLoading.value = !!id
+    if (scopedLoadedAccountId.value !== `${space}:${id}`)
+      scopedDirectory.value = []
+    scopedError.value = ''
+    scopedLoading.value = !!id
     if (!id) {
-      ranchLoadedAccountId.value = ''
+      scopedLoadedAccountId.value = ''
       return false
     }
+    const endpoint = space === 'restaurant' ? '/api/activity-center/restaurant-activities' : '/api/activity-center/ranch-activities'
+    const fallbackError = space === 'restaurant' ? '读取餐厅活动失败' : '读取牧场活动失败'
     try {
-      const response = await api.get('/api/activity-center/ranch-activities', { headers: { 'x-account-id': id }, skipErrorToast: true } as any)
-      if (version !== directorySequence || id !== accountId())
+      const response = await api.get(endpoint, { headers: { 'x-account-id': id }, skipErrorToast: true } as any)
+      if (version !== directorySequence || id !== accountId() || space !== props.space)
         return false
       if (!response.data?.ok)
-        throw new Error(response.data?.error || '读取牧场活动失败')
-      ranchDirectory.value = normalizeActivityDirectory(response.data.data.activities)
-      ranchClockOffset.value = response.data.data.serverTime * 1000 - Date.now()
-      ranchLoadedAccountId.value = id
+        throw new Error(response.data?.error || fallbackError)
+      scopedDirectory.value = normalizeActivityDirectory(response.data.data.activities)
+      scopedClockOffset.value = response.data.data.serverTime * 1000 - Date.now()
+      scopedLoadedAccountId.value = `${space}:${id}`
       return true
     }
     catch (cause: any) {
-      if (version === directorySequence && id === accountId())
-        ranchError.value = cause?.message || '读取牧场活动失败'
+      if (version === directorySequence && id === accountId() && space === props.space)
+        scopedError.value = cause?.message || fallbackError
       return false
     }
     finally {
-      if (version === directorySequence && id === accountId())
-        ranchLoading.value = false
+      if (version === directorySequence && id === accountId() && space === props.space)
+        scopedLoading.value = false
     }
   }
   return force ? activityStore.refresh(accountId()) : activityStore.lazyLoad(accountId())
 }
 
-watch(currentAccountId, () => {
-  if (props.space === 'ranch')
+watch([currentAccountId, () => props.space], () => {
+  if (isScopedSpace.value)
     void load(true)
 }, { immediate: true })
 onUnmounted(() => directorySequence++)
@@ -298,6 +328,8 @@ const LONG_TERM_MS = 365 * 24 * 60 * 60 * 1000
  * 目录里的日期只是全局开放期，不代表账号有资格，所以不和限时活动混排，也不显示“进行中”。
  */
 function isStandingActivity(activity: ActivityDirectoryItemDto) {
+  if (props.space === 'restaurant')
+    return false
   if (activityStatus(activity) === 'ended')
     return false
   if (isNewbieActivity(activity) || isUndatedStellar(activity))
@@ -423,6 +455,11 @@ const ACTIVITY_ICON_OVERRIDES: Array<{ ids?: string[], names?: string[], keyword
   { names: ['千星游记'], keywords: ['千星'], gameplayKey: 'stellar', icon: '/activity-center/stellar/star-sand.png' },
   { names: ['川蜀纪行'], keywords: ['川蜀'], icon: '/activity-assets/chuanshu/journey-icon.png' },
   { names: ['牧歌初启'], keywords: ['牧歌'], icon: '/activity-assets/muge/icon.png' },
+  { names: ['开业大吉'], keywords: ['开业大吉'], icon: '/nav-icons/restaurant-home.svg' },
+  { names: ['餐厅相聚'], keywords: ['餐厅相聚', '餐厅'], icon: '/nav-icons/restaurant-hall.svg' },
+  { names: ['爆单计划'], keywords: ['爆单'], icon: '/nav-icons/farm-activity.svg' },
+  { names: ['年度报告'], keywords: ['年度报告'], icon: '/nav-icons/farm-book.svg' },
+  { names: ['新手红包'], keywords: ['新手红包'], icon: '/nav-icons/farm-activity.svg' },
   { names: ['以薯换福'], keywords: ['以薯换福', '红薯'], icon: '/activity-assets/maple-market/entry.png' },
   { names: ['奶茶热销中'], keywords: ['奶茶'], icon: '/activity-assets/milk-tea/logo.png' },
   { names: ['萌宠日记'], keywords: ['萌宠日记'], icon: '/activity-assets/archive/pet-diary.png' },

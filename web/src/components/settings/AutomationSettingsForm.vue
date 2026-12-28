@@ -45,10 +45,11 @@ export type AutomationSettingsFormModel = Pick<
 
 type FarmModuleKey = 'farm' | 'social' | 'pet'
 type RanchModuleKey = 'ranch-farm' | 'ranch-friends'
+type RestaurantModuleKey = 'restaurant-core'
 type ModuleTone = 'green' | 'amber' | 'teal' | 'blue' | 'violet'
 
 interface WorkbenchModule {
-  key: FarmModuleKey | RanchModuleKey
+  key: FarmModuleKey | RanchModuleKey | RestaurantModuleKey
   title: string
   subtitle: string
   icon: string
@@ -60,6 +61,7 @@ interface WorkbenchModule {
 
 const props = withDefaults(defineProps<{
   inRanch?: boolean
+  inRestaurant?: boolean
   panel?: 'automation' | 'strategy'
   /** 页面级统一保存时隐藏表单自带的底部按钮。 */
   hideSave?: boolean
@@ -72,9 +74,9 @@ const props = withDefaults(defineProps<{
   savingAll?: boolean
   canSaveAll?: boolean
   harvestLinkSummary?: { text: string, active: boolean }
-  fertilizerLandTypeOptions: Array<{ label: string, value: string }>
-  fertilizerOptions: Array<{ label: string, value: string }>
-}>(), { inRanch: false, panel: 'automation', ranchAnimalOptions: () => [], accountId: '', connected: false, savingAll: false, canSaveAll: false, harvestLinkSummary: () => ({ text: '账号关联', active: false }) })
+  fertilizerLandTypeOptions?: Array<{ label: string, value: string }>
+  fertilizerOptions?: Array<{ label: string, value: string }>
+}>(), { inRanch: false, inRestaurant: false, panel: 'automation', ranchAnimalOptions: () => [], accountId: '', connected: false, savingAll: false, canSaveAll: false, harvestLinkSummary: () => ({ text: '账号关联', active: false }), fertilizerLandTypeOptions: () => [], fertilizerOptions: () => [] })
 
 const emit = defineEmits<{
   save: []
@@ -183,6 +185,33 @@ const legacyRanchSectionMap: Record<string, RanchModuleKey> = {
 }
 const activeFarmModule = shallowRef<FarmModuleKey>('farm')
 const activeRanchModule = shallowRef<RanchModuleKey>('ranch-farm')
+const activeRestaurantModule = shallowRef<RestaurantModuleKey>('restaurant-core')
+
+const restaurantDailySwitches = [
+  ['restaurant_auto_orders', '自动上菜与结账'],
+  ['restaurant_auto_restock', '低库存自动补货'],
+  ['restaurant_auto_tasks', '自动领取餐厅任务'],
+  ['restaurant_auto_daily_gift', '自动领每日免费礼包'],
+] as const
+
+const restaurantRecipeStudySwitches = [
+  ['restaurant_auto_study', '自动派遣偷师与召回'],
+  ['restaurant_auto_use_takeout', '自动使用外卖道具'],
+  ['restaurant_auto_research', '自动研发菜品（美食金币）'],
+] as const
+
+const restaurantStaffBuildSwitches = [
+  ['restaurant_auto_staff_claim', '自动领取兼职工资'],
+  ['restaurant_auto_hire', '自动雇佣空闲员工（金币）'],
+  ['restaurant_auto_build', '自动摆放桌椅与扩建升级（美食金币）'],
+  ['restaurant_auto_skin', '自动装备最高分家具皮肤'],
+] as const
+
+const restaurantAllSwitches = [
+  ...restaurantDailySwitches,
+  ...restaurantRecipeStudySwitches,
+  ...restaurantStaffBuildSwitches,
+] as const
 
 const route = useRoute()
 const router = useRouter()
@@ -206,8 +235,10 @@ watch(
   { immediate: true },
 )
 
-function selectModule(key: FarmModuleKey | RanchModuleKey) {
-  if (props.inRanch)
+function selectModule(key: FarmModuleKey | RanchModuleKey | RestaurantModuleKey) {
+  if (props.inRestaurant)
+    activeRestaurantModule.value = key as RestaurantModuleKey
+  else if (props.inRanch)
     activeRanchModule.value = key as RanchModuleKey
   else
     activeFarmModule.value = key as FarmModuleKey
@@ -568,9 +599,48 @@ const ranchModules = computed<WorkbenchModule[]>(() => [
   },
 ])
 
-const visibleModules = computed(() => props.inRanch ? ranchModules.value : farmModules.value)
-const activeModuleKey = computed<FarmModuleKey | RanchModuleKey>({
-  get: () => props.inRanch ? activeRanchModule.value : activeFarmModule.value,
+const restaurantDailySummary = computed(() => {
+  const on = countEnabled(restaurantDailySwitches.map(([k]) => settings.value.automation[k]))
+  return { text: `${on}/${restaurantDailySwitches.length}`, active: on > 0 }
+})
+
+const restaurantRecipeStudySummary = computed(() => {
+  const on = countEnabled(restaurantRecipeStudySwitches.map(([k]) => settings.value.automation[k]))
+  return { text: `${on}/${restaurantRecipeStudySwitches.length}`, active: on > 0 }
+})
+
+const restaurantStaffBuildSummary = computed(() => {
+  const on = countEnabled(restaurantStaffBuildSwitches.map(([k]) => settings.value.automation[k]))
+  return { text: `${on}/${restaurantStaffBuildSwitches.length}`, active: on > 0 }
+})
+
+const restaurantTabSummary = computed(() => {
+  const on = countEnabled(restaurantAllSwitches.map(([k]) => settings.value.automation[k]))
+  return { text: `${on}/${restaurantAllSwitches.length}`, active: on > 0 }
+})
+
+const restaurantModules = computed<WorkbenchModule[]>(() => [
+  {
+    key: 'restaurant-core',
+    title: '餐厅托管',
+    subtitle: '上菜补货、任务福利、研发偷师与员工装修',
+    icon: 'i-carbon-restaurant',
+    iconImg: '/nav-icons/restaurant-hall.svg',
+    tone: 'green',
+    summary: restaurantTabSummary.value.text,
+    active: restaurantTabSummary.value.active,
+  },
+])
+
+const visibleModules = computed(() => (
+  props.inRestaurant
+    ? restaurantModules.value
+    : props.inRanch
+      ? ranchModules.value
+      : farmModules.value
+))
+const activeModuleKey = computed<FarmModuleKey | RanchModuleKey | RestaurantModuleKey>({
+  get: () => props.inRestaurant ? activeRestaurantModule.value : props.inRanch ? activeRanchModule.value : activeFarmModule.value,
   set: (key) => { selectModule(key) },
 })
 
@@ -703,8 +773,95 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
         :aria-labelledby="`auto-tab-${currentModule.key}`"
         class="auto-grid-3"
       >
+        <!-- ==================== 餐厅模块（与农牧场完全统一的 3 列均衡卡片） ==================== -->
+        <template v-if="inRestaurant">
+          <!-- 列 1：日常经营 -->
+          <section class="auto-section farm-card">
+            <header class="auto-section__head">
+              <div class="auto-section__identity">
+                <span class="auto-card__icon auto-card__icon--green" aria-hidden="true">
+                  <span class="i-carbon-restaurant" />
+                </span>
+                <h4 class="auto-section__title">日常经营</h4>
+              </div>
+              <span class="auto-pill" :class="{ 'is-active': restaurantDailySummary.active }">
+                {{ restaurantDailySummary.text }}
+              </span>
+            </header>
+            <div class="auto-section__body">
+              <section class="auto-group auto-group--first">
+                <div class="auto-group__title">零消耗日常与领奖</div>
+                <div class="auto-toggle-stack">
+                  <div v-for="[key, label] in restaurantDailySwitches" :key="key" class="auto-switch-item">
+                    <BaseSwitch v-model="settings.automation[key]" :label="label" />
+                  </div>
+                </div>
+                <p class="auto-meta">
+                  补货阈值与巡查间隔在「策略设置」中调整；餐厅任务自动按分享倍率领取，限时餐厅活动自动领奖请在「餐厅活动」对应详情页顶部开启。
+                </p>
+              </section>
+            </div>
+          </section>
+
+          <!-- 列 2：菜谱与偷师 -->
+          <section class="auto-section farm-card">
+            <header class="auto-section__head">
+              <div class="auto-section__identity">
+                <span class="auto-card__icon auto-card__icon--blue" aria-hidden="true">
+                  <span class="i-carbon-chemistry" />
+                </span>
+                <h4 class="auto-section__title">菜谱与偷师</h4>
+              </div>
+              <span class="auto-pill" :class="{ 'is-active': restaurantRecipeStudySummary.active }">
+                {{ restaurantRecipeStudySummary.text }}
+              </span>
+            </header>
+            <div class="auto-section__body">
+              <section class="auto-group auto-group--first">
+                <div class="auto-group__title">研发、偷师与外卖</div>
+                <div class="auto-toggle-stack">
+                  <div v-for="[key, label] in restaurantRecipeStudySwitches" :key="key" class="auto-switch-item">
+                    <BaseSwitch v-model="settings.automation[key]" :label="label" />
+                  </div>
+                </div>
+                <p class="auto-meta">
+                  自动研发与使用外卖道具涉及资源或道具消耗，默认关闭，按需开启；偷师空闲时自动派遣并在结业后自动召回。
+                </p>
+              </section>
+            </div>
+          </section>
+
+          <!-- 列 3：员工与装修 -->
+          <section class="auto-section farm-card">
+            <header class="auto-section__head">
+              <div class="auto-section__identity">
+                <span class="auto-card__icon auto-card__icon--amber" aria-hidden="true">
+                  <span class="i-carbon-events" />
+                </span>
+                <h4 class="auto-section__title">员工与装修</h4>
+              </div>
+              <span class="auto-pill" :class="{ 'is-active': restaurantStaffBuildSummary.active }">
+                {{ restaurantStaffBuildSummary.text }}
+              </span>
+            </header>
+            <div class="auto-section__body">
+              <section class="auto-group auto-group--first">
+                <div class="auto-group__title">兼职工资与建设推进</div>
+                <div class="auto-toggle-stack">
+                  <div v-for="[key, label] in restaurantStaffBuildSwitches" :key="key" class="auto-switch-item">
+                    <BaseSwitch v-model="settings.automation[key]" :label="label" />
+                  </div>
+                </div>
+                <p class="auto-meta">
+                  自动领取兼职工资默认开启；雇佣员工与扩建/升级家具需消耗金币或美食金币，默认关闭。
+                </p>
+              </section>
+            </div>
+          </section>
+        </template>
+
         <!-- ==================== 牧场模块（2 类：牧场托管 / 牧场好友，均采用 3 列均衡卡片） ==================== -->
-        <template v-if="inRanch">
+        <template v-else-if="inRanch">
           <template v-if="activeRanchModule === 'ranch-farm'">
             <!-- 列 1：日常牧场 -->
             <section class="auto-section farm-card">

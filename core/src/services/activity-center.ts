@@ -288,7 +288,79 @@ async function settleRequest(operation: () => Promise<any>): Promise<SettledEntr
     }
 }
 
-function buildActivityDirectory(windows: any[], season: any, shop: any, solarTerms: any, constellation: any) {
+type ActivitySpace = 'farm' | 'ranch' | 'restaurant';
+const SCENE_ID_TO_SPACE: Record<number, ActivitySpace> = { 1: 'farm', 2: 'ranch', 3: 'restaurant' };
+const liveActivitySpaceHints = new Map<string, ActivitySpace>();
+const RANCH_ACTIVITY_ID_PREFIXES = ['2026111700', '2026111702', '2026111703', '2026111704', '2026111705', '20261226'];
+const RESTAURANT_ACTIVITY_ID_PREFIXES = ['20261228', '20261229', '20261230', '20261231'];
+const RANCH_ACTIVITY_NAME_RE = /牧场|牧歌/;
+const RESTAURANT_ACTIVITY_NAME_RE = /餐厅|开业大吉|爆单计划|新手红包|美食节|厨神/;
+
+function classifyActivitySpace(
+    entry: { id?: string; activityIds?: string[]; name?: string },
+    sceneHints: ReadonlyMap<string, ActivitySpace> = liveActivitySpaceHints,
+): ActivitySpace {
+    const ids = Array.from(new Set([
+        String(entry?.id || '').trim(),
+        ...(Array.isArray(entry?.activityIds) ? entry.activityIds.map(id => String(id || '').trim()) : []),
+    ].filter(Boolean)));
+    for (const id of ids) {
+        const hinted = sceneHints.get(id);
+        if (hinted) return hinted;
+    }
+    const name = String(entry?.name || '').trim();
+    if (ids.some(id => RESTAURANT_ACTIVITY_ID_PREFIXES.some(prefix => id.startsWith(prefix))) || RESTAURANT_ACTIVITY_NAME_RE.test(name)) {
+        return 'restaurant';
+    }
+    if (ids.some(id => RANCH_ACTIVITY_ID_PREFIXES.some(prefix => id.startsWith(prefix))) || RANCH_ACTIVITY_NAME_RE.test(name)) {
+        return 'ranch';
+    }
+    return 'farm';
+}
+
+function recordSceneActivityHints(activities: any[], space: ActivitySpace): any[] {
+    const flattened = (Array.isArray(activities) ? activities : []).flatMap((group: any) => [group, ...(Array.isArray(group?.children) ? group.children : [])]);
+    const windows: any[] = [];
+    for (const entry of flattened) {
+        const id = int64String(entry?.activity?.activity_id);
+        if (!id || id === '0') continue;
+        liveActivitySpaceHints.set(id, space);
+        windows.push({
+            id,
+            name: bytesToText(entry?.activity?.name),
+            beginTime: int64Number(entry?.activity?.begin_time),
+            endTime: int64Number(entry?.activity?.end_time),
+        });
+    }
+    return windows;
+}
+
+function decodeGlobalActivityWindows(reply: any): any[] {
+    return (Array.isArray(reply?.activity_windows) ? reply.activity_windows : [])
+        .map((row: any) => ({
+            id: int64String(row?.id),
+            name: bytesToText(row?.name),
+            beginTime: int64Number(row?.begin_time),
+            endTime: int64Number(row?.end_time),
+        }))
+        .filter((row: any) => row.id && row.id !== '0');
+}
+
+function mergeSceneAndGlobalWindows(sceneWindows: any[], globalWindows: any[], space: ActivitySpace): any[] {
+    const merged = new Map<string, any>();
+    for (const win of sceneWindows) {
+        if (win?.id) merged.set(win.id, win);
+    }
+    for (const win of globalWindows) {
+        if (!win?.id || merged.has(win.id)) continue;
+        if (classifyActivitySpace(win) === space) {
+            merged.set(win.id, win);
+        }
+    }
+    return Array.from(merged.values());
+}
+
+function buildActivityDirectory(windows: any[], season: any, shop: any, solarTerms: any, constellation: any, spaceFilter?: ActivitySpace) {
     const gameplayBindings = buildActivityGameplayBindings({ season, shop, solarTerms, constellation });
     const groups: any[] = [];
     for (const window of windows) {
@@ -322,12 +394,13 @@ function buildActivityDirectory(windows: any[], season: any, shop: any, solarTer
             activityIds: [id],
         });
     }
-    return groups.map(group => ({
+    const built = groups.map(group => ({
         ...group,
         instanceId: shareRewardInstances.find(entry => group.activityIds.includes(entry.activityId))?.activityId || null,
         name: group.activityIds.some((id: string) => ['2026090100', '2026090101', '2026090102', '2026090103'].includes(id)) ? '萌宠成长日记' : group.name,
         ...resolveActivityGameplays(group.activityIds, gameplayBindings),
     }));
+    return spaceFilter ? built.filter(entry => classifyActivitySpace(entry) === spaceFilter) : built;
 }
 
 async function buildActivityCenterSnapshot(shopOverride: any = null) {
@@ -357,7 +430,7 @@ async function buildActivityCenterSnapshot(shopOverride: any = null) {
     const activityWindows = settledValue(activityListResult) || [];
     return {
         serverTime: getServerTimeSec(),
-        activities: buildActivityDirectory(activityWindows, season, shop, solarTerms, constellation),
+        activities: buildActivityDirectory(activityWindows, season, shop, solarTerms, constellation, 'farm'),
         season,
         constellation,
         shop,
@@ -392,16 +465,40 @@ function getActivityCenterSnapshot(shopOverride: any = null) {
     return request;
 }
 
+async function getSceneActivityDirectorySnapshot(gameSceneId: 2 | 3) {
+    const space = SCENE_ID_TO_SPACE[gameSceneId] || 'farm';
+    let sceneWindows: any[] = [];
+    let globalWindows: any[] = [];
+    try {
+        const body = types.ActivityListRequest.encode({ game_scene_id: gameSceneId }).finish();
+        const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'List', body);
+        const reply = types.ActivityListReply.decode(response.body);
+        sceneWindows = recordSceneActivityHints(reply?.activities, space);
+        globalWindows = decodeGlobalActivityWindows(reply);
+    } catch (error) {
+        if (gameSceneId === 2) throw error;
+        // 餐厅场景列表若暂未开启则回退公共时间目录按餐厅规则筛选
+    }
+    if (globalWindows.length === 0) {
+        try {
+            globalWindows = Array.from(await getActivityWindows());
+        } catch {
+            globalWindows = [];
+        }
+    }
+    const mergedWindows = mergeSceneAndGlobalWindows(sceneWindows, globalWindows, space);
+    return {
+        serverTime: getServerTimeSec(),
+        activities: buildActivityDirectory(mergedWindows, null, null, null, null, space),
+    };
+}
+
 async function getRanchActivityDirectorySnapshot() {
-    const body = types.ActivityListRequest.encode({ game_scene_id: 2 }).finish();
-    const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'List', body);
-    const reply = types.ActivityListReply.decode(response.body);
-    // all_activities 是两边共用的时间目录；牧场只展示场景 2 实际下发的活动组。
-    const windows = reply.activities.flatMap((group: any) => [group, ...group.children]).map((entry: any) => ({
-        id: String(entry.activity.activity_id), name: entry.activity.name,
-        beginTime: int64Number(entry.activity.begin_time), endTime: int64Number(entry.activity.end_time),
-    }));
-    return { serverTime: getServerTimeSec(), activities: buildActivityDirectory(windows, null, null, null, null) };
+    return getSceneActivityDirectorySnapshot(2);
+}
+
+async function getRestaurantActivityDirectorySnapshot() {
+    return getSceneActivityDirectorySnapshot(3);
 }
 
 const SNOW_HEARTH_ITEM_IDS = [
@@ -470,12 +567,19 @@ function findMatchingActivityGroup(activities: any[], targetId: string): any | n
 
 async function getActivityGroupDetail(groupIdInput: string, gameSceneIdInput = 1) {
     const groupId = positiveDecimal(String(groupIdInput || '').trim(), 'ACTIVITY_INVALID_ID', '活动 ID');
-    const gameSceneId = Number(gameSceneIdInput) === 2 ? 2 : 1;
-    const listBody = types.ActivityListRequest.encode({ game_scene_id: gameSceneId }).finish();
-    const listResponse = await sendMsgAsync('gamepb.activitypb.ActivityService', 'List', listBody);
-    const listReply = types.ActivityListReply.decode(listResponse.body);
-    const activities = Array.isArray(listReply?.activities) ? listReply.activities : [];
-    const windows = Array.isArray(listReply?.activity_windows) ? listReply.activity_windows : [];
+    const parsedScene = Number(gameSceneIdInput);
+    const gameSceneId = parsedScene === 3 ? 3 : parsedScene === 2 ? 2 : 1;
+    let activities: any[] = [];
+    let windows: any[] = [];
+    try {
+        const listBody = types.ActivityListRequest.encode({ game_scene_id: gameSceneId }).finish();
+        const listResponse = await sendMsgAsync('gamepb.activitypb.ActivityService', 'List', listBody);
+        const listReply = types.ActivityListReply.decode(listResponse.body);
+        activities = Array.isArray(listReply?.activities) ? listReply.activities : [];
+        windows = Array.isArray(listReply?.activity_windows) ? listReply.activity_windows : [];
+    } catch {
+        // 场景列表不可用时回退 GetGroup 与已缓存时间窗口。
+    }
 
     let matched = findMatchingActivityGroup(activities, groupId);
     if (!matched) {
@@ -557,7 +661,7 @@ async function getActivityDirectorySnapshot() {
     const activityWindows = await getActivityWindows();
     return {
         serverTime: getServerTimeSec(),
-        activities: buildActivityDirectory(activityWindows, null, null, null, null)
+        activities: buildActivityDirectory(activityWindows, null, null, null, null, 'farm')
             .filter((entry: any) => !isPetTravelActivity(entry)),
     };
 }
@@ -579,9 +683,11 @@ const travelService = require('./activity-center/travel').createTravelService({
 module.exports = {
     ...travelService,
     ...winterWishService,
+    classifyActivitySpace,
     buildActivityDirectory,
     getActivityDirectorySnapshot,
     getRanchActivityDirectorySnapshot,
+    getRestaurantActivityDirectorySnapshot,
     getActivityGroupDetail,
     getActivityCenterSnapshot,
     getCurrentSeasonEvent,

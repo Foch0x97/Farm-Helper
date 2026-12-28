@@ -18,6 +18,7 @@ import PlantingOverridesSettings from '@/components/settings/PlantingOverridesSe
 import QqGatewaySettings from '@/components/settings/QqGatewaySettings.vue'
 import RanchSettingsForm from '@/components/settings/RanchSettingsForm.vue'
 import ReleaseRollbackPanel from '@/components/settings/ReleaseRollbackPanel.vue'
+import RestaurantSettingsForm from '@/components/settings/RestaurantSettingsForm.vue'
 import RuntimeEnvironmentSettings from '@/components/settings/RuntimeEnvironmentSettings.vue'
 import SettingsSaveBar from '@/components/settings/SettingsSaveBar.vue'
 import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.vue'
@@ -64,6 +65,7 @@ const fertilizerLandTypeOptions = [
 const router = useRouter()
 const route = useRoute()
 const inRanch = computed(() => route.meta.gameSpace === 'ranch')
+const inRestaurant = computed(() => route.meta.gameSpace === 'restaurant')
 const accountStore = useAccountStore()
 const userStore = useUserStore()
 const settingStore = useSettingStore()
@@ -190,7 +192,8 @@ onMounted(async () => {
 
 function openSettings(account: any) {
   accountStore.selectAccount(account.id)
-  void router.push({ name: inRanch.value ? 'ranch-Configuration' : 'Configuration', query: { tab: 'strategy' } })
+  const targetName = inRanch.value ? 'ranch-Configuration' : inRestaurant.value ? 'restaurant-Configuration' : 'Configuration'
+  void router.push({ name: targetName, query: { tab: 'strategy' } })
 }
 
 function openAddModal() {
@@ -1917,6 +1920,45 @@ onBeforeUnmount(() => {
             </section>
           </template>
         </RanchSettingsForm>
+        <RestaurantSettingsForm
+          v-else-if="inRestaurant && (activeTab === 'strategy' || activeTab === 'automation')"
+          :key="`rst-${currentAccountId}-${activeTab}`"
+          :panel="activeTab"
+        >
+          <template v-if="activeTab === 'automation' && currentAccountId && currentAccountId === loadedAccountId" #rail-footer>
+            <section class="pause-dock" aria-label="暂停自动任务">
+              <div class="pause-dock__head">
+                <span class="i-carbon-pause-outline text-sm text-[var(--ui-muted)]" aria-hidden="true" />
+                <span class="pause-dock__title">定时暂停</span>
+                <span class="pause-dock__state" :class="{ 'is-paused': !!activePauseUntil }">
+                  {{ activePauseUntil ? '暂停中' : '运行中' }}
+                </span>
+              </div>
+              <p v-if="activePauseUntil" class="pause-dock__time">
+                至 {{ new Date(activePauseUntil).toLocaleString() }}
+              </p>
+              <div class="pause-dock__actions">
+                <BaseButton v-if="activePauseUntil" size="sm" variant="primary" :disabled="pauseSaving" @click="saveAutomationPause(true)">
+                  恢复
+                </BaseButton>
+                <BaseButton
+                  size="sm"
+                  variant="secondary"
+                  :aria-expanded="pausePanelOpen || !!activePauseUntil"
+                  @click="pausePanelOpen = !pausePanelOpen"
+                >
+                  {{ pausePanelOpen ? '收起' : (activePauseUntil ? '调整' : '设置暂停') }}
+                </BaseButton>
+              </div>
+              <div v-if="pausePanelOpen" class="pause-dock__picker">
+                <BaseDateTimeInput v-model="pauseDateTime" label="恢复时间" hide-label class="w-full" :disabled="pauseSaving" />
+                <BaseButton size="sm" class="w-full" :loading="pauseSaving" :disabled="!pauseDateTime" @click="saveAutomationPause(false)">
+                  暂停至该时间
+                </BaseButton>
+              </div>
+            </section>
+          </template>
+        </RestaurantSettingsForm>
         <div v-else-if="activeTab === 'strategy'" class="space-y-4">
           <div v-if="settingsLoading" class="py-4 text-center text-gray-500">
             <span class="i-carbon-circle-dash mx-auto mb-2 inline-block animate-spin text-2xl" />
@@ -2301,7 +2343,7 @@ onBeforeUnmount(() => {
 
         <!-- 运行监控 -->
         <div v-else-if="activeTab === 'monitor'" class="space-y-4">
-          <RuntimeMonitorPanel :space="inRanch ? 'ranch' : 'farm'" />
+          <RuntimeMonitorPanel :space="inRanch ? 'ranch' : inRestaurant ? 'restaurant' : 'farm'" />
         </div>
 
         <!-- 系统设置 -->
