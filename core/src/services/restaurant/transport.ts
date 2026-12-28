@@ -112,10 +112,21 @@ function inScene(run: (sceneRestaurant: any) => Promise<any>): Promise<any> {
                 try {
                     await runWithSendContext({ check: () => null, onSent: () => {} }, () => network.loginGameScene(previous));
                 } catch (error: any) {
-                    logWarn('餐厅', `恢复场景 ${previous} 失败：${error.message}`, { module: 'restaurant', event: 'restaurant_scene_restore' });
-                    network.invalidateGameScene('餐厅操作结束后场景恢复未确认，需要重新登录');
-                    if (result && typeof result === 'object') {
-                        Object.assign(result, { sceneRestored: false, refreshRequired: true, notice: '场景恢复未确认，账号需重新登录；请刷新核对操作结果' });
+                    let restored = false;
+                    let lastError: any = error;
+                    for (let attempt = 0; attempt < 2 && !restored && network.getWs() === socket; attempt++) {
+                        try {
+                            await runWithSendContext({ check: () => null, onSent: () => {} }, () => network.loginGameScene(previous));
+                            restored = true;
+                        } catch (retryError: any) {
+                            lastError = retryError;
+                        }
+                    }
+                    if (!restored) {
+                        logWarn('餐厅', `恢复场景 ${previous} 失败：${lastError?.message || error.message}`, { module: 'restaurant', event: 'restaurant_scene_restore' });
+                        if (result && typeof result === 'object') {
+                            Object.assign(result, { sceneRestored: false, refreshRequired: true, notice: '场景恢复未确认，请刷新页面核对操作结果' });
+                        }
                     }
                 }
             }

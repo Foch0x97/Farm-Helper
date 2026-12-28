@@ -324,6 +324,12 @@ function onTaskInfoNotify(taskInfo: any, context?: { globalSceneId?: number }): 
         }
         return;
     }
+    if (context?.globalSceneId === 3) {
+        if (isAutomationOn('restaurant_auto_tasks')) {
+            require('./restaurant/automation').resetSchedule();
+        }
+        return;
+    }
     if (!isAutomationOn('task')) return;
 
     const normalized: NormalizedTaskInfo = normalizeTaskInfo(taskInfo);

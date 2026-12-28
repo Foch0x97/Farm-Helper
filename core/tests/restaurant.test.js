@@ -76,3 +76,63 @@ test('restaurant furniture type mapping, skins catalog, and seconds patrol inter
     assert.equal(rstAuto.getCheckIntervalMs({ restaurant_check_seconds: 9999 }), 3_600_000);
     assert.equal(rstAuto.getCheckIntervalMs({ restaurant_check_minutes: 4 }), 240_000);
 });
+
+test('hosted gateway-worker accepts PlayerSceneLogin for restaurant scene 3 (restaurant_scene_ext_data)', async () => {
+    const EventEmitter = require('node:events');
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const vm = require('node:vm');
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+
+    const port = new EventEmitter();
+    const posted = [];
+    port.postMessage = msg => posted.push(msg);
+    const userState = { globalSceneId: 1 };
+    const code = fs.readFileSync(path.join(__dirname, '../dist/session/gateway-worker.js'), 'utf8');
+    const mocks = {
+        'node:worker_threads': { parentPort: port },
+        './ipc': { wireError: err => ({ message: err?.message || String(err) }) },
+        '../utils/proto': { loadProto: async () => {}, types },
+        '../config/config': { updateRuntimeConfig() {} },
+        '../utils/network': {
+            networkEvents: new EventEmitter(),
+            getUserState: () => userState,
+            getSessionTelemetry: () => ({ load: 0 }),
+            sendMsgAsync: async (_service, _method, reqBody, options) => {
+                options?.onSent?.();
+                const req = types.PlayerSceneLoginRequest.decode(reqBody);
+                const payload = req.global_scene_id === 3
+                    ? { global_scene_id: 3, restaurant_scene_ext_data: Buffer.from([10, 2, 8, 1]) }
+                    : req.global_scene_id === 2
+                        ? { global_scene_id: 2, big_farm_scene_ext_data: Buffer.from([8, 1]) }
+                        : { global_scene_id: 1, farm_scene_ext_data: Buffer.from([8, 1]) };
+                return { body: types.PlayerSceneLoginReply.encode(payload).finish(), meta: {} };
+            },
+        },
+    };
+    vm.runInNewContext(`(function(require, module, exports){${code}\n})`, { Buffer, setTimeout, clearTimeout, process })(
+        id => mocks[id] ?? require(id),
+        { exports: {} },
+        {},
+    );
+
+    port.emit('message', { op: 'bind', epoch: 1 });
+    const reqBuf = types.PlayerSceneLoginRequest.encode({ global_scene_id: 3 }).finish();
+    port.emit('message', {
+        id: 42,
+        op: 'request',
+        epoch: 1,
+        params: {
+            service: 'gamepb.globalscenepb.GlobalSceneService',
+            method: 'PlayerSceneLogin',
+            body: Buffer.from(reqBuf).toString('base64'),
+            options: {},
+        },
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    const reply = posted.find(m => m.id === 42);
+    assert.ok(reply, 'gateway-worker should reply to PlayerSceneLogin scene 3');
+    assert.equal(reply.ok, true, `expected ok=true, got error: ${reply.error?.message}`);
+    assert.equal(userState.globalSceneId, 3);
+});
