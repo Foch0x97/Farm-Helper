@@ -7,10 +7,12 @@
 ## 首次使用
 
 1. 在运行助手的机器上打开面板，以 `admin` / `admin` 进入密码设置。保存新密码后重新登录。远程或 Docker 部署可以用 `FARM_ADMIN_INITIAL_PASSWORD` 初始化。
-2. 从左侧账号菜单选择「添加账号」。QQ 支持「输入 Code 登录」以及管理员开启后的「QQ 扫码登录」（支持 Docker 伴生 NapCat 容器与外接 NapCat 网关两种接入方式）。微信选择「微信登录」，支持应用宝、手游助手与腾讯电脑管家扫码。普通用户可选平台由管理员在「用户管理」中设置。
+2. 从左侧账号菜单选择「添加账号」。QQ 支持「输入 Code 登录」以及管理员开启后的「QQ 扫码登录」（支持 Docker 伴生 NapCat 容器、Windows 单文件内置 NapCat 与外接 NapCat 网关接入方式）。微信选择「微信登录」，支持应用宝、手游助手与腾讯电脑管家扫码。普通用户可选平台由管理员在「用户管理」中设置。
 
    - **Docker 伴生 NapCat 容器（推荐 Docker 用户）**：项目内置可选的 `napcat` profile 与 `qq-miniapp-openauth` 插件，在 Compose 目录执行 `docker compose --profile napcat up -d --build` 启动伴生容器后，管理员在「通用设置 → 系统设置 → QQ 扫码登录（NapCat）」开启开关并选择「Docker 伴生容器」，点击「检测连接」确认就绪后保存即可（无需填写网关地址与接口签名，容器间通过只读共享凭据卷通信，不对外暴露 6099 端口）。
+   - **Windows 内置 NapCat（免部署单文件）**：使用 `pnpm package:win-gui:napcat` 构建的 `Farm-Helper.exe` 会内置 NapCat Windows 运行环境与 `qq-miniapp-openauth` 插件。程序启动时自动在本机拉起内置 NapCat，无需 Docker、无需另行部署；管理员在「通用设置 → 系统设置 → QQ 扫码登录（NapCat）」开启开关并确认模式为「内置 NapCat（免部署）」即可扫码。内置 NapCat 的凭据、配置、缓存和日志保存在 exe 同级 `data/napcat/` 与 `data/logs/napcat.log`。
    - **外接 NapCat 网关（兼容单文件/裸机/远程网关）**：管理员可在同一配置卡选择「外接 NapCat 网关」，填写 [qq-miniapp-auth](https://github.com/liyangpengs/qq-miniapp-auth) 的服务地址（默认端口 8787）与 `API_SIGNING_SECRET`。开启后，获准使用 QQ 的普通用户即可使用 QQ 扫码登录。
+   - **注意**：内置 NapCat 使用独立的 PC QQ 登录态，同一个 QQ 账号不能同时在本机官方 PC QQ 或另一台电脑的 QQ 上登录，否则手机确认后会被 QQ 服务器拒绝并提示「当前账号已登录，无法重复登录」。扫码前请退出该账号在电脑端 QQ 的登录（手机 QQ 保持在线即可），或改用未在电脑端登录的 QQ 账号。
 3. 微信扫码时备注可留空。新增账号默认用微信昵称，编辑账号留空时保留原备注。扫码确认后看弹窗里的授权保存结果和连接状态，确认在线后再开启所需的农场、牧场和好友策略。
 4. 已保存授权的微信账号支持掉线自动重连（默认离线 3 分钟后尝试，每次掉线最多重试 3 次），容器或进程重启后也会自动刷新已保存授权恢复在线。授权失效时可能需要重新扫码。
 
@@ -94,6 +96,19 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --no-buil
 - **Windows 原生通知**：默认开启，自动监听面板通知中心并将账号下线、微信重新授权、活动截止提醒、神秘商人到货、牧场福利及运行日报推送到 Windows 10/11 系统通知中心（以「经典农场助手」及项目图标归组），界面提供一键「测试」按钮。
 - **启动 / 停止 / 重启与外观材质**：内置服务状态指示、一键打开浏览器面板、可折叠运行日志、系统托盘最小化，以及与 WebUI 同源的 4 套表面材质（清霜 / 晴空 / 云灰 / 松影）和浅色 / 深色 / 跟随系统切换；退出启动器时自动清理后台服务进程。
 - **项目与数据入口**：内置永久仓库链接（`https://github.com/Foch0x97/Farm-Helper`）、版本信息与数据目录（同级 `data/`、`runtime/`）快捷打开按钮。
+
+#### 免部署 QQ 扫码登录（内置 NapCat 构建）
+
+默认的 `pnpm package:win-gui` 不会携带 NapCat，保持约 50 MB 的轻量单文件。需要 Windows 单文件免 Docker 扫码登录时，在仓库根目录执行：
+
+```bash
+pnpm install --frozen-lockfile
+pnpm package:win-gui:napcat
+```
+
+构建脚本 `tools/prepare-win-napcat.cjs` 会下载固定版本的 NapCat Shell Windows Node 运行包（`4.18.42`，来自 `juju114514/napcat-mirror` 发布页）并校验 SHA-256，解压到 `vendor/napcat-win/`，拷贝仓库自带的 `napcat/plugins/qq-miniapp-openauth` 插件并加入 NapCat 官方插件白名单，随后 `tools/build-win-gui.cjs --with-napcat` 将它一并封装进 `releases/Farm-Helper.exe`（最终约 260 MB，首次启动解包与初始化时间也会相应增加）。`vendor/` 已被忽略，不会提交进仓库。
+
+本地已准备好内置目录时可通过 `FARM_BUNDLED_NAPCAT_DIR` 指定目录跳过下载；也可以手动执行 `node tools/prepare-win-napcat.cjs --force` 重新准备。需要提醒使用者：内置 NapCat 是第三方 QQ 客户端运行环境，构建与分发前请自行评估其来源、许可与安全风险；同一 QQ 账号不要与电脑端官方 QQ 同时在线。
 
 ![Windows 图形化启动器界面，支持端口、局域网共享、原生通知与服务启停](images/current/win-launcher.jpg)
 

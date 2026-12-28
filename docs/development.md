@@ -75,6 +75,7 @@ pnpm build
 | `pnpm -C web build:compressed` / `pnpm -C web build:analyze` | 构建时额外输出预压缩文件或包体分析报告。 |
 | `pnpm -C core test` / `pnpm -C web test` | 分别执行后端和前端测试。 |
 | `pnpm package:win-gui` | 构建 Windows 单文件无黑框图形化 `Farm-Helper.exe`（输出至 `releases/Farm-Helper.exe`）。 |
+| `pnpm package:win-gui:napcat` | 构建携带内置 NapCat 的 Windows 单文件图形化版本，支持免 Docker 的 QQ 扫码登录（输出至 `releases/Farm-Helper.exe`，约 260 MB）。 |
 | `pnpm package:release` | 生成各平台的独立可执行文件。 |
 
 ### 清理工作区

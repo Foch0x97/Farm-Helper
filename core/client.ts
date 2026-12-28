@@ -39,6 +39,7 @@ if (isWorkerProcess) {
     } = require(`${baseDir}/controllers/admin`);
     const { createRuntimeEngine } = require(`${baseDir}/runtime/runtime-engine`);
     const { createModuleLogger } = require(`${baseDir}/services/logger`);
+    const { startBundledNapCat, stopBundledNapCat } = require(`${baseDir}/services/qq-login/local-napcat-runtime`);
     const mainLogger = createModuleLogger('main');
     const runtimeEngine = createRuntimeEngine({
         processRef: process,
@@ -63,7 +64,7 @@ if (isWorkerProcess) {
     const shutdown = async (exitCode = 0) => {
         if (closing) return;
         closing = true;
-        try { await Promise.all([stopAdminServer(), runtimeEngine.detachAllWorkers()]); }
+        try { await Promise.all([stopAdminServer(), runtimeEngine.detachAllWorkers(), stopBundledNapCat()]); }
         finally { process.exit(exitCode); }
     };
     process.once('SIGINT', () => { void shutdown(); });
@@ -81,10 +82,25 @@ if (isWorkerProcess) {
         process.stdin.resume();
     }
 
-    runtimeEngine.start({
-        startAdminServer: true,
-        autoStartAccounts: process.env.FARM_AUTO_START_ACCOUNTS !== '0',
-    }).catch((err: any) => {
+    void (async () => {
+        // Windows 单文件版本内置 NapCat：启动面板前先等它就绪（最多 10 秒），失败/超时不阻塞主程序。
+        // FARM_RUNTIME_DIR 指向可写的用户运行目录，不一定包含打包时内置的 NapCat；
+        // 内置运行时始终相对本文件所在的应用目录解析（<app>/core -> <app>/runtime）。
+        const bundledNapCatStartup = startBundledNapCat({ runtimeDir: path.join(__dirname, '..', 'runtime'), dataDir: getDataDir() }).catch((err: any) => {
+            mainLogger.error('bundled NapCat bootstrap failed', { error: err && err.message ? err.message : String(err) });
+            return false;
+        });
+        const bundledNapCatTimeout = new Promise<boolean>((resolve) => {
+            const timer = setTimeout(() => resolve(false), 10_000);
+            timer.unref?.();
+        });
+        await Promise.race([bundledNapCatStartup, bundledNapCatTimeout]);
+
+        await runtimeEngine.start({
+            startAdminServer: true,
+            autoStartAccounts: process.env.FARM_AUTO_START_ACCOUNTS !== '0',
+        });
+    })().catch((err: any) => {
         mainLogger.error('runtime bootstrap failed', { error: err && err.message ? err.message : String(err) });
         void shutdown(1);
     });

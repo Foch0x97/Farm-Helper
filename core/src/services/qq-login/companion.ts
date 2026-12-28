@@ -13,6 +13,18 @@ const DEFAULT_OPENAUTH_URL = 'http://napcat:6099/plugin/qq-miniapp-openauth/api'
 const REQUEST_TIMEOUT_MS = 30_000;
 const TASK_TTL_MS = 180_000;
 
+function bundledLocalNapCat(): boolean {
+    return process.env.FARM_NAPCAT_BUNDLED === '1';
+}
+
+function companionLabel(): string {
+    return bundledLocalNapCat() ? '内置 NapCat' : 'Docker 伴生 NapCat';
+}
+
+function localOnly(localMessage: string, dockerMessage: string): string {
+    return bundledLocalNapCat() ? localMessage : dockerMessage;
+}
+
 export interface CompanionProbeResult {
     ok: boolean;
     tokenPresent: boolean;
@@ -31,6 +43,7 @@ interface InternalTask {
     expiresAt: number;
     user?: { uin?: string; nickname?: string };
     result?: QqMiniappLoginResult;
+    loginError?: string;
     cleanupPromise?: Promise<void>;
 }
 
@@ -104,7 +117,10 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
     function requireToken(): string {
         const token = String(readToken() || '').trim();
         if (!token) {
-            throw new Error('未检测到 Docker 伴生 NapCat 共享凭据，请先通过 docker compose --profile napcat up -d --build 启动伴生容器');
+            throw new Error(localOnly(
+                '未检测到内置 NapCat 共享凭据，请关闭程序后重新启动；若仍失败请反馈数据目录下的日志',
+                '未检测到 Docker 伴生 NapCat 共享凭据，请先通过 docker compose --profile napcat up -d --build 启动伴生容器',
+            ));
         }
         return token;
     }
@@ -122,12 +138,18 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
                 headers: { 'Content-Type': 'application/json' },
             });
         } catch {
-            throw new Error('无法连接 Docker 伴生 NapCat 容器，请确认容器已运行且在同一 Docker 网络');
+            throw new Error(localOnly(
+                '无法连接内置 NapCat，请稍候重试或重启程序',
+                '无法连接 Docker 伴生 NapCat 容器，请确认容器已运行且在同一 Docker 网络',
+            ));
         }
         const body = normalizePayload(response?.data);
         const credential = String(body.Credential || body.credential || '').trim();
         if (response?.status !== 200 || !credential) {
-            throw new Error('Docker 伴生 NapCat WebUI 认证失败，请检查共享凭据是否同步');
+            throw new Error(localOnly(
+                '内置 NapCat WebUI 认证失败，请重启程序；若仍失败请反馈数据目录下的日志',
+                'Docker 伴生 NapCat WebUI 认证失败，请检查共享凭据是否同步',
+            ));
         }
         webUiCredential = credential;
         return credential;
@@ -147,7 +169,10 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
                 },
             });
         } catch {
-            throw new Error('无法连接 Docker 伴生 NapCat 容器，请检查容器状态');
+            throw new Error(localOnly(
+                '无法连接内置 NapCat，请确认内置服务已启动或重启程序',
+                '无法连接 Docker 伴生 NapCat 容器，请检查容器状态',
+            ));
         }
 
         const data = response?.data;
@@ -158,7 +183,7 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
             return requestWebUI(endpointPath, body, false);
         }
         if (response?.status !== 200 || (data?.code !== undefined && Number(data.code) !== 0)) {
-            throw new Error(msg || 'Docker 伴生 NapCat 接口返回异常');
+            throw new Error(msg || localOnly('内置 NapCat 接口返回异常', 'Docker 伴生 NapCat 接口返回异常'));
         }
         return normalizePayload(data);
     }
@@ -224,6 +249,7 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
             status: publicStatus,
             qrImage: task.qrImage,
             expiresAt: task.expiresAt,
+            ...(task.loginError ? { loginError: task.loginError } : {}),
         };
     }
 
@@ -237,7 +263,7 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
                 await restartNapCatAndWait();
                 activeTask = undefined;
             } else if (activeTask.status === 'waiting_scan' || activeTask.status === 'scanned') {
-                throw new Error('伴生 NapCat 正在进行其他扫码任务，请稍后重试');
+                throw new Error(`${companionLabel()} 正在进行其他扫码任务，请稍后重试`);
             }
         }
 
@@ -264,7 +290,7 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
         const rawQr = result.qrcode || result.qrCode || result.qrUrl || result.qr_url || result.image || result.base64;
         const qrImage = formatQrImage(rawQr, encodeQr);
         if (!qrImage) {
-            throw new Error('Docker 伴生 NapCat 未返回登录二维码');
+            throw new Error(localOnly('内置 NapCat 未返回登录二维码', 'Docker 伴生 NapCat 未返回登录二维码'));
         }
 
         const task: InternalTask = {
@@ -290,6 +316,7 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
         const text = `${state.status || ''} ${state.message || ''}`.toLowerCase();
 
         if (state.isLogin === true) {
+            activeTask.loginError = undefined;
             activeTask.status = 'confirmed';
             try {
                 const info = await requestWebUI('/QQLogin/GetQQLoginInfo', {});
@@ -301,6 +328,8 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
             }
             return { ...toPublicTask(activeTask), qrImage: '' };
         }
+        const loginError = String(state.loginError || state.login_error || '').trim().replace(/\s+/g, ' ').slice(0, 300);
+        activeTask.loginError = loginError || undefined;
         if (/scanned|待确认|等待确认/.test(text)) {
             activeTask.status = 'scanned';
         } else if (/expired|timeout|过期|失效/.test(text)) {
@@ -342,7 +371,10 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
         }
 
         if (!ready) {
-            throw new Error('QQ 已确认登录，但伴生 NapCat OpenAuth 插件尚未就绪，请稍后重试');
+            throw new Error(localOnly(
+                'QQ 已确认登录，但内置 NapCat OpenAuth 插件尚未就绪，请稍后重试',
+                'QQ 已确认登录，但伴生 NapCat OpenAuth 插件尚未就绪，请稍后重试',
+            ));
         }
 
         let response;
@@ -360,13 +392,16 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
                 },
             });
         } catch {
-            throw new Error('伴生 NapCat OpenAuth 取码请求失败，请检查容器状态');
+            throw new Error(localOnly(
+                '内置 NapCat OpenAuth 取码请求失败，请检查内置服务状态',
+                '伴生 NapCat OpenAuth 取码请求失败，请检查容器状态',
+            ));
         }
 
         const data = response?.data;
         const code = String(data?.code || '').trim();
         if (response?.status !== 200 || data?.ok !== true || !code || isNumericLoginError(code) || code.length > 4096 || /[\r\n\0]/.test(code)) {
-            throw new Error('伴生 NapCat 未返回有效的小程序授权 Code');
+            throw new Error(localOnly('内置 NapCat 未返回有效的小程序授权 Code', '伴生 NapCat 未返回有效的小程序授权 Code'));
         }
 
         const nickname = String(data?.nickname || activeTask.user?.nickname || '').trim().slice(0, 100);
@@ -410,7 +445,10 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
                 pluginReady: false,
                 loggedIn: false,
                 webUiUrl,
-                message: '未检测到共享凭据文件，请先使用 docker compose --profile napcat up -d --build 启动伴生容器',
+                message: localOnly(
+                    '未检测到内置 NapCat 共享凭据，请关闭程序后重新启动；若仍失败请反馈数据目录下的日志',
+                    '未检测到共享凭据文件，请先使用 docker compose --profile napcat up -d --build 启动伴生容器',
+                ),
             };
         }
 
@@ -428,7 +466,7 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
                 pluginReady: false,
                 loggedIn: false,
                 webUiUrl,
-                message: String(error?.message || '无法连接伴生 NapCat WebUI'),
+                message: String(error?.message || localOnly('无法连接内置 NapCat WebUI', '无法连接伴生 NapCat WebUI')),
             };
         }
 
@@ -449,6 +487,20 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
             pluginLoaded = false;
         }
 
+        // NapCat 在扫码登录成功后才初始化 OneBot 适配器并加载插件；扫码前插件尚未加载属于正常状态。
+        if (!pluginLoaded && !loggedIn) {
+            return {
+                ok: true,
+                tokenPresent: true,
+                webUiReachable: true,
+                pluginLoaded: false,
+                pluginReady: false,
+                loggedIn: false,
+                webUiUrl,
+                message: `${companionLabel()} 已就绪，等待扫码登录 QQ 后自动激活授权模块`,
+            };
+        }
+
         if (!pluginLoaded) {
             return {
                 ok: false,
@@ -458,7 +510,10 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
                 pluginReady: false,
                 loggedIn,
                 webUiUrl,
-                message: '伴生 NapCat 已连接，但内置 OpenAuth 插件未加载，请确认使用项目自带 napcat/Dockerfile 构建镜像',
+                message: localOnly(
+                    '内置 NapCat 已登录，但 OpenAuth 授权插件未加载，请关闭程序后重新启动；若仍失败请反馈数据目录下的日志',
+                    '伴生 NapCat 已连接，但内置 OpenAuth 插件未加载，请确认使用项目自带 napcat/Dockerfile 构建镜像',
+                ),
             };
         }
 
@@ -471,8 +526,8 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
             loggedIn,
             webUiUrl,
             message: pluginReady
-                ? '伴生 NapCat 与内置 OpenAuth 插件已就绪'
-                : '伴生 NapCat 与内置 OpenAuth 插件已连接，等待扫码登录 QQ 后激活授权模块',
+                ? `${companionLabel()} 与内置 OpenAuth 插件已就绪`
+                : `${companionLabel()} 与内置 OpenAuth 插件已连接，等待扫码登录 QQ 后激活授权模块`,
         };
     }
 
@@ -480,6 +535,7 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
         return {
             tokenPresent: Boolean(String(readToken() || '').trim()),
             webUiUrl: getWebUiUrl(),
+            local: bundledLocalNapCat(),
         };
     }
 

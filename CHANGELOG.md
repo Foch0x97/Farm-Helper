@@ -1,5 +1,13 @@
 # 更新日志
 
+## [未发布]
+
+### Windows 免部署 QQ 扫码登录（内置 NapCat）
+
+- 新增 `pnpm package:win-gui:napcat`：Windows 单文件构建可选择内置 NapCat Windows 运行环境与 `qq-miniapp-openauth` 插件，启动程序时自动在本机准备并拉起 NapCat，无需 Docker 或额外部署。
+- 内置模式下 QQ 扫码登录默认开启并直接进入伴生模式，设置页、账号弹窗与探测提示自动切换为「内置 NapCat（免部署）」文案；原有源码/Docker 构建默认行为保持不变。
+- NapCat 探测在扫码登录前不再误报 OpenAuth 插件未加载；QQ 扫码被拒绝（如账号已在其他 PC 端登录）时，会在账号弹窗中直接显示 QQ 返回的原因，而不是停留在等待状态。
+
 ## [v1.4.2](https://github.com/Foch0x97/Farm-Helper/releases/tag/v1.4.2) · 2026-12-29
 
 ### Docker 部署餐厅场景修复与稳定性优化

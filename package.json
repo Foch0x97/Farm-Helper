@@ -17,6 +17,7 @@
     "build": "turbo run build --cache=local:rw",
     "package:win": "pnpm build && pnpm -C core build:win",
     "package:win-gui": "pnpm build && node tools/build-win-gui.cjs",
+    "package:win-gui:napcat": "pnpm build && node tools/build-win-gui.cjs --with-napcat",
     "package:linux": "pnpm build && pnpm -C core build:linux",
     "package:mac": "pnpm build && pnpm -C core build:mac",
     "package:release": "pnpm build && pnpm -C core build:release",

@@ -304,6 +304,13 @@ async function pollQqLoginRequest(taskId: string, flowVersion: number) {
     const qrImage = String(task?.qr_image || '').trim()
     if (qrImage)
       qqQrUrl.value = qrImage
+    const loginError = String(task?.login_error || '').trim()
+    if (loginError) {
+      qqError.value = loginError
+      qqStatus.value = 'QQ 登录未完成，请重新获取二维码'
+      qqQrUrl.value = ''
+      return
+    }
 
     if (status === 'waiting_scan') {
       qqStatus.value = '等待 QQ 扫码'
@@ -574,7 +581,7 @@ onBeforeUnmount(() => {
             </p>
           </div>
           <p v-else class="text-sm leading-relaxed opacity-75">
-            当前未启用 QQ 扫码登录。可直接切换「输入 Code 登录」，或由管理员在「系统设置 → QQ 扫码登录（NapCat）」中启用 Docker 伴生容器或外接网关。
+            当前未启用 QQ 扫码登录。可直接切换「输入 Code 登录」，或由管理员在「系统设置 → QQ 扫码登录（NapCat）」中启用内置 NapCat 或外接网关。
           </p>
           <p v-if="qqError" class="account-modal-inline-error text-sm" role="alert">
             {{ qqError }}

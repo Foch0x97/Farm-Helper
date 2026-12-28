@@ -76,6 +76,7 @@ protocol-captures/
 
 /runtime/
 /releases/
+/vendor/
 /packages/*/dist/
 .turbo/
 

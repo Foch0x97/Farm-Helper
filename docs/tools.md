@@ -12,6 +12,7 @@
 | `record-build.cjs` | 记录内核编译指纹与宿主版本信息 |
 | `package-release.cjs` | 打包 Linux x64 / macOS x64 / macOS arm64 独立可执行文件 |
 | `build-win-gui.cjs` + `win-launcher/` | 本地编译并封装 Windows 单文件无黑框图形化 `Farm-Helper.exe`（含内置运行环境、4 套材质与 Windows 原生通知桥接） |
+| `prepare-win-napcat.cjs` | 为 `build-win-gui.cjs --with-napcat` 下载并校验固定版本的 NapCat Windows 运行包、放入 OpenAuth 插件并适配插件白名单 |
 | `check-release-runtime.cjs` | 对独立可执行文件或 Docker 运行实例执行只读启动自检 |
 
 ### 部署与运维
@@ -40,7 +41,7 @@
 
 ## 发布产物验证
 
-Linux 与 macOS 三个平台的可执行文件由 GitHub Actions 发布任务打包并执行独立运行验证；Windows 单文件图形化版本 `Farm-Helper.exe` 在本地通过 `pnpm package:win-gui` 打包并验证。独立运行验证会把文件复制到临时目录启动，核对面板脚本、内置物品配置、同级数据目录与内置工作进程，测试数据只写入临时目录。
+Linux 与 macOS 三个平台的可执行文件由 GitHub Actions 发布任务打包并执行独立运行验证；Windows 单文件图形化版本 `Farm-Helper.exe` 在本地通过 `pnpm package:win-gui` 打包并验证。需要免 Docker 的 QQ 扫码登录时改用 `pnpm package:win-gui:napcat`，会先经 `prepare-win-napcat.cjs` 准备并校验内置 NapCat（`--with-napcat` 参数也可直接传给 `tools/build-win-gui.cjs`）。独立运行验证会把文件复制到临时目录启动，核对面板脚本、内置物品配置、同级数据目录与内置工作进程，测试数据只写入临时目录。
 
 Windows 本地可在仓库根目录用 CMD 验证新打包的单文件图形化启动器（复制到空目录测试冷/热启动与原生通知）：
 

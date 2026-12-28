@@ -12,6 +12,12 @@ const LAUNCHER_DIR = path.join(ROOT, 'tools', 'win-launcher')
 const ICON_ICO = path.join(ROOT, 'web', 'public', 'icon.ico')
 const ICON_PNG = path.join(ROOT, 'web', 'public', 'icon.png')
 const RELEASES_DIR = path.join(ROOT, 'releases')
+const WITH_NAPCAT = process.argv.includes('--with-napcat')
+  || process.env.FARM_WITH_NAPCAT === '1'
+  || Boolean(process.env.FARM_BUNDLED_NAPCAT_DIR)
+const NAPCAT_SOURCE_DIR = process.env.FARM_BUNDLED_NAPCAT_DIR
+  ? path.resolve(process.env.FARM_BUNDLED_NAPCAT_DIR)
+  : path.join(ROOT, 'vendor', 'napcat-win')
 
 const corePkg = JSON.parse(fs.readFileSync(path.join(CORE_DIR, 'package.json'), 'utf8'))
 const webPkg = JSON.parse(fs.readFileSync(path.join(WEB_DIST, 'version.json'), 'utf8'))
@@ -212,6 +218,24 @@ function assembleSingleFileExe(stubExePath, payloadZipPath, finalExePath) {
   }
 }
 
+function prepareBundledNapcat() {
+  if (!process.env.FARM_BUNDLED_NAPCAT_DIR) {
+    execFileSync(process.execPath, [path.join(__dirname, 'prepare-win-napcat.cjs')], { stdio: 'inherit' })
+  }
+  const required = [
+    'node.exe',
+    'index.js',
+    'package.json',
+    'napcat/napcat.mjs',
+    'plugins/qq-miniapp-openauth/index.mjs',
+    'plugins/qq-miniapp-openauth/package.json',
+  ]
+  const missing = required.filter(rel => !fs.existsSync(path.join(NAPCAT_SOURCE_DIR, rel)))
+  if (missing.length > 0) {
+    throw new Error(`内置 NapCat 目录不完整（${NAPCAT_SOURCE_DIR}），缺少: ${missing.join(', ')}。请先运行 node tools/prepare-win-napcat.cjs`)
+  }
+}
+
 function main() {
   if (!fs.existsSync(path.join(CORE_DIR, 'client.js')) || !fs.existsSync(path.join(CORE_DIR, 'dist'))) {
     throw new Error('请先构建 core（core/dist 与 core/client.js 不存在）')
@@ -221,6 +245,9 @@ function main() {
   }
 
   console.log(`[pack] 开始构建 Windows 单文件图形化版本 Farm-Helper.exe (Core v${version} / Web v${webVersion})`)
+  if (WITH_NAPCAT) {
+    prepareBundledNapcat()
+  }
   fs.mkdirSync(RELEASES_DIR, { recursive: true })
 
   // Remove old multi-file portable directory / zip artifacts from releases/
@@ -244,6 +271,11 @@ function main() {
     fs.mkdirSync(runtimeDir, { recursive: true })
     fs.copyFileSync(process.execPath, path.join(runtimeDir, 'node.exe'))
     console.log(`[runtime] 已内置 Node.js ${process.version}`)
+    if (WITH_NAPCAT) {
+      console.log('[napcat] 正在复制内置 NapCat（免部署 QQ 扫码登录）...')
+      copyDirDereference(NAPCAT_SOURCE_DIR, path.join(runtimeDir, 'napcat'))
+      console.log('[napcat] 已内置 NapCat Windows 运行环境与 qq-miniapp-openauth 插件')
+    }
 
     // 3. Stage core compiled output & runtime assets
     const dstCore = path.join(appDir, 'core')
@@ -286,6 +318,7 @@ function main() {
     console.log('[done] Windows 单文件图形化版本构建完成：')
     console.log(`  文件: ${outExe} (${(fs.statSync(outExe).size / 1024 / 1024).toFixed(1)} MB)`)
     console.log(`  校验: ${shaPath}`)
+    console.log(`  免部署 QQ 扫码登录: ${WITH_NAPCAT ? '已内置 NapCat' : '未内置（使用 Docker 伴生容器或外接网关）'}`)
   }
   finally {
     fs.rmSync(stageRoot, { recursive: true, force: true })

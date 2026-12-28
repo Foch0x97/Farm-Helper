@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
@@ -12,6 +12,7 @@ type QqQrMode = 'companion' | 'external'
 interface CompanionSummary {
   tokenPresent: boolean
   webUiUrl: string
+  local?: boolean
 }
 
 interface CompanionProbe {
@@ -38,7 +39,8 @@ const form = reactive<{
   napCatSignature: '',
 })
 const hasSignature = ref(false)
-const companion = ref<CompanionSummary>({ tokenPresent: false, webUiUrl: 'http://napcat:6099/api' })
+const companion = ref<CompanionSummary>({ tokenPresent: false, webUiUrl: 'http://napcat:6099/api', local: false })
+const bundledLocal = computed(() => companion.value.local === true)
 const probe = ref<CompanionProbe | null>(null)
 const busy = ref(false)
 const testing = ref(false)
@@ -100,7 +102,7 @@ async function testCompanion() {
       throw new Error(data.error || '检测失败')
     probe.value = data.data
     if (data.data?.ok)
-      toast.success(data.data.message || '伴生 NapCat 连接正常')
+      toast.success(data.data.message || (bundledLocal.value ? '内置 NapCat 连接正常' : '伴生 NapCat 连接正常'))
     else
       toast.warning(data.data?.message || '伴生 NapCat 尚未就绪')
   }
@@ -121,7 +123,9 @@ onMounted(load)
     <SettingsSectionHeader
       title="QQ 扫码登录（NapCat）"
       icon="i-carbon-qr-code"
-      description="支持 Docker 伴生 NapCat（内置 OpenAuth 插件）或外接网关，同时始终保留手动 Code 登录。"
+      :description="bundledLocal
+        ? '已内置 NapCat（免部署，随程序自动启动），也支持外接网关，同时始终保留手动 Code 登录。'
+        : '支持 Docker 伴生 NapCat（内置 OpenAuth 插件）或外接网关，同时始终保留手动 Code 登录。'"
     />
 
     <div class="qq-gateway-controls">
@@ -140,7 +144,7 @@ onMounted(load)
           :class="{ 'is-active': form.qqQrMode === 'companion' }"
           @click="form.qqQrMode = 'companion'"
         >
-          Docker 伴生容器
+          {{ bundledLocal ? '内置 NapCat（免部署）' : 'Docker 伴生容器' }}
         </button>
         <button
           type="button"
@@ -156,14 +160,20 @@ onMounted(load)
 
     <div v-if="form.qqQrMode === 'companion'" class="qq-companion-panel">
       <div class="qq-companion-row">
-        <span class="qq-companion-label">共享凭据</span>
+        <span class="qq-companion-label">{{ bundledLocal ? '内置服务' : '共享凭据' }}</span>
         <span class="qq-companion-val" :class="companion.tokenPresent ? 'is-ok' : 'is-warn'">
-          {{ companion.tokenPresent ? '已挂载（免填地址与签名）' : '未检测到共享凭据' }}
+          {{ bundledLocal
+            ? (companion.tokenPresent ? '已随程序内置（免填地址与签名）' : '内置服务未就绪')
+            : (companion.tokenPresent ? '已挂载（免填地址与签名）' : '未检测到共享凭据') }}
         </span>
       </div>
-      <div class="qq-companion-row">
+      <div v-if="!bundledLocal" class="qq-companion-row">
         <span class="qq-companion-label">启动命令</span>
         <code class="qq-companion-cmd">docker compose --profile napcat up -d --build</code>
+      </div>
+      <div v-else class="qq-companion-row">
+        <span class="qq-companion-label">运行方式</span>
+        <span class="qq-companion-val">随程序自动启动，无需 Docker 或额外部署</span>
       </div>
       <p
         v-if="probe"

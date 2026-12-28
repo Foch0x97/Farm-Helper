@@ -519,8 +519,29 @@ namespace FarmHelperLauncher
 
             string cacheRoot = GetCacheRoot();
             Directory.CreateDirectory(cacheRoot);
-            string stagingDir = Path.Combine(cacheRoot, ".staging-" + Guid.NewGuid().ToString("N").Substring(0, 8));
-            Directory.CreateDirectory(stagingDir);
+            string cacheDir = info.CacheDir;
+            string cacheParent = Path.GetDirectoryName(cacheDir);
+            if (!string.IsNullOrEmpty(cacheParent)) Directory.CreateDirectory(cacheParent);
+
+            // Extract directly into the final cache directory instead of extracting to a
+            // temporary ".staging-*" folder and renaming it afterwards. Antivirus real-time
+            // scanners can keep freshly extracted executables/DLLs open for several seconds,
+            // which makes Directory.Move(stagingDir, CacheDir) fail with "access denied"
+            // after a successful extraction. Readiness remains atomic because IsReady()
+            // requires the ".ready" marker, which is written only after all entries exist.
+            if (Directory.Exists(cacheDir))
+            {
+                for (int attempt = 0; attempt < 20 && Directory.Exists(cacheDir); attempt++)
+                {
+                    try { Directory.Delete(cacheDir, true); } catch { }
+                    if (Directory.Exists(cacheDir)) System.Threading.Thread.Sleep(250);
+                }
+            }
+            if (Directory.Exists(cacheDir))
+            {
+                throw new IOException("无法清理未完成的运行环境缓存目录：" + cacheDir + "，请关闭占用该目录的安全软件后重试。");
+            }
+            Directory.CreateDirectory(cacheDir);
 
             try
             {
@@ -531,12 +552,12 @@ namespace FarmHelperLauncher
                     int total = Math.Max(1, zip.Entries.Count);
                     int done = 0;
                     int lastPct = -1;
-                    string stagingFull = Path.GetFullPath(stagingDir);
+                    string stagingFull = Path.GetFullPath(cacheDir);
 
                     foreach (ZipArchiveEntry entry in zip.Entries)
                     {
                         string relPath = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
-                        string targetPath = Path.GetFullPath(Path.Combine(stagingDir, relPath));
+                        string targetPath = Path.GetFullPath(Path.Combine(cacheDir, relPath));
                         if (!targetPath.StartsWith(stagingFull, StringComparison.OrdinalIgnoreCase)) continue;
 
                         if (string.IsNullOrEmpty(entry.Name) || relPath.EndsWith(Path.DirectorySeparatorChar.ToString()))
@@ -560,28 +581,15 @@ namespace FarmHelperLauncher
                     }
                 }
 
-                File.WriteAllText(Path.Combine(stagingDir, ".ready"), LauncherMeta.Version + "-" + info.ShaShort, Encoding.UTF8);
-
-                if (Directory.Exists(info.CacheDir))
-                {
-                    try { Directory.Delete(info.CacheDir, true); } catch { }
-                }
-                if (!Directory.Exists(info.CacheDir))
-                {
-                    Directory.Move(stagingDir, info.CacheDir);
-                }
-                else
-                {
-                    try { Directory.Delete(stagingDir, true); } catch { }
-                }
+                File.WriteAllText(Path.Combine(cacheDir, ".ready"), LauncherMeta.Version + "-" + info.ShaShort, Encoding.UTF8);
 
                 // Prune older version caches quietly in background
-                PruneOldCaches(cacheRoot, info.CacheDir);
+                PruneOldCaches(cacheRoot, cacheDir);
                 if (onProgress != null) onProgress(100);
             }
             catch
             {
-                try { if (Directory.Exists(stagingDir)) Directory.Delete(stagingDir, true); } catch { }
+                try { if (Directory.Exists(cacheDir)) Directory.Delete(cacheDir, true); } catch { }
                 throw;
             }
         }

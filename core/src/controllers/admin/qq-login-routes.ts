@@ -38,7 +38,13 @@ function mountQqLoginRoutes(app: Application, service: Gateway = gateway): void 
     }
 
     function publicTask(id: string, task: gateway.QqLoginTask, expiresAt: number) {
-        return { task_id: id, status: task.status, qr_image: task.qrImage, expires_at: expiresAt };
+        return {
+            task_id: id,
+            status: task.status,
+            qr_image: task.qrImage,
+            expires_at: expiresAt,
+            login_error: task.loginError || '',
+        };
     }
 
     app.post('/api/qq-login/tasks', async (req, res) => {

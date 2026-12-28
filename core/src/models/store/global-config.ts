@@ -195,14 +195,19 @@ if (sharedState.systemConfigMigrated && !process.env.FARM_ACCOUNT_ID) {
     sharedState.systemConfigMigrated = false;
 }
 
+function isBundledLocalNapCatEnabled(): boolean {
+    return process.env.FARM_NAPCAT_BUNDLED === '1';
+}
 function normalizeQqQrMode(value: unknown): 'external' | 'companion' {
-    return value === 'companion' ? 'companion' : 'external';
+    if (value === 'companion' || value === 'external') return value;
+    return isBundledLocalNapCatEnabled() ? 'companion' : 'external';
 }
 function getLoginSettings() {
     const saved = globalConfig.loginSettings || {};
+    const bundled = isBundledLocalNapCatEnabled();
     return {
         wechatQrLogin: true,
-        qqQrLogin: false,
+        qqQrLogin: bundled,
         napCatEndpoint: '',
         napCatSignature: '',
         ...saved,
