@@ -84,7 +84,7 @@ const scorePercent = computed(() => {
   return Math.min(100, Math.max(0, (total / next) * 100))
 })
 
-const furnitureConfigMap = computed(() => new Map((data.value?.furniture || []).map((f: any) => [Number(f.id), f])))
+const furnitureConfigMap = computed(() => new Map<number, any>((data.value?.furniture || []).map((f: any) => [Number(f.id), f])))
 const levelNeeds = computed<any[]>(() => data.value?.furnitureLevelNeeds || [])
 const placedFurnitures = computed<any[]>(() => data.value?.layout?.layout?.furnitures || data.value?.layout?.furnitures || [])
 
@@ -391,7 +391,7 @@ async function confirmRename() {
 
 <template>
   <div class="rst-page">
-    <PageTabs :value="activeTab" @update:value="v => activeTab = v as TabKey">
+    <PageTabs v-model:value="activeTab">
       <NTab name="upgrade">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-paint-brush" />扩建与家具 ({{ placedFurnitures.length }})</span>
       </NTab>

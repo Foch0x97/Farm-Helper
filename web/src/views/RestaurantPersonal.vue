@@ -288,7 +288,7 @@ function slotPct(slot: any) {
 
 <template>
   <div class="rst-page">
-    <PageTabs :value="activeTab" @update:value="v => activeTab = v as TabKey">
+    <PageTabs v-model:value="activeTab">
       <NTab name="slots">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-restaurant" />餐槽与经营</span>
       </NTab>

@@ -222,7 +222,7 @@ async function evictLearner(learner: any) {
 
 <template>
   <div class="rst-page">
-    <PageTabs :value="activeTab" @update:value="v => activeTab = v as TabKey">
+    <PageTabs v-model:value="activeTab">
       <NTab name="friends">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-user-multiple" />好友餐厅 ({{ friends.length }})</span>
       </NTab>

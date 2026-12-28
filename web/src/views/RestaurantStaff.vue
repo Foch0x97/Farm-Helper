@@ -207,7 +207,7 @@ const claimableWageIds = computed(() =>
 
 <template>
   <div class="rst-page">
-    <PageTabs :value="activeTab" @update:value="v => activeTab = v as TabKey">
+    <PageTabs v-model:value="activeTab">
       <NTab name="staffs">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-events" />店铺员工 ({{ staffs.length }}/{{ maxStaffs || 0 }})</span>
       </NTab>

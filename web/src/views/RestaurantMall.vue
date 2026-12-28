@@ -122,7 +122,7 @@ async function purchase(item: any) {
 
 <template>
   <div class="rst-mall-page">
-    <PageTabs :value="activeSlot" @update:value="v => activeSlot = String(v)">
+    <PageTabs v-model:value="activeSlot">
       <NTab v-for="tab in tabs" :key="tab.slotType" :name="String(tab.slotType)">
         <span class="inline-flex items-center gap-2">
           <span :class="tab.slotType === 8 ? 'i-carbon-gift' : 'i-carbon-shopping-bag'" />
