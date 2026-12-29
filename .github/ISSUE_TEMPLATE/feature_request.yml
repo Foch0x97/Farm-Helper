@@ -1,0 +1,45 @@
+name: 功能建议
+description: 提出新功能想法或交互体验优化建议
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        欢迎提出改进建议！如果是开放式交流或界面体验讨论，也欢迎直接发到 [Discussions 讨论区](https://github.com/Foch0x97/Farm-Helper/discussions)。
+
+  - type: dropdown
+    id: space
+    attributes:
+      label: 涉及空间或模块
+      options:
+        - 农场
+        - 牧场
+        - 餐厅
+        - 宠物与活动
+        - 通知推送与管理后台
+        - 界面与移动端体验
+        - 部署与 Windows 启动器
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你在使用时遇到了什么不方便？
+      placeholder: 例如：批量操作某项功能时步骤较多，或者某项策略缺少开关……
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: 你希望怎样改进？
+      placeholder: 描述你期望的交互方式、页面位置或默认行为
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充说明或参考截图（可选）
+      description: 截图请先打码账号信息

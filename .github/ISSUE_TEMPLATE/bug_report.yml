@@ -1,0 +1,75 @@
+name: 报告问题（Bug）
+description: 登录、部署、更新或农牧餐功能出现异常
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈问题！请先查阅 [官方中文 Wiki](https://github.com/Foch0x97/Farm-Helper/wiki) 与 [公告区](https://github.com/Foch0x97/Farm-Helper/discussions/categories/announcements)。
+        **注意：上传日志或截图前，请务必打码账号昵称、二维码、授权码、Cookie、Token、密码和通知密钥，切勿上传整个数据目录。**
+
+  - type: input
+    id: version
+    attributes:
+      label: 当前版本
+      description: 可在面板左下角查看 Core / Web 版本号，或填写正式版标签
+      placeholder: 例如：v1.4.5（Core 20261229d / Web 20261229c）
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: 部署与运行方式
+      options:
+        - Docker Compose（官方镜像）
+        - Docker Compose（群晖 / NAS / 软路由）
+        - Windows 单文件图形化版（Farm-Helper.exe）
+        - Linux / macOS 独立可执行文件
+        - 源码运行（Node.js + pnpm）
+    validations:
+      required: true
+
+  - type: dropdown
+    id: space
+    attributes:
+      label: 涉及空间或模块
+      options:
+        - 农场
+        - 牧场
+        - 餐厅
+        - 扫码登录 / 掉线重连
+        - 通知推送 / 后台管理
+        - 安装部署 / 升级
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 问题现象与复现步骤
+      description: 请说明从哪个页面开始、点击了什么、实际报错或现象是什么、预期是什么
+      placeholder: |
+        1. 切换到「餐厅」空间 → 打开「餐厅概览」
+        2. 点击……
+        3. 页面提示……
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志或截图（可选）
+      description: 粘贴关键报错行或直接拖入已打码的截图
+      render: text
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: 提交前自查
+      options:
+        - label: 已确认更新到最新版本（Docker 部署已同时更新主面板与 session-host 连接服务）
+          required: true
+        - label: 已对截图和日志中的账号隐私、二维码、Token 及密钥完成打码
+          required: true
