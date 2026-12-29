@@ -246,8 +246,14 @@ async function claimOneTask(task: any) {
   const id = String(currentAccountId.value || '')
   if (!id)
     return
-  const doShared = Number(task.share_multiple || 0) > 1
-  const res = await restaurantStore.runAction(id, 'claimTask', { taskId: Number(task.id), doShared }, ['tasks', 'overview'])
+  const shareMultiple = Number(task.share_multiple || 0)
+  const doShared = shareMultiple > 1
+  const res = await restaurantStore.runAction(id, 'claimTask', {
+    taskId: Number(task.id),
+    doShared,
+    desc: String(task.desc || ''),
+    shareMultiple,
+  }, ['tasks', 'overview'])
   if (res.ok)
     toast.success(`已领取「${task.desc || `任务 #${task.id}`}」`)
   else
@@ -523,7 +529,10 @@ function slotPct(slot: any) {
               <div class="rst-task-list">
                 <article v-for="task in group.rows" :key="task.id" class="rst-task-row">
                   <div class="rst-task-row__top">
-                    <strong class="min-w-0 flex-1 truncate">{{ task.desc || `任务 #${task.id}` }}</strong>
+                    <strong class="min-w-0 flex-1 truncate">
+                      {{ task.desc || `任务 #${task.id}` }}
+                      <span v-if="Number(task.share_multiple || 0) > 1" class="ml-1.5 text-xs font-semibold text-[var(--ui-primary)]">分享 {{ Number(task.share_multiple) }}倍</span>
+                    </strong>
                     <span class="rst-num">{{ task.progress || 0 }} / {{ task.total_progress || 0 }}</span>
                   </div>
                   <div class="rst-bar">
@@ -543,7 +552,7 @@ function slotPct(slot: any) {
                       :disabled="busy"
                       @click="claimOneTask(task)"
                     >
-                      领取
+                      {{ Number(task.share_multiple || 0) > 1 ? `领 ${Number(task.share_multiple)} 倍` : '领取' }}
                     </BaseButton>
                   </div>
                 </article>

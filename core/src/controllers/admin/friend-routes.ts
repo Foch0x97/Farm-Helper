@@ -182,25 +182,24 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
-    // API: 好友黑名单
-    app.get('/api/friend-blacklist', async (req: Request, res: Response) => {
-        const id = getAccId(ctx, req);
-        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
-
-        const gids = store.getFriendBlacklist ? store.getFriendBlacklist(id) : [];
-
-        // 尝试获取好友列表以附加昵称和头像
+    async function enrichBlacklistWithFriends(
+        id: string,
+        gids: any[],
+        res: Response,
+        propagateProtocolError = false,
+    ): Promise<Array<{ gid: number; name: string; avatarUrl: string }> | null> {
         let friendsList: any[] = [];
         try {
             if (ctx.provider && typeof ctx.provider.getFriends === 'function') {
                 friendsList = await ctx.provider.getFriends(id) || [];
             }
         } catch (error: any) {
-            if (isGatewayProtocolError(error) || isSoftRuntimeError(error)) return handleApiError(res, error);
-            // 非协议错误不影响黑名单本地数据展示
+            if (propagateProtocolError && (isGatewayProtocolError(error) || isSoftRuntimeError(error))) {
+                handleApiError(res, error);
+                return null;
+            }
+            friendsList = [];
         }
-
-        // 构建好友信息映射
         const friendMap = new Map<number, { name: string; avatarUrl: string }>();
         for (const f of friendsList) {
             const gid = Number(f && f.gid);
@@ -211,74 +210,34 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
                 });
             }
         }
-
-        // 构建带好友信息的黑名单
-        const list = gids.map((gid: any) => {
-            const info = friendMap.get(Number(gid)) || { name: '', avatarUrl: '' };
-            return {
-                gid: Number(gid),
-                name: info.name || '',
-                avatarUrl: info.avatarUrl || '',
-            };
+        return gids.map((g: any) => {
+            const info = friendMap.get(Number(g)) || { name: '', avatarUrl: '' };
+            return { gid: Number(g), name: info.name || '', avatarUrl: info.avatarUrl || '' };
         });
+    }
 
-        res.json({ ok: true, data: list });
+    // API: 好友黑名单
+    app.get('/api/friend-blacklist', async (req: Request, res: Response) => {
+        const id = getAccId(ctx, req);
+        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        const gids = store.getFriendBlacklist ? store.getFriendBlacklist(id) : [];
+        const list = await enrichBlacklistWithFriends(id, gids, res, true);
+        if (list) res.json({ ok: true, data: list });
     });
 
     app.post('/api/friend-blacklist/toggle', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
         if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
-
         const gid = Number((req.body || {}).gid);
         if (!gid) return res.status(400).json({ ok: false, error: 'Missing gid' });
         const current = store.getFriendBlacklist ? store.getFriendBlacklist(id) : [];
-        let next: number[];
-        if (current.includes(gid)) {
-            next = current.filter((g: number) => g !== gid);
-        } else {
-            next = [...current, gid];
-        }
+        const next = current.includes(gid) ? current.filter((g: number) => g !== gid) : [...current, gid];
         const savedGids = store.setFriendBlacklist ? store.setFriendBlacklist(id, next) : next;
-
-        // 同步配置到 worker 进程
         if (ctx.provider && typeof ctx.provider.broadcastConfig === 'function') {
             ctx.provider.broadcastConfig(id);
         }
-
-        // 尝试获取好友列表以附加昵称和头像
-        let friendsList: any[] = [];
-        try {
-            if (ctx.provider && typeof ctx.provider.getFriends === 'function') {
-                friendsList = await ctx.provider.getFriends(id) || [];
-            }
-        } catch (error: any) {
-            if (isGatewayProtocolError(error) || isSoftRuntimeError(error)) return handleApiError(res, error);
-            // 非协议错误不影响黑名单本地数据展示
-        }
-
-        // 构建好友信息映射
-        const friendMap = new Map<number, { name: string; avatarUrl: string }>();
-        for (const f of friendsList) {
-            const fGid = Number(f && f.gid);
-            if (fGid > 0) {
-                friendMap.set(fGid, {
-                    name: f.name || f.remark || '',
-                    avatarUrl: f.avatarUrl || f.avatar_url || '',
-                });
-            }
-        }
-
-        // 构建带好友信息的黑名单
-        const saved = savedGids.map((g: any) => {
-            const info = friendMap.get(Number(g)) || { name: '', avatarUrl: '' };
-            return {
-                gid: Number(g),
-                name: info.name || '',
-                avatarUrl: info.avatarUrl || '',
-            };
-        });
-
-        res.json({ ok: true, data: saved });
+        const saved = await enrichBlacklistWithFriends(id, savedGids, res, true);
+        if (saved) res.json({ ok: true, data: saved });
     });
 
     // API: 好友不偷名单（正常帮忙，仅跳过自动偷菜）
@@ -286,29 +245,8 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
         const id = getAccId(ctx, req);
         if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
         const gids = store.getStealBlacklist ? store.getStealBlacklist(id) : [];
-        let friendsList: any[] = [];
-        try {
-            if (ctx.provider && typeof ctx.provider.getFriends === 'function') {
-                friendsList = await ctx.provider.getFriends(id) || [];
-            }
-        } catch {
-            friendsList = [];
-        }
-        const friendMap = new Map<number, { name: string; avatarUrl: string }>();
-        for (const f of friendsList) {
-            const fGid = Number(f && f.gid);
-            if (fGid > 0) {
-                friendMap.set(fGid, {
-                    name: f.name || f.remark || '',
-                    avatarUrl: f.avatarUrl || f.avatar_url || '',
-                });
-            }
-        }
-        const list = gids.map((g: any) => {
-            const info = friendMap.get(Number(g)) || { name: '', avatarUrl: '' };
-            return { gid: Number(g), name: info.name || '', avatarUrl: info.avatarUrl || '' };
-        });
-        res.json({ ok: true, data: list });
+        const list = await enrichBlacklistWithFriends(id, gids, res, false);
+        if (list) res.json({ ok: true, data: list });
     });
 
     app.post('/api/steal-blacklist/toggle', async (req: Request, res: Response) => {
@@ -322,29 +260,8 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
         if (ctx.provider && typeof ctx.provider.broadcastConfig === 'function') {
             ctx.provider.broadcastConfig(id);
         }
-        let friendsList: any[] = [];
-        try {
-            if (ctx.provider && typeof ctx.provider.getFriends === 'function') {
-                friendsList = await ctx.provider.getFriends(id) || [];
-            }
-        } catch {
-            friendsList = [];
-        }
-        const friendMap = new Map<number, { name: string; avatarUrl: string }>();
-        for (const f of friendsList) {
-            const fGid = Number(f && f.gid);
-            if (fGid > 0) {
-                friendMap.set(fGid, {
-                    name: f.name || f.remark || '',
-                    avatarUrl: f.avatarUrl || f.avatar_url || '',
-                });
-            }
-        }
-        const saved = savedGids.map((g: any) => {
-            const info = friendMap.get(Number(g)) || { name: '', avatarUrl: '' };
-            return { gid: Number(g), name: info.name || '', avatarUrl: info.avatarUrl || '' };
-        });
-        res.json({ ok: true, data: saved });
+        const saved = await enrichBlacklistWithFriends(id, savedGids, res, false);
+        if (saved) res.json({ ok: true, data: saved });
     });
 
     // ============ 好友GID管理 API ============
@@ -482,6 +399,9 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
 
             if (removedCount > 0 && store.setKnownFriendGids) {
                 store.setKnownFriendGids(id, next);
+                if (ctx.provider && typeof ctx.provider.broadcastConfig === 'function') {
+                    ctx.provider.broadcastConfig(id);
+                }
             }
 
             return res.json({

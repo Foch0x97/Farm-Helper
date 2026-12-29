@@ -49,6 +49,42 @@ export function mountOperationsRoutes(app: Application, ctx: AdminContext) {
      res.json({ok:true,data:personal.savePersonalChannels(owner,req.body?.channels)});
  }catch(error){res.status(400).json({ok:false,error:(error as Error).message});}
  });
+    app.post('/api/user/notifications/channels/test', async (req, res) => {
+        try {
+            const owner = panelActorId(req);
+            const personal = require('../../models/personal-channels');
+            const { sendPushChannels } = require('../../services/push');
+            const targets = owner === require('../../models/panel-users').ADMIN_OWNER_ID
+                ? require('../../config/push-channels').readPushChannels(require('../../models/store').getOfflineReminder()).filter((c: any) => c.enabled)
+                : personal.readPersonalChannels(owner).filter((c: any) => c.enabled);
+            if (!targets.length) {
+                return res.status(400).json({ ok: false, error: '请先保存并启用至少一个推送渠道' });
+            }
+            const ts = new Date().toISOString().replace('T', ' ').slice(0, 19);
+            const results = await sendPushChannels(targets, {
+                title: '个人通知渠道测试',
+                content: `【测试结果】\n状态：已成功送达个人推送渠道\n时间：${ts}`,
+            });
+            const data = results.map(({ channel, ok, msg }: any) => ({ channel, ok, msg }));
+            const sent = data.filter((r: any) => r.ok).length;
+            if (!sent) {
+                return res.status(400).json({ ok: false, error: data.map((r: any) => `${r.channel}: ${r.msg}`).join('；'), data });
+            }
+            return res.json({ ok: true, message: `测试完成，${sent}/${data.length} 个渠道成功`, data });
+        } catch (error) {
+            handleApiError(res, error);
+        }
+    });
+    app.get('/api/notifications/preview', (req, res) => {
+        try {
+            const rawKind = String(req.query.kind || 'event').trim();
+            const kind = rawKind === 'ledger' || rawKind === 'offline' ? rawKind : 'event';
+            const { buildSamplePushCard } = require('../../services/push-format');
+            res.json({ ok: true, data: buildSamplePushCard(kind) });
+        } catch (error) {
+            handleApiError(res, error);
+        }
+    });
     mountTaskCenterRoutes(app, ctx);
 }
 export function installOperationAudit(app: Application, ctx: AdminContext) {

@@ -10,10 +10,12 @@ import { useToastStore } from '@/stores/toast'
 
 const rows = ref<any[]>([])
 const loading = shallowRef(false)
+const testing = shallowRef(false)
 const ready = shallowRef(false)
 const error = shallowRef('')
 
 const labels: Record<string, string> = {
+  qqbot: 'QQ 机器人（官方）',
   pushplus: 'PushPlus',
   serverchan: 'Server 酱',
   bark: 'Bark',
@@ -89,6 +91,27 @@ async function save() {
   }
 }
 
+const hasSavedEnabledChannel = computed(() => rows.value.some(row => row.enabled && row.configured))
+
+async function testChannels() {
+  if (!ready.value || loading.value || testing.value || !hasSavedEnabledChannel.value)
+    return
+  testing.value = true
+  error.value = ''
+  try {
+    const r = await api.post('/api/user/notifications/channels/test', undefined, { skipErrorToast: true } as any)
+    if (!r.data?.ok)
+      throw new Error(r.data?.error || '测试发送失败')
+    useToastStore().success(r.data.message || '测试消息已发送')
+  }
+  catch (e) {
+    error.value = getApiErrorMessage(e)
+  }
+  finally {
+    testing.value = false
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -113,9 +136,18 @@ onMounted(load)
       </BaseButton>
       <BaseButton
         size="sm"
+        variant="secondary"
+        :loading="testing"
+        :disabled="!ready || loading || !hasSavedEnabledChannel"
+        @click="testChannels"
+      >
+        测试渠道
+      </BaseButton>
+      <BaseButton
+        size="sm"
         variant="primary"
         :loading="loading"
-        :disabled="!ready"
+        :disabled="!ready || testing"
         @click="save"
       >
         保存渠道
@@ -151,32 +183,60 @@ onMounted(load)
 
         <div
           class="channel-card__fields"
-          :class="{ 'channel-card__fields--dual': ['dingtalk', 'feishu'].includes(row.channel) }"
+          :class="{
+            'channel-card__fields--dual': ['dingtalk', 'feishu', 'qqbot'].includes(row.channel),
+          }"
         >
-          <BaseInput
-            v-if="['dingtalk', 'wecombot', 'feishu'].includes(row.channel)"
-            v-model="row.endpoint"
-            type="password"
-            label="Webhook 地址"
-            :placeholder="row.configured ? '已配置，留空保留' : '服务商 HTTPS 地址…'"
-            autocomplete="off"
-          />
-          <BaseInput
-            v-else
-            v-model="row.token"
-            type="password"
-            label="Token"
-            :placeholder="row.configured ? '已配置，留空保留' : '填写个人 Token…'"
-            autocomplete="off"
-          />
-          <BaseInput
-            v-if="['dingtalk', 'feishu'].includes(row.channel)"
-            v-model="row.secret"
-            type="password"
-            label="签名密钥（可选）"
-            placeholder="开启加签时填写…"
-            autocomplete="off"
-          />
+          <template v-if="row.channel === 'qqbot'">
+            <BaseInput
+              v-model="row.token"
+              type="text"
+              label="机器人 AppID"
+              :placeholder="row.configured ? '已配置，留空保留' : 'QQ 开放平台机器人 AppID'"
+              autocomplete="off"
+            />
+            <BaseInput
+              v-model="row.secret"
+              type="password"
+              label="AppSecret"
+              :placeholder="row.hasSecret ? '已配置，留空保留' : 'QQ 开放平台机器人密钥'"
+              autocomplete="off"
+            />
+            <BaseInput
+              v-model="row.endpoint"
+              type="text"
+              label="目标接收 ID"
+              :placeholder="row.configured ? '已配置，留空保留' : '私聊填 openid，群聊填 group:群openid'"
+              autocomplete="off"
+              class="channel-card__field-wide"
+            />
+          </template>
+          <template v-else>
+            <BaseInput
+              v-if="['dingtalk', 'wecombot', 'feishu'].includes(row.channel)"
+              v-model="row.endpoint"
+              type="password"
+              label="Webhook 地址"
+              :placeholder="row.configured ? '已配置，留空保留' : '服务商 HTTPS 地址…'"
+              autocomplete="off"
+            />
+            <BaseInput
+              v-else
+              v-model="row.token"
+              type="password"
+              label="Token"
+              :placeholder="row.configured ? '已配置，留空保留' : '填写个人 Token…'"
+              autocomplete="off"
+            />
+            <BaseInput
+              v-if="['dingtalk', 'feishu'].includes(row.channel)"
+              v-model="row.secret"
+              type="password"
+              label="签名密钥（可选）"
+              placeholder="开启加签时填写…"
+              autocomplete="off"
+            />
+          </template>
         </div>
 
         <div v-if="['telegram', 'wecombot'].includes(row.channel)" class="channel-card__extra">
@@ -291,6 +351,10 @@ onMounted(load)
 
 .channel-card__fields--dual {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.channel-card__field-wide {
+  grid-column: 1 / -1;
 }
 
 .channel-card__extra {

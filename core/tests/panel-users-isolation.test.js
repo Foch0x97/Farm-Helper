@@ -24,6 +24,8 @@ const { mountFriendRoutes } = require('../dist/controllers/admin/friend-routes')
 const { mountCommerceRoutes } = require('../dist/controllers/admin/commerce-routes');
 const { mountActivityCenterRoutes } = require('../dist/controllers/admin/activity-center-routes');
 const { mountAccountRoutes } = require('../dist/controllers/admin/account-routes');
+const { mountGameConfigRoutes } = require('../dist/controllers/admin/game-config-routes');
+const { mountOperationsRoutes } = require('../dist/controllers/admin/operations-routes');
 logger.createModuleLogger = originalLogger;
 
 test('ordinary users can access all own gameplay routes while blocked from admin routes and other accounts', async t => {
@@ -63,6 +65,8 @@ test('ordinary users can access all own gameplay routes while blocked from admin
     mountCommerceRoutes(app, ctx);
     mountActivityCenterRoutes(app, ctx);
     mountAccountRoutes(app, ctx);
+    mountGameConfigRoutes(app, ctx);
+    mountOperationsRoutes(app, ctx);
 
     const server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -169,6 +173,9 @@ test('ordinary users can access all own gameplay routes while blocked from admin
 
     assert.equal((await asUserA('/api/plant-blacklist/20001', 'DELETE', '1')).status, 200);
     assert.equal((await asUserA('/api/plant-blacklist', 'DELETE', '1')).status, 200);
+    assert.equal((await asUserA('/api/logs', 'DELETE', '1')).status, 200);
+    assert.equal((await fetch(`${base}/api/analytics`, { headers: { 'x-admin-token': loginA.data.token } })).status, 200);
+    assert.equal((await fetch(`${base}/api/notifications/preview?kind=ledger`, { headers: { 'x-admin-token': loginA.data.token } })).status, 200);
 
     // 2. Ordinary user CANNOT access User B's or Admin's account on any of those routes (403)
     for (const foreignId of ['2', '3']) {
@@ -178,6 +185,8 @@ test('ordinary users can access all own gameplay routes while blocked from admin
         assert.equal((await asUserA('/api/plant-blacklist', 'POST', foreignId, { seedId: 20001 })).status, 403);
         assert.equal((await asUserA('/api/plant-blacklist/20001', 'DELETE', foreignId)).status, 403);
         assert.equal((await asUserA('/api/steal-blacklist/toggle', 'POST', foreignId, { gid: 1 })).status, 403);
+        assert.equal((await asUserA('/api/logs', 'DELETE', foreignId)).status, 403);
+        assert.equal((await asUserA(`/api/accounts/${foreignId}`, 'DELETE', '1')).status, 403);
     }
 
     // 3. Ordinary user CANNOT access admin-only routes (403)
@@ -219,4 +228,7 @@ test('ordinary users can access all own gameplay routes while blocked from admin
             }
         }
     }
+
+    // 5. Ordinary user CAN delete their own game account (200)
+    assert.equal((await asUserA('/api/accounts/1', 'DELETE', '1')).status, 200);
 });

@@ -16,9 +16,10 @@ delete process.env.FARM_PANEL_KEY_FILE;
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const { hashPassword } = require('../dist/models/auth-security');
-const { panelUsers } = require('../dist/models/panel-users');
+const { ADMIN_OWNER_ID, panelUsers } = require('../dist/models/panel-users');
 const { getAccounts, loadAccounts, addOrUpdateAccount } = require('../dist/models/store/accounts');
-const { verifyAdminTotp } = require('../dist/models/admin-totp');
+const { verifyActorTotp } = require('../dist/models/panel-totp');
+const verifyAdminTotp = (input, time) => verifyActorTotp(ADMIN_OWNER_ID, input, time);
 const logger = require('../dist/services/logger');
 const originalLogger = logger.createModuleLogger;
 logger.createModuleLogger = () => ({ info() {}, warn() {}, error() {}, debug() {} });

@@ -1,3 +1,4 @@
+import { recordAccountReceipt } from '../account-ledger';
 export {};
 
 const { sendMsgAsync } = require('../../utils/network');
@@ -20,6 +21,12 @@ async function purchaseGoods(goodsId: number, count: number = 1): Promise<any> {
     const { body: replyBody } = await sendMsgAsync('gamepb.mallpb.MallService', 'Purchase', body);
     const reply = types.PurchaseResponse.decode(replyBody);
     if (reply.success !== true) throw new Error('商城未确认购买成功');
+    const rewards = Array.isArray(reply?.reward_items)
+        ? reply.reward_items.map((item: any) => ({ id: toNum(item?.id), count: String(toNum(item?.count)) }))
+        : [];
+    if (rewards.length) {
+        recordAccountReceipt(`餐厅 · 商城购买（#${goodsId}）`, rewards);
+    }
     return reply;
 }
 

@@ -208,8 +208,9 @@ function createRuntimeState(options: RuntimeStateOptions) {
                 const tag = String(l.tag || '');
                 const TAG_MODULE: Record<string, string> = {
                     '农场': 'farm', '好友': 'friend', '仓库': 'warehouse',
-                    '牧场': 'ranch', '任务': 'task', '系统': 'system', '错误': 'system',
-                    'QQ机器人': 'qqbot',
+                    '宠物': 'dog', '密友': 'close-friend', '商城': 'shop',
+                    '牧场': 'ranch', '餐厅': 'restaurant', '活动': 'activity',
+                    '任务': 'task', '通知': 'notification', '系统': 'system', '错误': 'system',
                 };
                 const tagModule = TAG_MODULE[tag] || '';
                 const modules = moduleName.split(',').map(s => s.trim()).filter(Boolean);
@@ -220,7 +221,31 @@ function createRuntimeState(options: RuntimeStateOptions) {
                 });
                 if (!matched) return false;
             }
-            if (eventName && String((l.meta || {}).event || '') !== eventName) return false;
+            if (eventName) {
+                const EVENT_ALIASES: Record<string, string[]> = {
+                    farm_cycle: ['farm_cycle', '农场循环'],
+                    harvest_crop: ['harvest_crop', '收获作物'],
+                    remove_plant: ['remove_plant', '铲除植物'],
+                    plant_seed: ['plant_seed', '种植种子'],
+                    fertilize: ['fertilize', '施肥', '施加化肥'],
+                    lands_notify: ['lands_notify', '土地推送通知'],
+                    seed_pick: ['seed_pick', '选择种子'],
+                    seed_buy: ['seed_buy', '购买种子'],
+                    fertilizer_buy: ['fertilizer_buy', '购买化肥'],
+                    fertilizer_gift_open: ['fertilizer_gift_open', '开启化肥礼包'],
+                    task_scan: ['task_scan', '扫描任务'],
+                    task_claim: ['task_claim', '领取任务', '领取活跃奖励'],
+                    illustrated_rewards: ['illustrated_rewards', '图鉴奖励'],
+                    upgrade_land: ['upgrade_land', '升级土地'],
+                    unlock_land: ['unlock_land', '解锁土地'],
+                    friend_cycle: ['friend_cycle', '好友巡查循环'],
+                    visit_friend: ['visit_friend', '拜访好友', '好友巡查'],
+                    sell_success: ['sell_success', '出售果实', '出售成功'],
+                };
+                const actualEvent = String((l.meta || {}).event || '');
+                const accepted = EVENT_ALIASES[eventName] || [eventName];
+                if (!accepted.includes(actualEvent)) return false;
+            }
             if (isWarn !== undefined && isWarn !== null && String(isWarn) !== '') {
                 const expected = String(isWarn) === '1' || String(isWarn).toLowerCase() === 'true';
                 if (!!l.isWarn !== expected) return false;

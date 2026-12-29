@@ -11,6 +11,7 @@ const crypto = require('node:crypto');
 const { sendMsgAsync } = require('../utils/network');
 const { types } = require('../utils/proto');
 const { log, toNum, getSystemDateKey, getSystemClockMinutes, getServerTimeSec } = require('../utils/utils');
+const { getRewardSummary } = require('../utils/reward-summary');
 const { getDataFile } = require('../config/runtime-paths');
 const { readJsonFileStrict, writeJsonFileAtomic } = require('./json-db');
 const { parseHourOfDay } = require('../utils/hour-of-day');
@@ -201,21 +202,6 @@ function collectClaimableEmails(reply: any): any[] {
 function normalizeBoxType(v: any): number {
     const n: number = Number(v);
     return (n === 1 || n === 2) ? n : 1;
-}
-
-function getRewardSummary(items: any[]): string {
-    const list: any[] = Array.isArray(items) ? items : [];
-    const summary: string[] = [];
-    for (const it of list) {
-        const id: number = toNum(it.id);
-        const count: number = toNum(it.count);
-        if (count <= 0) continue;
-        if (id === 1 || id === 1001) summary.push(`金币${count}`);
-        else if (id === 2 || id === 1101) summary.push(`经验${count}`);
-        else if (id === 1002) summary.push(`点券${count}`);
-        else summary.push(`物品#${id}x${count}`);
-    }
-    return summary.join('/');
 }
 
 async function checkAndClaimEmails(force: boolean = false): Promise<{ claimed: number; rewardItems: number; skipped?: string; error?: string }> {

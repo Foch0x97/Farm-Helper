@@ -27,12 +27,21 @@ export const SUBMODULES_BY_PARENT: Record<string, LogFilterOption[]> = {
     { label: '好友', value: 'friend' },
     { label: '仓库', value: 'warehouse' },
     { label: '土地', value: 'land' },
+    { label: '宠物', value: 'pet' },
+    { label: '商城', value: 'shop' },
     { label: '活动与旅行', value: 'activity' },
   ],
   ranch: [
     { label: '所有子模块', value: '' },
     { label: '好友', value: 'friend' },
     { label: '仓库', value: 'warehouse' },
+  ],
+  restaurant: [
+    { label: '所有子模块', value: '' },
+    { label: '经营与菜谱', value: 'ops' },
+    { label: '装修与皮肤', value: 'decor' },
+    { label: '任务与礼包', value: 'tasks' },
+    { label: '好友与偷师', value: 'social' },
   ],
 }
 
@@ -43,22 +52,30 @@ export const SUBMODULES_BY_PARENT: Record<string, LogFilterOption[]> = {
 export const SUBMODULE_BY_MODULE: Record<string, string> = {
   'farm:friend': 'friend',
   'farm:warehouse': 'warehouse',
+  'farm:pet': 'dog',
+  'farm:shop': 'shop',
   'farm:activity': 'activity',
 }
 export const SUBMODULE_BY_TAG: Record<string, string> = {
   'farm:friend': '好友',
   'farm:warehouse': '仓库',
+  'farm:pet': '宠物',
+  'farm:shop': '商城',
   'farm:activity': '活动',
 }
 export const SUBMODULE_EVENTS: Record<string, string[]> = {
   'farm:land': ['farm_cycle', 'plant_seed', '土地推送通知', '种植种子', '农场循环', '铲除植物', '收获后状态分类'],
   'ranch:friend': ['ranch_cleanFriend', 'ranch_steal', 'ranch_produceFriend', '好友牧场清理', '牧场产物偷取'],
   'ranch:warehouse': ['ranch_sell', 'ranch_feed', 'ranch_open-shine-gift', '出售牧场产物', '牧场罐头喂养'],
+  'restaurant:ops': ['restaurant_auto', 'restaurant_research', 'restaurant_manual', 'restaurant_busy', 'restaurant_scene_restore', '上菜', '补货', '研发', '使用外卖道具', '使用外卖', '自动巡查'],
+  'restaurant:decor': ['restaurant_build', 'restaurant_skin', '自动装修', '自动皮肤'],
+  'restaurant:tasks': ['restaurant_task_claim', 'restaurant_daily_gift', 'restaurant_event', '活动任务领奖', '活动档位领奖', '成长基金领奖', '餐厅相聚领奖', '活动领奖', '任务领奖', '每日礼包'],
+  'restaurant:social': ['restaurant_study', 'restaurant_staff', 'restaurant_social', '偷师', '员工工资', '雇佣'],
 }
 
 // 一级模块 -> 后端 module 参数（逗号分隔支持多选）；农场需含降级为子模块的 friend/warehouse/activity
 export const PARENT_MODULE_QUERY: Record<string, string> = {
-  farm: 'farm,friend,warehouse,activity',
+  farm: 'farm,friend,close-friend,warehouse,activity,dog,shop',
   ranch: 'ranch',
   restaurant: 'restaurant',
   task: 'task',
@@ -135,8 +152,14 @@ export const LOG_EVENTS: LogFilterOption[] = [
   { label: '餐厅研发', value: 'restaurant_research' },
   { label: '餐厅偷师', value: 'restaurant_study' },
   { label: '餐厅装修', value: 'restaurant_build' },
+  { label: '餐厅皮肤', value: 'restaurant_skin' },
   { label: '餐厅任务', value: 'restaurant_task_claim' },
   { label: '餐厅每日礼包', value: 'restaurant_daily_gift' },
+  { label: '餐厅活动领奖', value: 'restaurant_event' },
+  { label: '餐厅员工管理', value: 'restaurant_staff' },
+  { label: '餐厅社交', value: 'restaurant_social' },
+  { label: '餐厅手动操作', value: 'restaurant_manual' },
+  { label: '餐厅繁忙退避', value: 'restaurant_busy' },
   { label: '餐厅场景恢复', value: 'restaurant_scene_restore' },
 ]
 
@@ -172,9 +195,12 @@ export function getModulePath(log: any): string {
   }
   if (module === 'ranch' || event.startsWith('ranch_') || tag === '牧场') return '牧场'
   if (module === 'restaurant' || event.startsWith('restaurant_') || tag === '餐厅') return '餐厅'
+  if (module === 'notification' || event.startsWith('notification_') || tag === '通知') return '通知'
   if (module === 'task') return '任务'
   if (module === 'system' || tag === '系统' || tag === '错误') return '系统'
-  if (module === 'friend') return '农场 / 好友'
+  if (module === 'friend' || module === 'close-friend' || tag === '密友') return '农场 / 好友'
+  if (module === 'dog' || tag === '宠物') return '农场 / 宠物'
+  if (module === 'shop' || tag === '商城') return '农场 / 商城'
   if (module === 'warehouse') return '农场 / 仓库'
   if (module === 'activity' || tag === '活动') return '农场 / 活动与旅行'
   return '农场'

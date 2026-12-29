@@ -1,4 +1,4 @@
-import { extractReplyFriends, fetchAllFriendsForScene, fetchFriendsByGids, QQ_FRIEND_LIST_BATCH_SIZE } from '../friend/gid-manager';
+import { extractReplyFriends, fetchAllFriendsForScene, fetchFriendsByGids, normalizeFriendGids, QQ_FRIEND_LIST_BATCH_SIZE } from '../friend/gid-manager';
 
 export interface RanchFriend {
     gid: number;
@@ -74,9 +74,16 @@ export async function getRanchFriendList(checkpoint?: (completedBatch: boolean) 
     if (state.globalSceneId !== 2) throw error('RANCH_SCENE_REQUIRED', '同步好友需要先进入牧场场景');
     const self = toNum(state.gid);
     const socket = getWs();
-    const gids: number[] = CONFIG.platform === 'qq' ? getKnownFriendGids().filter((gid: number) => gid !== self) : [];
+    const isQq = CONFIG.platform === 'qq';
+    const gids: number[] = isQq ? normalizeFriendGids(getKnownFriendGids()).filter((gid: number) => gid !== self) : [];
     const key = `${CONFIG.platform}:${self}:${gids.join(',')}`;
     if (!fresh && cache && cache.socket === socket && cache.key === key && Date.now() < cache.expiresAt) return cache.friends;
+    if (isQq && gids.length === 0) {
+        // QQ 平台服务端已禁用 FriendService.GetAll（返回 code=1000020）；无已知好友 GID 时直接返回空名单，避免巡查报错。
+        cache = { socket, key, friends: [], expiresAt: Date.now() + getFriendsListCacheTtlSec() * 1000 };
+        sync = null;
+        return [];
+    }
     if (fresh || !sync || sync.socket !== socket || sync.key !== key) {
         sync = { socket, key, offset: 0, friends: new Map() };
     }
@@ -84,7 +91,7 @@ export async function getRanchFriendList(checkpoint?: (completedBatch: boolean) 
     while (current.offset < Math.max(gids.length, 1)) {
         checkpoint?.(false);
         const batch = gids.slice(current.offset, current.offset + QQ_FRIEND_LIST_BATCH_SIZE);
-        const rows = batch.length
+        const rows = isQq
             ? await fetchFriendsByGids(batch, 2)
             : extractReplyFriends(await fetchAllFriendsForScene(2));
         assertRanchSession(socket);

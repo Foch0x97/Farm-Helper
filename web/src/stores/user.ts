@@ -90,11 +90,6 @@ export const useUserStore = defineStore('user', () => {
     }
   }
 
-  async function changePassword(oldPassword: string, newPassword: string) {
-    const res = await api.post('/api/user/change-password', { oldPassword, newPassword })
-    return res.data
-  }
-
   async function changeOwnCredentials(oldPassword: string, newPassword: string, newUsername: string) {
     const res = await api.post('/api/user/credentials', { oldPassword, newPassword, newUsername }, { skipErrorToast: true })
     return res.data
@@ -116,7 +111,6 @@ export const useUserStore = defineStore('user', () => {
     logout,
     clearSession,
     fetchUserInfo,
-    changePassword,
     changeAdminCredentials,
     changeOwnCredentials,
   }

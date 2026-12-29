@@ -19,6 +19,9 @@ function percent(task: any) {
   const total = Number(target(task))
   return total > 0 ? Math.min(100, Math.max(0, Number(task.progress) / total * 100)) : 0
 }
+function shareMultiple(task: any): number {
+  return Number(task.shareMultiple ?? task.share_multiple ?? 0)
+}
 </script>
 
 <template>
@@ -37,6 +40,7 @@ function percent(task: any) {
         <div class="flex items-start justify-between gap-3">
           <h3 class="min-w-0 break-words text-sm font-medium text-[var(--ui-ink)]">
             {{ task.desc || task.name }}
+            <span v-if="shareMultiple(task) > 1" class="ml-1.5 text-xs font-semibold text-[var(--ui-primary)]">分享 {{ shareMultiple(task) }}倍</span>
           </h3><span class="shrink-0 rounded-md bg-[var(--ui-surface-strong)] px-2 py-0.5 text-xs text-[var(--ui-muted)]">{{ state(task) }}</span>
         </div>
         <div

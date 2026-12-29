@@ -9,6 +9,7 @@ import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
 import { getPushChannelLabel, normalizeOfflineConfig } from '@/stores/setting'
 import { useToastStore } from '@/stores/toast'
+import PushCardPreviewModal from './PushCardPreviewModal.vue'
 import PushChannelsManager from './PushChannelsManager.vue'
 
 const NOTIFICATION_TYPE_OPTIONS = [
@@ -17,6 +18,7 @@ const NOTIFICATION_TYPE_OPTIONS = [
   { key: 'dailyReport', label: '运行日报' },
   { key: 'mysteryArrival', label: '商人到货' },
   { key: 'mysteryPurchase', label: '商人购买' },
+  { key: 'ledger', label: '收支流水' },
   { key: 'systemUpdate', label: '版本更新' },
 ] as const
 
@@ -24,6 +26,7 @@ const localOffline = ref(normalizeOfflineConfig())
 const supportsChannels = shallowRef<boolean | null>(null)
 const offlineSaving = shallowRef(false)
 const offlineTesting = shallowRef(false)
+const previewOpen = shallowRef(false)
 const error = shallowRef('')
 const saved = shallowRef('')
 
@@ -220,6 +223,13 @@ onMounted(load)
 
         <footer class="notif-card__foot">
           <BaseButton
+            variant="ghost"
+            size="sm"
+            @click="previewOpen = true"
+          >
+            卡片样式预览
+          </BaseButton>
+          <BaseButton
             variant="secondary"
             size="sm"
             :loading="offlineTesting"
@@ -231,6 +241,8 @@ onMounted(load)
         </footer>
       </section>
     </div>
+
+    <PushCardPreviewModal v-model:show="previewOpen" />
   </div>
 </template>
 

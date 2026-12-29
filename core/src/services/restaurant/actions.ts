@@ -1,8 +1,9 @@
+import { recordAccountReceipt } from '../account-ledger';
 export {};
 
 const { rpc, rpcActivity, inScene } = require('./transport');
 const { types } = require('../../utils/proto');
-const { getServerTimeSec, toNum } = require('../../utils/utils');
+const { getServerTimeSec, log, toNum } = require('../../utils/utils');
 const { getUserState, sendMsgAsync } = require('../../utils/network');
 const { getItemById } = require('../../config/gameConfig');
 const cfg = require('../../config/restaurantConfig');
@@ -190,8 +191,16 @@ async function execute(action: string, input: any = {}): Promise<any> {
         case 'changeStaffJob': return rpc('changeStaffJob', { employment_id: toNum(data.employmentId ?? data.employment_id), job: toNum(data.job) }, true);
         case 'previewDismissStaff': return rpc('previewDismissStaff', { employment_id: toNum(data.employmentId ?? data.employment_id) });
         case 'dismissStaff': return rpc('dismissStaff', { employment_id: toNum(data.employmentId ?? data.employment_id) }, true);
-        case 'claimWage': return rpc('claimWage', { employment_ids: (data.employmentIds || data.employment_ids || [toNum(data.employmentId ?? data.employment_id)]).map(toNum).filter(Boolean) }, true);
-        case 'claimEmploymentReward': return rpc('claimEmploymentReward', { employment_ids: (data.employmentIds || data.employment_ids || [toNum(data.employmentId ?? data.employment_id)]).map(toNum).filter(Boolean) }, true);
+        case 'claimWage': {
+            const reply = await rpc('claimWage', { employment_ids: (data.employmentIds || data.employment_ids || [toNum(data.employmentId ?? data.employment_id)]).map(toNum).filter(Boolean) }, true);
+            recordRestaurantRewards('领取兼职工资', reply?.rewards);
+            return reply;
+        }
+        case 'claimEmploymentReward': {
+            const reply = await rpc('claimEmploymentReward', { employment_ids: (data.employmentIds || data.employment_ids || [toNum(data.employmentId ?? data.employment_id)]).map(toNum).filter(Boolean) }, true);
+            recordRestaurantRewards('领取雇佣奖励', reply?.rewards);
+            return reply;
+        }
         case 'resignEmployment': return rpc('resignEmployment', { employment_id: toNum(data.employmentId ?? data.employment_id) }, true);
         case 'previewResignEmployment': return rpc('previewResignEmployment', { employment_id: toNum(data.employmentId ?? data.employment_id) });
         case 'getEmploymentRecords': return rpc('getEmploymentRecords');
@@ -199,17 +208,35 @@ async function execute(action: string, input: any = {}): Promise<any> {
         case 'getEmployOverview': return rpc('getEmployOverview');
         case 'getVisitorView': return rpc('getRestaurantVisitorView', { host_gid: toNum(data.hostGid ?? data.host_gid), host_type: toNum(data.hostType ?? data.host_type) });
         case 'claimTasks': return require('./tasks').claimAll();
-        case 'claimTask': return require('./tasks').claimOne(toNum(data.taskId ?? data.task_id), !!data.doShared);
+        case 'claimTask': return require('./tasks').claimOne(
+            toNum(data.taskId ?? data.task_id),
+            !!data.doShared,
+            { desc: String(data.desc || ''), shareMultiple: toNum(data.shareMultiple ?? data.share_multiple) },
+        );
         case 'claimDailyGift': return require('./mall').claimDailyGift();
         case 'buyMallGoods': return require('./mall').purchaseGoods(toNum(data.goodsId ?? data.goods_id), Math.max(1, toNum(data.count) || 1));
-        case 'claimEventTask': return executeActivity('Operate', { id: toNum(data.activityId ?? data.id), cmd: 82, task_claim: { task_id: toNum(data.taskId ?? data.task_id) } });
-        case 'claimEventTier': return executeActivity('Operate', { id: toNum(data.activityId ?? data.id), cmd: 83, task_tier_claim: { tier_id: toNum(data.tierId ?? data.tier_id) } });
-        case 'claimGrowthFundTier': return executeActivity('Operate', { id: toNum(data.activityId ?? data.id), cmd: 76, growth_fund_claim: { tier_id: toNum(data.tierId ?? data.tier_id) } });
+        case 'claimEventTask': {
+            const reply = await executeActivity('Operate', { id: toNum(data.activityId ?? data.id), cmd: 82, task_claim: { task_id: toNum(data.taskId ?? data.task_id) } });
+            recordRestaurantRewards('领取餐厅活动任务', reply?.rewards || reply?.items);
+            return reply;
+        }
+        case 'claimEventTier': {
+            const reply = await executeActivity('Operate', { id: toNum(data.activityId ?? data.id), cmd: 83, task_tier_claim: { tier_id: toNum(data.tierId ?? data.tier_id) } });
+            recordRestaurantRewards('领取餐厅活动档位', reply?.rewards || reply?.items);
+            return reply;
+        }
+        case 'claimGrowthFundTier': {
+            const reply = await executeActivity('Operate', { id: toNum(data.activityId ?? data.id), cmd: 76, growth_fund_claim: { tier_id: toNum(data.tierId ?? data.tier_id) } });
+            recordRestaurantRewards('领取爆单计划奖励', reply?.rewards || reply?.items);
+            return reply;
+        }
         case 'claimInviteTier': {
             const tierIds = Array.isArray(data.tierIds ?? data.tier_ids)
                 ? (data.tierIds ?? data.tier_ids).map(toNum).filter(Boolean)
                 : [toNum(data.tierId ?? data.tier_id)].filter(Boolean);
-            return executeActivity('Operate', { id: toNum(data.activityId ?? data.id), cmd: 110, invite_gift_claim_all: { tier_ids: tierIds } });
+            const reply = await executeActivity('Operate', { id: toNum(data.activityId ?? data.id), cmd: 110, invite_gift_claim_all: { tier_ids: tierIds } });
+            recordRestaurantRewards('领取餐厅相聚奖励', reply?.rewards || reply?.items);
+            return reply;
         }
         case 'autoEquipBestSkins': return autoEquipBestSkins();
         case 'autoPlaceTables': return autoPlaceTables();
@@ -250,9 +277,80 @@ async function executeActivity(method: 'List' | 'Operate', input: any = {}): Pro
     return rpcActivity('Operate', 'OperateRequest', 'OperateReply', input);
 }
 
+const MANUAL_LOG_META: Record<string, { label: string; event: string }> = {
+    createRestaurant: { label: '开设餐厅', event: 'restaurant_manual' },
+    renameRestaurant: { label: '修改餐厅名称', event: 'restaurant_manual' },
+    setCharacter: { label: '切换店长形象', event: 'restaurant_manual' },
+    processOrders: { label: '手动上菜/结账', event: 'restaurant_manual' },
+    restockDish: { label: '单槽补货', event: 'restaurant_manual' },
+    restockAll: { label: '一键补货', event: 'restaurant_manual' },
+    researchRecipe: { label: '开始研发菜谱', event: 'restaurant_research' },
+    speedUpResearch: { label: '加速菜谱研发', event: 'restaurant_research' },
+    selectCuisine: { label: '选择主菜系', event: 'restaurant_research' },
+    trialRecipe: { label: '试菜研发', event: 'restaurant_research' },
+    revealRecipe: { label: '揭晓菜谱配方', event: 'restaurant_research' },
+    replaceDish: { label: '替换在售菜品', event: 'restaurant_manual' },
+    recycleDish: { label: '回收菜品', event: 'restaurant_manual' },
+    expandLayout: { label: '扩建餐厅', event: 'restaurant_build' },
+    upgradeFurniture: { label: '升级家具', event: 'restaurant_build' },
+    switchLayout: { label: '切换布局方案', event: 'restaurant_build' },
+    buyLayout: { label: '解锁布局方案', event: 'restaurant_build' },
+    renameLayout: { label: '重命名布局方案', event: 'restaurant_build' },
+    saveLayout: { label: '保存装修布局', event: 'restaurant_build' },
+    autoEquipBestSkins: { label: '一键装备最高分皮肤', event: 'restaurant_skin' },
+    autoPlaceTables: { label: '一键摆放空闲桌椅', event: 'restaurant_build' },
+    hireStaff: { label: '雇佣员工', event: 'restaurant_staff' },
+    changeStaffJob: { label: '调整员工岗位', event: 'restaurant_staff' },
+    dismissStaff: { label: '解雇员工', event: 'restaurant_staff' },
+    claimWage: { label: '领取兼职工资', event: 'restaurant_staff' },
+    claimEmploymentReward: { label: '领取雇佣奖励', event: 'restaurant_staff' },
+    resignEmployment: { label: '辞去兼职', event: 'restaurant_staff' },
+    dispatchStudy: { label: '派遣偷师学艺', event: 'restaurant_study' },
+    recallStudy: { label: '召回偷师', event: 'restaurant_study' },
+    payStudyTuition: { label: '缴纳偷师学费', event: 'restaurant_study' },
+    evictLearner: { label: '驱赶偷师者', event: 'restaurant_study' },
+    exposeLearner: { label: '揭穿偷师者', event: 'restaurant_study' },
+    cleanTrash: { label: '打扫餐厅垃圾', event: 'restaurant_social' },
+    cleanSocialItems: { label: '清理社交道具', event: 'restaurant_social' },
+    moochDish: { label: '好友餐厅蹭饭', event: 'restaurant_social' },
+    trustCheckStart: { label: '发起兼职互动', event: 'restaurant_staff' },
+    trustCheckDecide: { label: '处理兼职互动', event: 'restaurant_staff' },
+    buyMallGoods: { label: '餐厅商城购买', event: 'restaurant_daily_gift' },
+    claimEventTask: { label: '领取餐厅活动任务', event: 'restaurant_event' },
+    claimEventTier: { label: '领取餐厅活动档位', event: 'restaurant_event' },
+    claimGrowthFundTier: { label: '领取爆单计划奖励', event: 'restaurant_event' },
+    claimInviteTier: { label: '领取餐厅相聚奖励', event: 'restaurant_event' },
+    useItem: { label: '使用餐厅道具', event: 'restaurant_manual' },
+};
+
+function recordRestaurantRewards(label: string, rewards: any): void {
+    if (!Array.isArray(rewards) || !rewards.length) return;
+    recordAccountReceipt(
+        `餐厅 · ${label}`,
+        rewards.map((item: any) => ({ id: toNum(item?.id), count: String(toNum(item?.count)) })),
+    );
+}
+
 async function manual(action: string, input: any = {}): Promise<any> {
     const result = await inScene(async () => execute(action, input));
-    return result?.reply ? { ...toPlainMessage(result.reply), metadata: result.metadata || null } : toPlainMessage(result);
+    const plain = result?.reply ? { ...toPlainMessage(result.reply), metadata: result.metadata || null } : toPlainMessage(result);
+    const logMeta = MANUAL_LOG_META[action];
+    if (logMeta) {
+        const extra = action === 'autoEquipBestSkins' && plain?.updatedCount !== undefined
+            ? `（更新 ${toNum(plain.updatedCount)} 件）`
+            : action === 'autoPlaceTables' && plain?.placedCount !== undefined
+                ? `（摆放 ${toNum(plain.placedCount)} 张）`
+                : action === 'useItem' && plain?.metadata?.name
+                    ? `（${plain.metadata.name} ×${Math.max(1, toNum(input?.count) || 1)}）`
+                    : '';
+        log('餐厅', `${logMeta.label}${extra}`, {
+            module: 'restaurant',
+            event: logMeta.event,
+            result: 'ok',
+            action,
+        });
+    }
+    return plain;
 }
 
 module.exports = { execute, executeActivity, manual, toPlainMessage };

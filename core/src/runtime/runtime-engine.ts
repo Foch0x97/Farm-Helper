@@ -11,6 +11,7 @@ const { updateRuntimeConfig } = require('../config/config');
 const { sendPushooMessage } = require('../services/push');
 const { createDataProvider } = require('./data-provider');
 const { createReloginReminderService } = require('./relogin-reminder');
+const { createLedgerPushService } = require('../services/ledger-push');
 const { createRuntimeState } = require('./runtime-state');
 const { createWorkerManager } = require('./worker-manager');
 
@@ -72,6 +73,11 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
         sendConfiguredPush,
         notifyRanchAdBenefit,
     } = reloginReminder;
+
+    const ledgerPush = createLedgerPushService({
+        store,
+        sendConfiguredPush,
+    });
 
     let yybScan: YybScanReconnect;
     let entitlementTimer: ReturnType<typeof setInterval> | null = null;
@@ -384,6 +390,7 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
             entitlementTimerActive = true;
             scheduleNextEntitlementRecheck();
         }
+        ledgerPush.start();
 
         if (processRef.env.FARM_SESSION_SOCKET) {
             const sessions = await listHostedSessions();
@@ -400,6 +407,7 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
 
     function stopAllAccounts(): void {
         stopEntitlementTimer();
+        ledgerPush.stop();
         pendingHostedStarts.clear();
         yybScan.close();
         for (const accountId of Object.keys(workers)) {

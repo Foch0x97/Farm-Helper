@@ -1,3 +1,4 @@
+import { recordAccountReceipt } from './account-ledger';
 export {};
 import { getGrowthPlantingNeeds } from './farm/growth-planting';
 /**
@@ -8,6 +9,7 @@ const { isAutomationOn } = require('../models/store');
 const { sendMsgAsync, networkEvents } = require('../utils/network');
 const { types } = require('../utils/proto');
 const { toLong, toNum, log, logWarn, sleep, getSystemDateKey } = require('../utils/utils');
+const { getRewardSummary } = require('../utils/reward-summary');
 const { createScheduler } = require('./scheduler');
 const { recordOperation } = require('./stats');
 const { getItemById, getItemImageById } = require('../config/gameConfig');
@@ -92,19 +94,6 @@ function analyzeTaskList(tasks: any[], category: string = 'main'): any[] {
 /**
  * 计算奖励摘要
  */
-function getRewardSummary(items: any[]): string {
-    const summary: string[] = [];
-    for (const item of items) {
-        const id: number = toNum(item.id);
-        const count: number = toNum(item.count);
-        if (id === 1 || id === 1001) summary.push(`金币${count}`);
-        else if (id === 2 || id === 1101) summary.push(`经验${count}`);
-        else if (id === 1002) summary.push(`点券${count}`);
-        else summary.push(`物品#${id}x${count}`);
-    }
-    return summary.join('/');
-}
-
 interface NormalizedTaskInfo {
     growthTasks: any[];
     dailyTasks: any[];
@@ -176,6 +165,10 @@ async function checkAndClaimActives(actives: any[]): Promise<{ scanned: number; 
                 log('活跃', `${typeName} 领取: ${getRewardSummary(items)}`, {
                     module: 'task', event: '领取活跃奖励', result: 'ok', activeType, count: items.length
                 });
+                recordAccountReceipt(
+                    `农场 · ${typeName}奖励`,
+                    items.map((item: any) => ({ id: toNum(item.id), count: String(toNum(item.count)) })),
+                );
             }
             claimed += pointIds.length;
             await sleep(300);
@@ -288,10 +281,16 @@ async function checkAndClaimTasks(): Promise<void> {
 
 async function doClaim(task: any): Promise<boolean> {
     try {
-        const useShare: boolean = task.shareMultiple > 1;
+        let useShare: boolean = task.shareMultiple > 1;
+        let claimReply: any;
+        try {
+            claimReply = await claimTaskReward(task.id, useShare);
+        } catch (error) {
+            if (!useShare) throw error;
+            useShare = false;
+            claimReply = await claimTaskReward(task.id, false);
+        }
         const multipleStr: string = useShare ? ` (${task.shareMultiple}倍)` : '';
-
-        const claimReply: any = await claimTaskReward(task.id, useShare);
         const items: any[] = claimReply.items || [];
         const rewardStr: string = items.length > 0 ? getRewardSummary(items) : '无';
 
@@ -299,6 +298,12 @@ async function doClaim(task: any): Promise<boolean> {
         log('任务', `领取(${categoryName}): ${task.desc}${multipleStr} → ${rewardStr}`, {
             module: 'task', event: '领取任务', result: 'ok', taskId: task.id, shared: useShare
         });
+        if (items.length > 0) {
+            recordAccountReceipt(
+                `农场 · ${categoryName}（${task.desc || `#${task.id}`}）`,
+                items.map((item: any) => ({ id: toNum(item.id), count: String(toNum(item.count)) })),
+            );
+        }
         taskClaimDoneDateKey = getSystemDateKey();
         taskClaimLastAt = Date.now();
         recordOperation('taskClaim', 1);

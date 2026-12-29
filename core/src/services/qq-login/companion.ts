@@ -31,6 +31,7 @@ interface InternalTask {
     expiresAt: number;
     user?: { uin?: string; nickname?: string };
     result?: QqMiniappLoginResult;
+    loginError?: string;
     cleanupPromise?: Promise<void>;
 }
 
@@ -224,6 +225,7 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
             status: publicStatus,
             qrImage: task.qrImage,
             expiresAt: task.expiresAt,
+            ...(task.loginError ? { loginError: task.loginError } : {}),
         };
     }
 
@@ -290,6 +292,7 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
         const text = `${state.status || ''} ${state.message || ''}`.toLowerCase();
 
         if (state.isLogin === true) {
+            activeTask.loginError = undefined;
             activeTask.status = 'confirmed';
             try {
                 const info = await requestWebUI('/QQLogin/GetQQLoginInfo', {});
@@ -301,6 +304,8 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
             }
             return { ...toPublicTask(activeTask), qrImage: '' };
         }
+        const loginError = String(state.loginError || state.login_error || '').trim().replace(/\s+/g, ' ').slice(0, 300);
+        activeTask.loginError = loginError || undefined;
         if (/scanned|待确认|等待确认/.test(text)) {
             activeTask.status = 'scanned';
         } else if (/expired|timeout|过期|失效/.test(text)) {
@@ -447,6 +452,20 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
             }
         } catch {
             pluginLoaded = false;
+        }
+
+        // NapCat 在扫码登录成功后才初始化 OneBot 适配器并加载插件；扫码前插件尚未加载属于正常状态。
+        if (!pluginLoaded && !loggedIn) {
+            return {
+                ok: true,
+                tokenPresent: true,
+                webUiReachable: true,
+                pluginLoaded: false,
+                pluginReady: false,
+                loggedIn: false,
+                webUiUrl,
+                message: '伴生 NapCat 已就绪，等待扫码登录 QQ 后自动激活授权模块',
+            };
         }
 
         if (!pluginLoaded) {

@@ -2,9 +2,11 @@
 import { computed, defineAsyncComponent, onMounted, ref, shallowRef } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.vue'
+import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useUserStore } from '@/stores/user'
 import PersonalChannels from './PersonalChannels.vue'
+import PushCardPreviewModal from './PushCardPreviewModal.vue'
 
 const AdminNotificationSettings = defineAsyncComponent(() => import('./AdminNotificationSettings.vue'))
 const user = useUserStore()
@@ -15,6 +17,7 @@ const options = [
   { key: 'dailyReport', label: '运行日报' },
   { key: 'mysteryArrival', label: '商人到货' },
   { key: 'mysteryPurchase', label: '商人购买' },
+  { key: 'ledger', label: '收支流水' },
 ] as const
 
 const preferences = ref<any>({ notificationTypes: {} })
@@ -22,6 +25,7 @@ const loading = shallowRef(true)
 const busy = shallowRef(false)
 const error = shallowRef('')
 const ready = shallowRef(false)
+const previewOpen = shallowRef(false)
 
 async function load() {
   try {
@@ -79,6 +83,9 @@ onMounted(() => {
       <section class="feature-surface user-notif-card" aria-label="通知偏好">
         <SettingsSectionHeader title="通知偏好" icon="i-carbon-notification">
           <span v-if="busy" class="user-notif-sync" role="status">保存中…</span>
+          <BaseButton variant="ghost" size="sm" @click="previewOpen = true">
+            卡片预览
+          </BaseButton>
         </SettingsSectionHeader>
 
         <p v-if="error" role="alert" class="feature-error">
@@ -100,7 +107,7 @@ onMounted(() => {
             class="user-notif-item ui-subcard"
           >
             <BaseSwitch
-              :model-value="preferences.notificationTypes?.[option.key] !== false"
+              :model-value="option.key === 'ledger' ? preferences.notificationTypes?.ledger === true : preferences.notificationTypes?.[option.key] !== false"
               :disabled="loading || busy || !ready"
               :label="option.label"
               @update:model-value="savePreference(option.key, $event === true)"
@@ -111,6 +118,8 @@ onMounted(() => {
 
       <PersonalChannels />
     </div>
+
+    <PushCardPreviewModal v-model:show="previewOpen" />
   </div>
 </template>
 

@@ -9,7 +9,7 @@ const read = rel => fs.readFileSync(path.join(webRoot, rel), 'utf8')
 
 test('Issue #11: 农场日志筛选包含 activity 宠物旅行与活动日志', () => {
   const filters = read('src/constants/log-filters.ts')
-  assert.match(filters, /farm:\s*'farm,friend,warehouse,activity'/)
+  assert.match(filters, /farm:\s*'farm,friend,close-friend,warehouse,activity,dog,shop'/)
   assert.match(filters, /value:\s*'activity'/)
   assert.match(filters, /value:\s*'宠物旅行自动'/)
   assert.match(filters, /module === 'activity'/)

@@ -56,6 +56,11 @@ function selectedAnimals(raw: any, input: any, eligible: (animal: any) => boolea
     return [animal];
 }
 
+function compareAnimalRefs(a: any, b: any): number {
+    return quantity(a.ranch_inst_id).localeCompare(quantity(b.ranch_inst_id))
+        || Number(a.animal_inst_id) - Number(b.animal_inst_id);
+}
+
 function animalRefs(animals: any[]): any[] {
     return animals.map(animal => ({ ranch_inst_id: quantity(animal.ranch_inst_id), animal_inst_id: animal.animal_inst_id }));
 }
@@ -266,17 +271,21 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
         plan.message = `确定放生「${name}」吗？放生后动物将离开栏舍，已产出的产物会保留。`;
         plan.resultKeys = [`${quantity(animal.ranch_inst_id)}:1:${animal.animal_inst_id}`];
     } else if (action === 'produce' || action === 'harvest') {
-        const animals = produceTargets ?? selectedAnimals(raw, input, animal => action === 'produce' ? animal.can_deliver : animal.can_harvest, true);
-        const shelves = action === 'harvest' && input.all === true ? raw.cells.facilities.flatMap((f: any) => (f.ranch?.shelves || []).filter((s: any) => s.can_collect).map((s: any) => ({ ranch_inst_id: quantity(f.instance_id), slot_index: s.slot_index }))) : [];
+        const animals = [...(produceTargets ?? selectedAnimals(raw, input, animal => action === 'produce' ? animal.can_deliver : animal.can_harvest, true))].sort(compareAnimalRefs);
+        const shelves = action === 'harvest' && input.all === true
+            ? raw.cells.facilities
+                .flatMap((f: any) => (f.ranch?.shelves || []).filter((s: any) => s.can_collect).map((s: any) => ({ ranch_inst_id: quantity(f.instance_id), slot_index: s.slot_index })))
+                .sort((a: any, b: any) => a.ranch_inst_id.localeCompare(b.ranch_inst_id) || Number(a.slot_index) - Number(b.slot_index))
+            : [];
         plan.payload = action === 'produce' ? { targets: input.all === true ? [] : animalRefs(animals) }
             : input.all === true ? { op: 1 } : { op: 4, animals: animalRefs(animals) };
         plan.marker = { animals: animalRefs(animals), shelves };
         plan.resultKeys = [...animals.map(animal => `${quantity(animal.ranch_inst_id)}:1:${animal.animal_inst_id}`), ...shelves.map(shelf => `${shelf.ranch_inst_id}:2:${shelf.slot_index}`)];
         plan.count = animals.length + shelves.length;
     } else if (action === 'clean') {
-        const ids = raw.cells.facilities.filter((facility: any) => facility.ranch?.hazards.length).map((facility: any) => quantity(facility.instance_id));
+        const ids = raw.cells.facilities.filter((facility: any) => facility.ranch?.hazards.length).map((facility: any) => quantity(facility.instance_id)).sort();
         plan.payload = { ranch_inst_ids: ids };
-        plan.marker = raw.cells.facilities.flatMap((f: any) => f.ranch?.hazards.map((hazard: any) => `${quantity(f.instance_id)}:3:${quantity(hazard.hazard_id)}`) || []);
+        plan.marker = raw.cells.facilities.flatMap((f: any) => f.ranch?.hazards.map((hazard: any) => `${quantity(f.instance_id)}:3:${quantity(hazard.hazard_id)}`) || []).sort();
         plan.resultKeys = plan.marker;
         plan.count = plan.marker.length;
     } else if (action === 'sell') {
@@ -284,7 +293,8 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
         if (input.all === true) {
             requested = raw.bag.physical_items.filter((item: any) => [106, 107].includes(itemMap.get(Number(item.id))?.type) && !isShineAdult(item))
                 .map((item: any) => ({ item, count: quantity(item.count), prices: salePrices(item) }))
-                .filter((entry: any) => entry.prices.length);
+                .filter((entry: any) => entry.prices.length)
+                .sort((a: any, b: any) => Number(a.item.id) - Number(b.item.id) || quantity(a.item.uid).localeCompare(quantity(b.item.uid)));
         } else {
             const uid = positiveId(input.uid, '物品批次');
             const count = positiveCount(input.count);
@@ -348,7 +358,8 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
         }
     } else if (action === 'claimTasks') {
         const tasks = taskList(await rpc('tasks', { global_scene_id: 2 }));
-        const wanted = input.all === true ? tasks.filter((task: any) => task.canClaim) : [tasks.find((task: any) => task.id === positiveId(input.taskId, '任务'))];
+        const wanted = (input.all === true ? tasks.filter((task: any) => task.canClaim) : [tasks.find((task: any) => task.id === positiveId(input.taskId, '任务'))])
+            .sort((a: any, b: any) => String(a?.id ?? '').localeCompare(String(b?.id ?? '')));
         if (wanted.some((task: any) => !task?.canClaim)) throw error('RANCH_TASK_UNAVAILABLE', '任务尚未完成或已领取');
         plan.tasks = wanted;
         plan.marker = wanted.map((task: any) => ({ id: task.id, multiple: input.double === false ? 1 : Math.max(1, task.shareMultiple), rewards: task.rewards }));
@@ -358,7 +369,8 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
         if (input.entry !== 'friends') throw error('INVALID_ARGUMENT', '该任务入口尚未验证');
         const tasks = taskList(await rpc('tasks', { global_scene_id: 2 }));
         plan.reportTasks = tasks.filter((task: any) => isClientReportedTask(task))
-            .map((task: any) => ({ id: task.id, progress: task.total }));
+            .map((task: any) => ({ id: task.id, progress: task.total }))
+            .sort((a: any, b: any) => String(a.id).localeCompare(String(b.id)));
         plan.payload = plan.reportTasks.map((task: any) => ({ task_id: task.id, progress: task.progress }));
         plan.route = 'reportTask';
         plan.marker = plan.reportTasks.map((task: any) => task.id);

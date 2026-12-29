@@ -304,6 +304,13 @@ async function pollQqLoginRequest(taskId: string, flowVersion: number) {
     const qrImage = String(task?.qr_image || '').trim()
     if (qrImage)
       qqQrUrl.value = qrImage
+    const loginError = String(task?.login_error || '').trim()
+    if (loginError) {
+      qqError.value = loginError
+      qqStatus.value = 'QQ 登录未完成，请重新获取二维码'
+      qqQrUrl.value = ''
+      return
+    }
 
     if (status === 'waiting_scan') {
       qqStatus.value = '等待 QQ 扫码'

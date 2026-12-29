@@ -4,7 +4,7 @@ export const PUSHOO_CHANNELS = new Set([
     'webhook', 'qmsg', 'serverchan', 'pushplus', 'pushplushxtrip',
     'dingtalk', 'wecom', 'bark', 'gocqhttp', 'onebot', 'atri',
     'pushdeer', 'igot', 'telegram', 'feishu', 'ifttt', 'wecombot',
-    'discord', 'wxpusher', 'meow',
+    'discord', 'wxpusher', 'meow', 'qqbot',
 ]);
 
 export function normalizePushChannel(input: Partial<OfflineReminderChannel>): OfflineReminderChannel {
@@ -28,6 +28,7 @@ export function normalizePushChannel(input: Partial<OfflineReminderChannel>): Of
 }
 
 export function isPushChannelConfigured(entry: OfflineReminderChannel): boolean {
+    if (entry.channel === 'qqbot') return Boolean(entry.token && entry.secret && entry.endpoint);
     return Boolean(entry.channel === 'webhook' || entry.channel === 'dingtalk' ? entry.endpoint : entry.token);
 }
 

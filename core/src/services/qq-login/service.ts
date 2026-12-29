@@ -22,6 +22,7 @@ export interface QqLoginTask {
     status: QqLoginTaskStatus;
     qrImage: string;
     expiresAt: number;
+    loginError?: string;
 }
 
 export interface QqMiniappLoginResult {
@@ -73,6 +74,10 @@ function normalizeTask(raw: any, requireImage: boolean): QqLoginTask {
     const status = String(task.status || '').trim() as QqLoginTaskStatus;
     const qrImage = String(task.qrImage || '').trim();
     const expiresAt = Number(task.expiresAt);
+    const rawLoginError = task.loginError ?? task.login_error ?? task.error;
+    const loginError = typeof rawLoginError === 'string'
+        ? rawLoginError.trim().replace(/\s+/g, ' ').slice(0, 300)
+        : '';
     if (!taskId)
         throw new Error('NapCat 返回的登录任务无效');
     if (requireImage && !qrImage)
@@ -82,6 +87,7 @@ function normalizeTask(raw: any, requireImage: boolean): QqLoginTask {
         status,
         qrImage,
         expiresAt: Number.isFinite(expiresAt) ? expiresAt : 0,
+        ...(loginError ? { loginError } : {}),
     };
 }
 

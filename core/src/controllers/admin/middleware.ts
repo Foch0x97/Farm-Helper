@@ -71,7 +71,7 @@ const userAccountReads = new Set([
     '/pet-decor',
     '/steal-blacklist',
     '/plant-blacklist',
-    '/account-ledger', '/status', '/diamond', '/lands', '/bag', '/bag/seeds', '/seeds', '/daily-gifts', '/analytics', '/settings', '/settings/strategy-template',
+    '/account-ledger', '/status', '/diamond', '/lands', '/bag', '/bag/seeds', '/seeds', '/daily-gifts', '/settings', '/settings/strategy-template',
     '/pets', '/pets/protect-logs', '/dog/skill-gifts', '/collections', '/illustrated', '/farm/interaction-items',
     '/friends', '/friends/cache', '/interact-records', '/friend-interaction-items', '/friend-blacklist', '/friend-known-gids',
     '/ranch', '/ranch-friend-blacklist', '/restaurant/page', '/solar-calendar', '/farm-shops', '/props-shop', '/game-mall', '/mystery-shop',
@@ -135,11 +135,12 @@ const userAccountWrites = new Set([
 const userGeneralReads = new Set([
     '/settings/system-config', '/settings/device-presets',
     '/game-reference',
+    '/notifications/preview',
     '/user/notifications/channels',
     '/user/totp',
     '/close-friend/options',
     '/accounts', '/account-logs', '/settings/login-config', '/yyb-scan/config', '/auth/validate', '/user/me', '/user/vouchers', '/user/vouchers/free', '/user/notifications', '/ping',
-    '/config/seeds', '/config/fruits', '/config/items', '/config/travel-catalog', '/ranch/automation-options', '/pets/skills', '/illustrated/mutations',
+    '/config/seeds', '/config/fruits', '/config/items', '/config/travel-catalog', '/analytics', '/ranch/automation-options', '/pets/skills', '/illustrated/mutations',
 ]);
 const accountIndependentReads = new Set(['/accounts', '/auth/validate', '/user/me', '/user/totp', '/settings/system-config', '/settings/device-presets', '/settings/login-config']);
 
@@ -169,7 +170,7 @@ function createPanelAuth(ctx: AdminContext) {
                     || req.path === '/accounts' || req.path === '/settings/system-config' || req.path === '/settings/system-config/reset'
                     || req.path === '/user/totp/setup' || req.path === '/user/totp/enable' || req.path === '/user/totp/disable'
                     || req.path === '/user/credentials'
-                    || req.path === '/user/notifications/read' || req.path === '/yyb-scan/config'
+                    || req.path === '/user/notifications/read' || req.path === '/user/notifications/channels/test' || req.path === '/yyb-scan/config'
                     || req.path === '/yyb-scan/retry' || req.path === '/account/remark' || req.path === '/accounts/batch'
                     || req.path === '/settings/strategy-template/apply'
                     || /^\/user\/vouchers\/free\/[0-9a-f-]{36}\/claim$/.test(req.path)))) return next();
@@ -182,8 +183,9 @@ function createPanelAuth(ctx: AdminContext) {
                 || (req.method === 'DELETE' && /^\/yyb-scan\/tasks\/[a-f0-9]{64}$/.test(req.path))) return next();
 
             const action = req.method === 'POST' && /^\/accounts\/([1-9]\d*)\/(?:start|stop)$/.exec(req.path);
+            const deleteAccount = req.method === 'DELETE' && /^\/accounts\/([1-9]\d*)$/.exec(req.path);
             const harvestLink = (req.method === 'GET' || req.method === 'PUT') && /^\/accounts\/([1-9]\d*)\/harvest-link$/.exec(req.path);
-            const accountId = action ? action[1] : harvestLink ? harvestLink[1] : normalizeAccountRef(req.headers['x-account-id']);
+            const accountId = action ? action[1] : deleteAccount ? deleteAccount[1] : harvestLink ? harvestLink[1] : normalizeAccountRef(req.headers['x-account-id']);
             const queryId = req.query.accountId;
             const scopedLog = req.method === 'GET' && req.path === '/logs'
                 && (queryId === undefined || queryId === accountId);
@@ -198,10 +200,12 @@ function createPanelAuth(ctx: AdminContext) {
                 || /^\/activity-center\/solar-terms\/[^/]+\/claim$/.test(req.path)))
                 || (req.method === 'PUT' && !!harvestLink);
             const remove = req.method === 'DELETE'
-                && (req.path === '/plant-blacklist' || /^\/plant-blacklist\/\d+$/.test(req.path));
+                && (req.path === '/logs' || !!deleteAccount || req.path === '/plant-blacklist' || /^\/plant-blacklist\/\d+$/.test(req.path));
             if ((action || scopedLog || read || write || remove) && userOwnsAccount(ctx, user.id, accountId)) {
                 const account = getAccountList(ctx).find(entry => String(entry.id) === accountId);
-                if ((write || (action && req.path.endsWith('/start'))) && !canUseGamePlatform(user, account?.platform))
+                const requiresPlatformPermission = write || (action && req.path.endsWith('/start'))
+                    || (remove && !deleteAccount && req.path !== '/logs');
+                if (requiresPlatformPermission && !canUseGamePlatform(user, account?.platform))
                     return res.status(403).json({ ok: false, error: '管理员尚未允许此用户使用该平台' });
                 return next();
             }

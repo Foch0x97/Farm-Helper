@@ -413,6 +413,28 @@ test('每周额度：没有密友时不发请求，也不再产出「非法的�
     assert.ok(!captured.some(entry => entry.method === 'CheckIntimacyWeeklyLimit'), '无密友时不应发额度请求');
 });
 
+test('密友 4 级权限与字符串 GID 缓存映射不会退化为 0', async () => {
+    closeFriend.resetCloseFriendCache();
+    const reply = types.GetCloseFriendsReply.encode({
+        friends: [{
+            gid: 1220537209,
+            name: '测试四级密友',
+            relation_type: 3,
+            relation_level: 4,
+            intimacy: 1000,
+            level: 160,
+        }],
+    }).finish();
+    replies.set('GetCloseFriends', Buffer.from(reply).toString('hex'));
+    const data = await closeFriend.fetchFriends();
+    assert.equal(data.friends[0].gid, '1220537209');
+    assert.equal(data.friends[0].canHelpHarvest, true);
+    assert.equal(data.friends[0].canHelpPlant, true);
+    const cachedMap = closeFriend.getCachedCloseFriendMap();
+    assert.ok(cachedMap.has(1220537209), '字符串 GID 经 num() 转换后应以数值键 1220537209 命中缓存');
+    assert.equal(cachedMap.get(1220537209).canHelpHarvest, true);
+});
+
 test('teardown: 还原 sendMsgAsync', () => {
     network.sendMsgAsync = originalSend;
     assert.equal(typeof network.sendMsgAsync, 'function');

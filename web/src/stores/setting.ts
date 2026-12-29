@@ -240,6 +240,7 @@ export interface PushChannelOption {
 }
 
 export const PUSH_CHANNEL_OPTIONS: PushChannelOption[] = [
+  { label: 'QQ 机器人（官方）', value: 'qqbot', docUrl: 'https://bot.q.qq.com/wiki/' },
   { label: 'Webhook(自定义接口)', value: 'webhook', docUrl: '' },
   { label: 'Qmsg 酱', value: 'qmsg', docUrl: 'https://qmsg.zendee.cn/' },
   { label: 'Server 酱', value: 'serverchan', docUrl: 'https://sct.ftqq.com/' },
@@ -280,6 +281,7 @@ export interface OfflineConfig {
     offline: boolean
     mysteryArrival: boolean
     mysteryPurchase: boolean
+    ledger?: boolean
     systemUpdate?: boolean
   }
   channel: string
@@ -312,11 +314,27 @@ export function isPushChannelConfigured(input?: Partial<OfflineChannelConfig>): 
     return false
   const endpoint = String(input.endpoint || '').trim()
   const token = String(input.token || '').trim()
+  const secret = String(input.secret || '').trim()
+  if (channel === 'qqbot')
+    return token.length > 0 && secret.length > 0 && endpoint.length > 0
   if (channel === 'webhook')
     return endpoint.length > 0
   if (channel === 'dingtalk')
     return endpoint.length > 0 || token.length > 0
   return token.length > 0
+}
+
+export function validateQqBotConfig(tokenInput: string, secretInput: string, endpointInput: string): string {
+  const token = String(tokenInput || '').trim()
+  const secret = String(secretInput || '').trim()
+  const endpoint = String(endpointInput || '').trim()
+  if (token && !/^[A-Za-z0-9_-]{4,64}$/.test(token))
+    return 'QQ 机器人 AppID 格式无效'
+  if (endpoint && !/^(?:(?:c2c|group):)?[A-Za-z0-9_-]{8,128}$/i.test(endpoint))
+    return '目标接收 ID 格式无效（填写私聊 openid，群聊请加 group: 前缀）'
+  if (!token || !secret || !endpoint)
+    return '请完整填写 AppID、AppSecret 与目标接收 ID'
+  return ''
 }
 
 export function validateDingTalkWebhook(endpointInput: string): string {
@@ -357,7 +375,7 @@ export function normalizeChannelEntry(raw: Partial<OfflineChannelConfig> | null 
     token = ''
   }
 
-  const configured = isPushChannelConfigured({ channel, endpoint, token })
+  const configured = isPushChannelConfigured({ channel, endpoint, token, secret })
   if (!configured && !endpoint && !token && !secret)
     return null
 
@@ -420,7 +438,11 @@ export function normalizeOfflineConfig(config?: Partial<OfflineConfig>): Offline
     secret,
     channels,
     notificationTypes: config?.notificationTypes
-      ? { ...config.notificationTypes, systemUpdate: config.notificationTypes.systemUpdate === true }
+      ? {
+          ...config.notificationTypes,
+          ledger: config.notificationTypes.ledger === true,
+          systemUpdate: config.notificationTypes.systemUpdate === true,
+        }
       : undefined,
     title: typeof config?.title === 'string' ? config.title : '账号下线提醒',
     msg: typeof config?.msg === 'string' ? config.msg : '账号下线',

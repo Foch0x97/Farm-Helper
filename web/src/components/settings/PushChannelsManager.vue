@@ -15,6 +15,7 @@ import {
   normalizeChannelEntry,
   PUSH_CHANNEL_OPTIONS,
   validateDingTalkWebhook,
+  validateQqBotConfig,
 } from '@/stores/setting'
 import { useToastStore } from '@/stores/toast'
 
@@ -103,16 +104,21 @@ const editingWasConfigured = computed(() => isPushChannelConfigured(editingExist
 const isDingTalk = computed(() => editingChannel.value === 'dingtalk')
 const isWebhook = computed(() => editingChannel.value === 'webhook')
 const isMeow = computed(() => editingChannel.value === 'meow')
-const usesEndpoint = computed(() => isWebhook.value || isDingTalk.value || isMeow.value)
+const isQqBot = computed(() => editingChannel.value === 'qqbot')
+const usesEndpoint = computed(() => isWebhook.value || isDingTalk.value || isMeow.value || isQqBot.value)
 
-const endpointLabel = computed(() => isDingTalk.value ? 'Webhook 地址' : isMeow.value ? '接口地址（可选）' : '接口地址')
+const endpointLabel = computed(() => isDingTalk.value ? 'Webhook 地址' : isQqBot.value ? '目标接收 ID' : isMeow.value ? '接口地址（可选）' : '接口地址')
 const endpointPlaceholder = computed(() => isDingTalk.value
   ? '从钉钉群机器人设置页复制完整 Webhook'
-  : '接收消息的接口地址')
-const tokenLabel = computed(() => isMeow.value ? '昵称' : 'Token')
-const tokenPlaceholder = computed(() => isMeow.value ? 'MeoW 注册昵称' : '接收端 token')
+  : isQqBot.value
+    ? '私聊填 openid，群聊填 group:群openid'
+    : '接收消息的接口地址')
+const tokenLabel = computed(() => isMeow.value ? '昵称' : isQqBot.value ? '机器人 AppID' : 'Token')
+const tokenPlaceholder = computed(() => isMeow.value ? 'MeoW 注册昵称' : isQqBot.value ? 'QQ 开放平台机器人 AppID' : '接收端 token')
 
 const dingTalkInlineError = computed(() => {
+  if (isQqBot.value && (draftToken.value.trim() || draftSecret.value.trim() || draftEndpoint.value.trim()))
+    return validateQqBotConfig(draftToken.value, draftSecret.value, draftEndpoint.value)
   if (!isDingTalk.value || !draftEndpoint.value.trim())
     return ''
   return validateDingTalkWebhook(draftEndpoint.value)
@@ -125,6 +131,7 @@ const isDraftConfigured = computed(() => {
     channel: editingChannel.value,
     endpoint: draftEndpoint.value,
     token: draftToken.value,
+    secret: draftSecret.value,
   })
 })
 
@@ -183,15 +190,24 @@ async function handleTestChannel() {
   if (!isDraftConfigured.value) {
     channelActionError.value = isDingTalk.value
       ? '请填写钉钉机器人 Webhook 地址'
-      : isWebhook.value
-        ? '请填写 Webhook 接口地址'
-        : isMeow.value
-          ? '请填写 MeoW 昵称'
-          : '请填写接收端 Token'
+      : isQqBot.value
+        ? '请完整填写 QQ 机器人 AppID、AppSecret 与目标接收 ID'
+        : isWebhook.value
+          ? '请填写 Webhook 接口地址'
+          : isMeow.value
+            ? '请填写 MeoW 昵称'
+            : '请填写接收端 Token'
     return
   }
   if (isDingTalk.value) {
     const err = validateDingTalkWebhook(draftEndpoint.value)
+    if (err) {
+      channelActionError.value = err
+      return
+    }
+  }
+  if (isQqBot.value) {
+    const err = validateQqBotConfig(draftToken.value, draftSecret.value, draftEndpoint.value)
     if (err) {
       channelActionError.value = err
       return
@@ -204,7 +220,7 @@ async function handleTestChannel() {
       channel: editingChannel.value,
       endpoint: draftEndpoint.value.trim(),
       token: isDingTalk.value ? '' : draftToken.value.trim(),
-      secret: isDingTalk.value ? draftSecret.value.trim() : '',
+      secret: (isDingTalk.value || isQqBot.value) ? draftSecret.value.trim() : '',
       title: props.config.title || '账号下线提醒',
       msg: props.config.msg || '账号下线',
     })
@@ -231,16 +247,25 @@ function handleSaveChannel() {
   if (!isDraftConfigured.value) {
     channelActionError.value = isDingTalk.value
       ? '请填写钉钉机器人 Webhook 地址；如需移除该渠道，请点击左下角“清空配置”'
-      : isWebhook.value
-        ? '请填写接口地址；如需移除该渠道，请点击左下角“清空配置”'
-        : isMeow.value
-          ? '请填写昵称；如需移除该渠道，请点击左下角“清空配置”'
-          : '请填写 Token；如需移除该渠道，请点击左下角“清空配置”'
+      : isQqBot.value
+        ? '请完整填写 QQ 机器人 AppID、AppSecret 与目标接收 ID；如需移除该渠道，请点击左下角“清空配置”'
+        : isWebhook.value
+          ? '请填写接口地址；如需移除该渠道，请点击左下角“清空配置”'
+          : isMeow.value
+            ? '请填写昵称；如需移除该渠道，请点击左下角“清空配置”'
+            : '请填写 Token；如需移除该渠道，请点击左下角“清空配置”'
     return
   }
 
   if (isDingTalk.value) {
     const err = validateDingTalkWebhook(draftEndpoint.value)
+    if (err) {
+      channelActionError.value = err
+      return
+    }
+  }
+  if (isQqBot.value) {
+    const err = validateQqBotConfig(draftToken.value, draftSecret.value, draftEndpoint.value)
     if (err) {
       channelActionError.value = err
       return
@@ -253,7 +278,7 @@ function handleSaveChannel() {
     qrImages: draftQrImages.value,
     endpoint: usesEndpoint.value ? draftEndpoint.value.trim() : '',
     token: isDingTalk.value ? '' : draftToken.value.trim(),
-    secret: isDingTalk.value ? draftSecret.value.trim() : '',
+    secret: (isDingTalk.value || isQqBot.value) ? draftSecret.value.trim() : '',
   })
   if (!normalized) {
     channelActionError.value = '推送渠道配置无效'
@@ -480,13 +505,27 @@ function handleClearChannel() {
           v-if="!isDingTalk"
           id="push-channel-token"
           v-model="draftToken"
-          :type="isMeow ? 'text' : 'password'"
+          :type="isMeow || isQqBot ? 'text' : 'password'"
           :label="tokenLabel"
           :placeholder="tokenPlaceholder"
           :disabled="modalBusy"
         />
 
-        <template v-else>
+        <template v-if="isQqBot">
+          <BaseInput
+            id="push-channel-qqbot-secret"
+            v-model="draftSecret"
+            label="AppSecret"
+            type="password"
+            placeholder="QQ 开放平台机器人 AppSecret"
+            :disabled="modalBusy"
+          />
+          <p class="text-xs text-[var(--ui-muted)] leading-relaxed">
+            仅请求 QQ 开放平台官方接口；私聊填用户 openid，群聊填 group:群openid。推送时优先发送 Markdown 卡片，无权限时自动回退纯文本。
+          </p>
+        </template>
+
+        <template v-else-if="isDingTalk">
           <BaseInput
             id="push-channel-secret"
             v-model="draftSecret"

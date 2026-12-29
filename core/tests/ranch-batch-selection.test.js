@@ -56,3 +56,68 @@ test('牧场批量生产拒绝空列表、混用一键操作和已变化的动�
     await assert.rejects(planAction('produce', { animals: [first, { ...second, ranchId: '101' }] }, raw), { code: 'RANCH_STATE_CHANGED' });
     await assert.rejects(planAction('release', { animals: [first, second] }, raw), { code: 'INVALID_ARGUMENT' });
 });
+
+test('牧场一键出售全部产物在背包顺序抖动时保持稳定签名（避免误报状态变化）', async () => {
+    const { itemMap } = require('../dist/services/ranch/model');
+    const sellableProducts = [...itemMap.values()]
+        .filter(row => [106, 107].includes(row.type))
+        .slice(0, 3);
+    assert.ok(sellableProducts.length >= 2, '应至少有 2 种牧场产物配置');
+    const physical = sellableProducts.map((row, index) => ({
+        id: row.id,
+        uid: String(90001 + index),
+        count: String(2 + index),
+        is_locked: false,
+        show: {
+            sell_cond: [],
+            sells: [{ id: 1001, count: String(100 + index * 50) }],
+        },
+    }));
+    const rawA = { bag: { virtual_items: [], physical_items: physical }, cells: { facilities: [] } };
+    const rawB = { bag: { virtual_items: [], physical_items: [...physical].reverse() }, cells: { facilities: [] } };
+
+    const quoteA = await planAction('sell', { all: true }, rawA);
+    const quoteB = await planAction('sell', { all: true }, rawB);
+    assert.equal(quoteA.count, physical.length);
+    assert.equal(quoteA.signature, quoteB.signature);
+    assert.deepEqual(quoteA.payload.items, quoteB.payload.items);
+    assert.deepEqual(quoteA.costItems, quoteB.costItems);
+    assert.deepEqual(quoteA.expectedRewards, quoteB.expectedRewards);
+});
+
+test('QQ 账号无已知好友 GID 时牧场好友巡查不调用 FriendService.GetAll 且平稳返回空列表', async () => {
+    const { CONFIG } = require('../dist/config/config');
+    const network = require('../dist/utils/network');
+    const store = require('../dist/models/store');
+
+    const prevPlatform = CONFIG.platform;
+    const prevSend = network.sendMsgAsync;
+    const prevWs = network.getWs;
+    const prevState = network.getUserState;
+    const prevGids = store.getKnownFriendGids();
+    let getAllCalled = 0;
+
+    try {
+        CONFIG.platform = 'qq';
+        store.applyConfigSnapshot({ knownFriendGids: [] }, { persist: false });
+        const fakeWs = { readyState: 1 };
+        network.getWs = () => fakeWs;
+        network.getUserState = () => ({ gid: 10001, globalSceneId: 2 });
+        network.sendMsgAsync = async (_service, method) => {
+            if (method === 'GetAll') getAllCalled++;
+            throw new Error(`unexpected rpc: ${method}`);
+        };
+        delete require.cache[require.resolve('../dist/services/ranch/friend-roster')];
+        const roster = require('../dist/services/ranch/friend-roster');
+        const friends = await roster.getRanchFriendList(undefined, true);
+        assert.deepEqual(friends, []);
+        assert.equal(getAllCalled, 0);
+    } finally {
+        CONFIG.platform = prevPlatform;
+        network.sendMsgAsync = prevSend;
+        network.getWs = prevWs;
+        network.getUserState = prevState;
+        store.applyConfigSnapshot({ knownFriendGids: prevGids }, { persist: false });
+        delete require.cache[require.resolve('../dist/services/ranch/friend-roster')];
+    }
+});

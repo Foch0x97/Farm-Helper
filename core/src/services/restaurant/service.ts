@@ -1,9 +1,12 @@
 export {};
 
+const { CONFIG } = require('../../config/config');
+const { getKnownFriendGids } = require('../../models/store');
 const { types } = require('../../utils/proto');
 const { rpc, rpcActivity, inScene } = require('./transport');
-const { getServerTimeSec, toNum } = require('../../utils/utils');
-const { sendMsgAsync } = require('../../utils/network');
+const { getServerTimeSec, toLong, toNum } = require('../../utils/utils');
+const { getUserState, sendMsgAsync } = require('../../utils/network');
+const { dedupeFriendsByGid, extractReplyFriends, normalizeFriendGids, QQ_FRIEND_LIST_BATCH_SIZE } = require('../friend/gid-manager');
 const warehouse = require('../warehouse');
 const cfg = require('../../config/restaurantConfig');
 const { getItemById, getItemImageById } = require('../../config/gameConfig');
@@ -134,19 +137,41 @@ function filterValidFriends(friends: any[]): any[] {
     });
 }
 
-async function getFriendsRaw(): Promise<any[]> {
+async function fetchRestaurantFriendsReply(toPlain: boolean): Promise<any[]> {
+    const mapReply = (reply: any) => {
+        if (!toPlain) return extractReplyFriends(reply);
+        const plainReply = types.GetAllFriendsReply.toObject(reply, { longs: Number, enums: Number, defaults: true, arrays: true, objects: true });
+        return extractReplyFriends(plainReply);
+    };
+    if (CONFIG.platform === 'qq') {
+        const selfGid = toNum(getUserState()?.gid);
+        const gids = normalizeFriendGids(getKnownFriendGids()).filter((gid: number) => gid !== selfGid);
+        if (!gids.length) return [];
+        const rows: any[] = [];
+        for (let i = 0; i < gids.length; i += QQ_FRIEND_LIST_BATCH_SIZE) {
+            const batch = gids.slice(i, i + QQ_FRIEND_LIST_BATCH_SIZE);
+            const body = types.GetGameFriendsRequest.encode(types.GetGameFriendsRequest.create({
+                gids: batch.map((gid: number) => toLong(gid)),
+                global_scene_id: 3,
+            })).finish();
+            const { body: replyBody } = await sendMsgAsync('gamepb.friendpb.FriendService', 'GetGameFriends', body);
+            const reply = types.GetAllFriendsReply.decode(replyBody);
+            rows.push(...mapReply(reply));
+        }
+        return filterValidFriends(dedupeFriendsByGid(rows));
+    }
     const body = types.GetAllFriendsRequest.encode(types.GetAllFriendsRequest.create({ global_scene_id: 3 })).finish();
     const { body: replyBody } = await sendMsgAsync('gamepb.friendpb.FriendService', 'GetAll', body);
     const reply = types.GetAllFriendsReply.decode(replyBody);
-    return filterValidFriends(reply?.game_friends || []);
+    return filterValidFriends(mapReply(reply));
+}
+
+async function getFriendsRaw(): Promise<any[]> {
+    return fetchRestaurantFriendsReply(false);
 }
 
 async function getFriendsPlain(): Promise<any[]> {
-    const body = types.GetAllFriendsRequest.encode(types.GetAllFriendsRequest.create({ global_scene_id: 3 })).finish();
-    const { body: replyBody } = await sendMsgAsync('gamepb.friendpb.FriendService', 'GetAll', body);
-    const reply = types.GetAllFriendsReply.decode(replyBody);
-    const plainReply = types.GetAllFriendsReply.toObject(reply, { longs: Number, enums: Number, defaults: true, arrays: true, objects: true });
-    return filterValidFriends(plainReply?.game_friends || []);
+    return fetchRestaurantFriendsReply(true);
 }
 
 function levelInfo(level: number) {

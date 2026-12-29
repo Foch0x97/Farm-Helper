@@ -62,7 +62,7 @@ function pendingOperationView(operation: any): any {
 function sumItems(items: any[]): any[] {
     const totals = new Map<number, bigint>();
     for (const item of items) totals.set(Number(item.id), (totals.get(Number(item.id)) || 0n) + BigInt(quantity(item.count)));
-    return [...totals].map(([id, count]) => itemDto({ id, count }));
+    return [...totals].sort((a, b) => a[0] - b[0]).map(([id, count]) => itemDto({ id, count }));
 }
 
 function signature(items: any[]): string {

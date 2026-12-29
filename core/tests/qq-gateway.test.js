@@ -274,3 +274,56 @@ test('内置 OpenAuth 插件鉴权、QQ 9.9.x loginWithAppId 取码与跨号 uin
     assert.equal(logoutRes.payload.loggedOut, true);
     assert.equal(offlineCalls, 1);
 });
+
+test('伴生 NapCat 未登录时插件尚未加载视为就绪，并向前端透传 loginError 详情', async t => {
+    const { createCompanionQqLoginService } = require('../dist/services/qq-login/companion');
+    const token = 'companion-login-error-token';
+    const expectedHash = require('node:crypto').createHash('sha256').update(`${token}.napcat`).digest('hex');
+    let loginError = '';
+    const server = http.createServer(async (req, res) => {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const input = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url === '/api/auth/login') {
+            assert.equal(input.hash, expectedHash);
+            return res.end(JSON.stringify({ code: 0, data: { Credential: 'cred-err-test' } }));
+        }
+        if (req.url === '/api/QQLogin/CheckLoginStatus') {
+            return res.end(JSON.stringify({ code: 0, data: { isLogin: false, isOffline: false, loginError } }));
+        }
+        if (req.url === '/api/QQLogin/RefreshQRcode') {
+            return res.end(JSON.stringify({ code: 0, data: {} }));
+        }
+        if (req.url === '/api/QQLogin/GetQQLoginQrcode') {
+            return res.end(JSON.stringify({ code: 0, data: { qrcode: 'https://xui.ptlogin2.qq.com/qr-err' } }));
+        }
+        if (req.url.startsWith('/plugin/qq-miniapp-openauth/api/')) {
+            res.statusCode = 404;
+            return res.end(JSON.stringify({ ok: false }));
+        }
+        res.statusCode = 404;
+        res.end(JSON.stringify({ ok: false }));
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => { server.closeAllConnections(); server.close(); });
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    const service = createCompanionQqLoginService({
+        readToken: () => token,
+        webUiUrl: () => `${base}/api`,
+        openAuthUrl: () => `${base}/plugin/qq-miniapp-openauth/api`,
+        sleep: async () => {},
+    });
+
+    const probe = await service.probeCompanionStatus();
+    assert.equal(probe.ok, true);
+    assert.equal(probe.pluginLoaded, false);
+    assert.equal(probe.loggedIn, false);
+
+    const task = await service.createLoginTask();
+    loginError = '当前账号(123456)已登录,无法重复登录';
+    const polled = await service.queryLoginStatus(task.taskId);
+    assert.equal(polled.loginError, '当前账号(123456)已登录,无法重复登录');
+});

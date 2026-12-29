@@ -1,3 +1,4 @@
+import { recordAccountReceipt } from '../account-ledger';
 export {};
 
 const { sendMsgAsync } = require('../../utils/network');
@@ -34,13 +35,51 @@ async function getTasksData(): Promise<any> {
     } : { growthTasks: [], dailyTasks: [], otherTasks: [], actives: [] };
 }
 
-async function claimOne(taskId: number, doShared: boolean = false): Promise<any> {
+async function sendClaimTask(taskId: number, doShared: boolean): Promise<any> {
     const body = types.ClaimTaskRewardRequest.encode(types.ClaimTaskRewardRequest.create({
         id: toLong(taskId),
         do_shared: doShared,
     })).finish();
     const { body: replyBody } = await sendMsgAsync('gamepb.taskpb.TaskService', 'ClaimTaskReward', body);
     return types.ClaimTaskRewardReply.decode(replyBody);
+}
+
+async function claimOne(
+    taskId: number,
+    doShared: boolean = false,
+    meta: { desc?: string; shareMultiple?: number } = {},
+): Promise<any> {
+    let usedShare = !!doShared;
+    let result: any;
+    try {
+        result = await sendClaimTask(taskId, usedShare);
+    } catch (error) {
+        if (!usedShare) throw error;
+        // 分享倍率被服务端拒收时自动回退 1 倍基础领取，避免卡死成长任务序列。
+        usedShare = false;
+        result = await sendClaimTask(taskId, false);
+    }
+    const items = Array.isArray(result?.items) ? result.items : [];
+    const rewardNames = items
+        .map((item: any) => `${getItemById(toNum(item.id))?.name || toNum(item.id)}×${toNum(item.count)}`)
+        .join('、');
+    const multipleText = usedShare
+        ? `（分享${toNum(meta.shareMultiple) > 1 ? ` ${toNum(meta.shareMultiple)} 倍` : '翻倍'}）`
+        : '';
+    log('餐厅', `领取任务奖励：${meta.desc || `#${taskId}`}${multipleText}${rewardNames ? ` → ${rewardNames}` : ''}`, {
+        module: 'restaurant',
+        event: 'restaurant_task_claim',
+        result: 'ok',
+        taskId,
+        shared: usedShare,
+    });
+    if (items.length) {
+        recordAccountReceipt(
+            `餐厅 · 任务奖励（${meta.desc || `#${taskId}`}）`,
+            items.map((item: any) => ({ id: toNum(item.id), count: String(toNum(item.count)) })),
+        );
+    }
+    return result;
 }
 
 function taskList(info: any): any[] {
@@ -73,17 +112,8 @@ async function claimAll(): Promise<number> {
             const id = toNum(task.id);
             attempted.add(id);
             try {
-                const useShare = toNum(task.share_multiple) > 1;
-                const result = await claimOne(id, useShare);
-                const rewardNames = (result?.items || [])
-                    .map((item: any) => `${getItemById(toNum(item.id))?.name || toNum(item.id)}×${toNum(item.count)}`)
-                    .join('、');
-                log('餐厅', `领取任务奖励：${task.desc || id}${useShare ? `（分享 ${task.share_multiple} 倍）` : ''}${rewardNames ? ` → ${rewardNames}` : ''}`, {
-                    module: 'restaurant',
-                    event: 'restaurant_task_claim',
-                    result: 'ok',
-                    taskId: id,
-                });
+                const shareMultiple = toNum(task.share_multiple);
+                await claimOne(id, shareMultiple > 1, { desc: task.desc || String(id), shareMultiple });
                 total++;
                 claimedThisPass++;
                 await sleep(250);

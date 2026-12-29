@@ -14,6 +14,7 @@ function load(relative, overrides, extras = {}) {
             if (Object.hasOwn(overrides, name)) return overrides[name];
             if (name === '../config/game-platforms') return require('../dist/config/game-platforms');
             if (name === '../utils/login-code') return require('../dist/utils/login-code');
+            if (name === '../services/ledger-push') return { createLedgerPushService: () => ({ start() {}, stop() {}, flushOnce: async () => 0 }) };
             if (name.startsWith('node:')) return require(name);
             throw new Error(`Unexpected dependency: ${name}`);
         }, ...extras,
