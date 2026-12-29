@@ -8,7 +8,7 @@ const port = parentPort!;
 let epoch = 0;
 let bound = false;
 let sceneUncertain = false;
-let visit: { method: string; gid: string } | undefined;
+let visit: { method: string; gid: string; sceneId?: number } | undefined;
 const jobs = new Map<number, { cancelled: boolean; deny?: (err: Error) => void; allow?: () => void }>();
 const inFlight = new Set<Promise<any>>();
 const released = () => new Error('此后端已释放会话');
@@ -50,8 +50,19 @@ async function request(id: number, owner: number, params: any) {
     const beforeSend = () => bound && epoch === owner && !job.cancelled ? null : released();
     const scene = service === 'gamepb.globalscenepb.GlobalSceneService' && method === 'PlayerSceneLogin';
     const visiting = service === 'gamepb.visitpb.VisitService';
-    const enterType = visiting && (method === 'Enter' ? types.VisitEnterRequest : method === 'EnterHomestead' ? types.RanchEnterHomesteadRequest : null);
-    const entry = enterType ? { method, gid: enterType.decode(body).host_gid.toString() } : undefined;
+    const enterType = visiting && (
+        method === 'Enter'
+            ? types.VisitEnterRequest
+            : method === 'EnterHomestead'
+                ? types.RanchEnterHomesteadRequest
+                : method === 'EnterScene'
+                    ? types.RstEnterSceneRequest
+                    : null
+    );
+    const decodedEnter = enterType ? enterType.decode(body) : null;
+    const entry = decodedEnter
+        ? { method, gid: decodedEnter.host_gid.toString(), sceneId: Number(decodedEnter.global_scene_id || 0) || undefined }
+        : undefined;
     const previousVisit = visit;
     const previousSceneUncertain = sceneUncertain;
     let sent = false;
@@ -80,11 +91,12 @@ async function request(id: number, owner: number, params: any) {
                 : requested === 3
                     ? decoded.restaurant_scene_ext_data
                     : decoded.farm_scene_ext_data;
-            if (decoded.global_scene_id !== requested || !sceneData?.length) throw new Error('游戏场景登录回包不完整');
+            // 餐厅详情由 restaurantpb 单独读取，场景 3 登录回包可省略初始快照；只校验场景 ID。
+            if (decoded.global_scene_id !== requested || (requested !== 3 && !sceneData?.length)) throw new Error('游戏场景登录回包不完整');
             network.getUserState().globalSceneId = requested;
             sceneUncertain = false;
         }
-        if (visiting && (method === 'Leave' || method === 'LeaveHomestead')) visit = undefined;
+        if (visiting && (method === 'Leave' || method === 'LeaveHomestead' || method === 'LeaveScene')) visit = undefined;
         return { body: Buffer.from(reply.body).toString('base64'), meta: reply.meta?.toJSON?.() || reply.meta };
     } catch (err: any) {
         if (sent && err.name === 'GatewayError') {
@@ -101,10 +113,16 @@ async function resume(owner: number) {
     const check = () => { if (!bound || epoch !== owner) throw released(); };
     check();
     if (visit) {
-        const ranch = visit.method === 'EnterHomestead';
-        const type = ranch ? types.RanchLeaveHomesteadRequest : types.VisitLeaveRequest;
-        const body = type.encode(type.fromObject({ host_gid: visit.gid })).finish();
-        await network.sendMsgAsync('gamepb.visitpb.VisitService', ranch ? 'LeaveHomestead' : 'Leave', body);
+        if (visit.method === 'EnterScene') {
+            const type = types.RstLeaveSceneRequest;
+            const body = type.encode(type.fromObject({ host_gid: visit.gid, global_scene_id: visit.sceneId || 3 })).finish();
+            await network.sendMsgAsync('gamepb.visitpb.VisitService', 'LeaveScene', body);
+        } else {
+            const ranch = visit.method === 'EnterHomestead';
+            const type = ranch ? types.RanchLeaveHomesteadRequest : types.VisitLeaveRequest;
+            const body = type.encode(type.fromObject({ host_gid: visit.gid })).finish();
+            await network.sendMsgAsync('gamepb.visitpb.VisitService', ranch ? 'LeaveHomestead' : 'Leave', body);
+        }
         visit = undefined;
     }
     check();

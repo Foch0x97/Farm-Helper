@@ -3,8 +3,13 @@ export {};
 
 const { sendMsgAsync } = require('../../utils/network');
 const { types } = require('../../utils/proto');
-const { toNum, log } = require('../../utils/utils');
+const { toNum, log, getSystemDateKey } = require('../../utils/utils');
 const { getItemById, getItemImageById } = require('../../config/gameConfig');
+const cfg = require('../../config/restaurantConfig');
+const share = require('../share');
+
+let shareGiftDoneDate = '';
+let shareGiftLastTryAt = 0;
 
 async function getMallList(slotType: number = 8, manualOpen: boolean = false): Promise<any> {
     const body = types.GetMallListBySlotTypeRequest.encode(types.GetMallListBySlotTypeRequest.create({
@@ -30,10 +35,11 @@ async function purchaseGoods(goodsId: number, count: number = 1): Promise<any> {
     return reply;
 }
 
-function mapMallProduct(g: any, slotType: number) {
+function mapMallProduct(g: any, slotType: number, balances: Map<number, number> | null = null) {
     const priceId = toNum(g?.price?.id);
     const priceCount = toNum(g?.price?.count);
     const discountPrice = toNum(g?.discount_price);
+    const effectivePrice = discountPrice > 0 ? discountPrice : priceCount;
     const limit = g?.purchase_limit || null;
     const limitCount = toNum(limit?.limit_count);
     const boughtCount = toNum(limit?.bought_count);
@@ -42,7 +48,7 @@ function mapMallProduct(g: any, slotType: number) {
         return {
             id,
             count: toNum(item?.count),
-            name: String(getItemById(id)?.name || `物品 #${id}`),
+            name: String(cfg.getRestaurantItemName(id, getItemById(id)?.name)),
             image: String(getItemImageById(id) || ''),
         };
     }) : [];
@@ -52,22 +58,38 @@ function mapMallProduct(g: any, slotType: number) {
     const adOnly = !!g?.ad_only;
     const shareOnly = !!g?.share?.share_only && toNum(g?.share?.share_status) !== 2;
     const isOwned = !!g?.is_owned;
-    const isAvailable = g?.is_available === true || (!hasLimit && !isOwned && !adOnly && !shareOnly);
+    const isFree = g?.is_free === true || effectivePrice === 0;
+    const insufficientBalance = !isFree && !!balances && priceId > 0 && effectivePrice > 0
+        && (balances.get(priceId) || 0) < effectivePrice;
+
+    let unavailableReason = '';
+    if (soldOut) unavailableReason = '已售罄';
+    else if (isOwned) unavailableReason = '已拥有';
+    else if (shareOnly) unavailableReason = '需先分享';
+    else if (adOnly) unavailableReason = '需观看广告';
+    else if (insufficientBalance) unavailableReason = '余额不足';
+    // 不限购商品回包可能省略 is_available，仅在有限购标记且服务端明确不可购时拦截
+    if (!unavailableReason && g?.is_available === false && hasLimit) {
+        unavailableReason = '暂不可购';
+    }
+    const isAvailable = !unavailableReason;
     return {
         goodsId: toNum(g?.goods_id),
         slotType,
         name: String(g?.name || rewards[0]?.name || `商品 #${toNum(g?.goods_id)}`),
-        isFree: g?.is_free === true || priceCount === 0,
+        isFree,
         isAvailable,
         isOwned,
         adOnly,
         shareOnly,
+        insufficientBalance,
+        unavailableReason,
         discountText: String(g?.discount_text || ''),
         isDiscounted: !!g?.is_discounted,
         price: {
             id: priceId,
             count: priceCount,
-            name: priceId === 1034 ? '美食金币' : String(getItemById(priceId)?.name || (priceId ? `物品 #${priceId}` : '免费')),
+            name: String(cfg.getRestaurantItemName(priceId, getItemById(priceId)?.name)),
             image: String(getItemImageById(priceId) || ''),
         },
         discountPrice: discountPrice > 0 ? discountPrice : null,
@@ -79,7 +101,7 @@ function mapMallProduct(g: any, slotType: number) {
     };
 }
 
-async function getMallOverview(): Promise<{ tabs: Array<{ slotType: number; label: string; refreshCountdown: number; products: any[] }> }> {
+async function getMallOverview(balances: Map<number, number> | null = null): Promise<{ tabs: Array<{ slotType: number; label: string; refreshCountdown: number; products: any[] }> }> {
     const slotDefs = [
         { slotType: 8, label: '餐厅礼包' },
         { slotType: 9, label: '精选特惠' },
@@ -89,7 +111,7 @@ async function getMallOverview(): Promise<{ tabs: Array<{ slotType: number; labe
         try {
             const reply = await getMallList(def.slotType, true);
             const rawList = Array.isArray(reply?.goods_list) ? reply.goods_list : [];
-            const products = rawList.filter((g: any) => g && toNum(g.goods_id) > 0).map((g: any) => mapMallProduct(g, def.slotType));
+            const products = rawList.filter((g: any) => g && toNum(g.goods_id) > 0).map((g: any) => mapMallProduct(g, def.slotType, balances));
             if (products.length || def.slotType === 8) {
                 tabs.push({
                     slotType: def.slotType,
@@ -153,4 +175,66 @@ async function claimDailyGift(): Promise<number> {
     }
 }
 
-module.exports = { getMallList, getMallOverview, purchaseGoods, freeClaimableGoods, claimDailyGift };
+async function claimRestaurantShareGift(force: boolean = false): Promise<number> {
+    const today = getSystemDateKey();
+    if (!force && shareGiftDoneDate === today) return 0;
+    if (!force && Date.now() - shareGiftLastTryAt < 60_000) return 0;
+    shareGiftLastTryAt = Date.now();
+    let claimed = 0;
+    let handled = false;
+    try {
+        try {
+            await share.reportShareById(204, 3001);
+        } catch (error: any) {
+            if (!String(error?.message || error).includes('1009001')) {
+                log('餐厅', `餐厅每日分享上报失败：${error?.message || error}`, { module: 'restaurant', event: 'restaurant_daily_share', result: 'error' });
+            }
+        }
+        try {
+            const reward = await share.claimShareRewardById(204);
+            const rewards = Array.isArray(reward?.rewards) ? reward.rewards : [];
+            if (rewards.length) {
+                claimed += rewards.length;
+                handled = true;
+                recordAccountReceipt('餐厅 · 每日分享奖励', rewards.map((item: any) => ({ id: toNum(item?.id), count: String(toNum(item?.count)) })));
+                log('餐厅', `领取餐厅每日分享奖励 ×${rewards.length}`, { module: 'restaurant', event: 'restaurant_daily_share', result: 'ok' });
+            }
+        } catch (error: any) {
+            if (String(error?.message || error).includes('1009001')) {
+                handled = true;
+            } else {
+                log('餐厅', `餐厅每日分享奖励领取失败：${error?.message || error}`, { module: 'restaurant', event: 'restaurant_daily_share', result: 'error' });
+            }
+        }
+        const reply = await getMallList(8);
+        const goods = Array.isArray(reply?.goods_list) ? reply.goods_list : [];
+        const shareGoods = goods.filter((g: any) => {
+            if (!g || !toNum(g.goods_id) || g.is_owned) return false;
+            if (!g.share?.share_only || toNum(g.share?.share_status) !== 2) return false;
+            const limit = g.purchase_limit;
+            if (limit && toNum(limit.limit_count) > 0 && toNum(limit.bought_count) >= toNum(limit.limit_count)) return false;
+            return g.is_available !== false;
+        });
+        for (const g of shareGoods) {
+            try {
+                await purchaseGoods(toNum(g.goods_id), 1);
+                claimed++;
+                log('餐厅', `领取餐厅分享礼包：${g.name || g.goods_id}`, { module: 'restaurant', event: 'restaurant_daily_share', result: 'ok', goodsId: toNum(g.goods_id) });
+            } catch (error: any) {
+                log('餐厅', `分享礼包领取失败：${g.name || g.goods_id} ${error?.message || error}`, { module: 'restaurant', event: 'restaurant_daily_share', result: 'error', goodsId: toNum(g.goods_id) });
+            }
+        }
+        if (claimed > 0 || handled) shareGiftDoneDate = today;
+        return claimed;
+    } catch (error: any) {
+        log('餐厅', `餐厅每日分享礼包失败：${error?.message || error}`, { module: 'restaurant', event: 'restaurant_daily_share', result: 'error' });
+        return 0;
+    }
+}
+
+function resetShareGiftState(): void {
+    shareGiftDoneDate = '';
+    shareGiftLastTryAt = 0;
+}
+
+module.exports = { getMallList, getMallOverview, mapMallProduct, purchaseGoods, freeClaimableGoods, claimDailyGift, claimRestaurantShareGift, resetShareGiftState };

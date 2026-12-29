@@ -1,40 +1,74 @@
 export {};
 
 const { getAutomation } = require('../../models/store');
-const { toNum, log } = require('../../utils/utils');
-const { inScene, rpcActivity } = require('./transport');
+const { toNum, log, getServerTimeSec, getSystemClockMinutes } = require('../../utils/utils');
+const {
+    RESTAURANT_OWN_SWITCH_KEYS,
+    RESTAURANT_FRIEND_SWITCH_KEYS,
+    RESTAURANT_SWITCH_KEYS,
+    restaurantPatrolBounds,
+    restaurantQuietMinutesRemaining,
+} = require('../../config/restaurant-automation');
+const { rpc, inScene, rpcActivity, withFriendRestaurant } = require('./transport');
 const { execute, executeActivity } = require('./actions');
 const service = require('./service');
-const warehouse = require('../warehouse');
 const cfg = require('../../config/restaurantConfig');
 const tasks = require('./tasks');
 const mall = require('./mall');
 
-let nextCheckAt = 0;
+let nextOwnCheckAt = 0;
+let nextFriendCheckAt = 0;
 let lastRunAt = 0;
 let busyUntil = 0;
 let lastBusyLogAt = 0;
+let lastOwnActionAt = 0;
+let lastStudyActionAt = 0;
 const blockedResearch = new Map<number, number>();
 const studyBlocked = new Map<number, number>();
+const friendInteractBlocked = new Map<number, number>();
+const researchTrials = new Map<number, { guess: number[]; tried: Array<Set<number>> }>();
+const featureBlockedUntil = new Map<string, number>();
 
-const SWITCH_KEYS = [
-    'restaurant_auto_orders',
-    'restaurant_auto_restock',
-    'restaurant_auto_research',
-    'restaurant_auto_study',
-    'restaurant_auto_staff_claim',
-    'restaurant_auto_hire',
-    'restaurant_auto_use_takeout',
-    'restaurant_event_claim',
-    'restaurant_auto_tasks',
-    'restaurant_auto_daily_gift',
-    'restaurant_auto_build',
-    'restaurant_auto_skin',
-];
+const SWITCH_KEYS = [...RESTAURANT_SWITCH_KEYS];
+
+function sleep(ms: number): Promise<void> {
+    if (ms <= 0) return Promise.resolve();
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
 
 function isBusyError(error: any): boolean {
     const text = String(error?.code || error?.message || error || '');
     return text.includes('1020002') || text.includes('网络繁忙');
+}
+
+function isLockedError(error: any): boolean {
+    const text = String(error?.code || error?.message || error || '');
+    return text.includes('1054347') || text.includes('员工功能未解锁')
+        || text.includes('1054428') || text.includes('装修功能未解锁');
+}
+
+function isNotOpenError(error: any): boolean {
+    const text = String(error?.code || error?.message || error || '');
+    return text.includes('1000026') || text.includes('功能未开启');
+}
+
+function isNonMutualFriendError(error: any): boolean {
+    const text = String(error?.code || error?.message || error || '');
+    return text.includes('1054102') || text.includes('非双向好友') || text.includes('已拉黑');
+}
+
+function isFeatureBlocked(key: string): boolean {
+    return (featureBlockedUntil.get(key) || 0) > Date.now();
+}
+
+function blockFeature(key: string, message: string, minutes: number = 30): void {
+    const durationMin = Math.max(1, minutes);
+    const now = Date.now();
+    const prev = featureBlockedUntil.get(key) || 0;
+    featureBlockedUntil.set(key, now + durationMin * 60_000);
+    if (prev <= now) {
+        log('餐厅', `${message}（${durationMin} 分钟后重试）`, { module: 'restaurant', event: 'restaurant_locked', result: 'warn' });
+    }
 }
 
 function noteBusy(label: string): void {
@@ -46,14 +80,47 @@ function noteBusy(label: string): void {
     }
 }
 
-function getCheckIntervalMs(auto: any): number {
-    const rawSec = Number(auto?.restaurant_check_seconds);
-    if (Number.isFinite(rawSec) && rawSec > 0) {
-        return Math.max(30, Math.min(3600, Math.round(rawSec))) * 1000;
-    }
-    const legacyMin = Number(auto?.restaurant_check_minutes);
-    const sec = Number.isFinite(legacyMin) && legacyMin > 0 ? Math.round(legacyMin * 60) : 300;
-    return Math.max(30, Math.min(3600, sec)) * 1000;
+function quietUntil(auto: any, now: number): number {
+    if (!auto?.restaurant_quiet_enabled) return 0;
+    const serverSeconds = getServerTimeSec();
+    const remaining = restaurantQuietMinutesRemaining(auto, getSystemClockMinutes(serverSeconds * 1000));
+    return remaining > 0 ? now + remaining * 60_000 - (serverSeconds % 60) * 1000 : 0;
+}
+
+function isOwnQuietNonSpending(auto: any, now = Date.now()): boolean {
+    return auto?.restaurant_quiet_continue_own === true && quietUntil(auto, now) > now;
+}
+
+function getCheckIntervalMs(auto: any, friends = false): number {
+    const [min, max] = restaurantPatrolBounds(auto || {}, friends);
+    const low = Math.max(20, Math.min(3600, Math.round(min)));
+    const high = Math.max(low, Math.min(3600, Math.round(max)));
+    const intervalSec = low + Math.floor(Math.random() * (high - low + 1));
+    return intervalSec * 1000;
+}
+
+function getActionDelayMs(auto: any): number {
+    const sec = Number(auto?.restaurant_action_delay_seconds);
+    return Number.isFinite(sec) && sec > 0 ? Math.min(60, Math.floor(sec)) * 1000 : 0;
+}
+
+function getStudyDelayMs(auto: any): number {
+    const sec = Number(auto?.restaurant_study_delay_seconds);
+    return Number.isFinite(sec) && sec > 0 ? Math.min(300, Math.floor(sec)) * 1000 : 0;
+}
+
+async function waitOwnDelay(delayMs: number): Promise<void> {
+    if (delayMs <= 0) return;
+    const wait = lastOwnActionAt + delayMs - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastOwnActionAt = Date.now();
+}
+
+async function waitStudyDelay(delayMs: number): Promise<void> {
+    if (delayMs <= 0) return;
+    const wait = lastStudyActionAt + delayMs - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastStudyActionAt = Date.now();
 }
 
 function enabled(key: string): boolean {
@@ -61,32 +128,73 @@ function enabled(key: string): boolean {
     return auto?.[key] === true;
 }
 
+function getPatrolPlan(auto: any, now: number) {
+    const quietEnd = quietUntil(auto, now);
+    const ownWork = RESTAURANT_OWN_SWITCH_KEYS.some((key: string) => auto?.[key] === true);
+    const friendWork = RESTAURANT_FRIEND_SWITCH_KEYS.some((key: string) => auto?.[key] === true);
+    const ownAt = ownWork ? Math.max(nextOwnCheckAt, auto?.restaurant_quiet_continue_own ? 0 : quietEnd) : Infinity;
+    const friendAt = friendWork ? Math.max(nextFriendCheckAt, quietEnd) : Infinity;
+    return { ownWork, friendWork, ownAt, friendAt, quietEnd };
+}
+
 function getRoutineState(): { doneToday: boolean; nextCheckAt: number } {
+    const now = Date.now();
     const auto: any = getAutomation();
-    const any = SWITCH_KEYS.some(key => auto?.[key] === true);
-    return { doneToday: !any, nextCheckAt };
+    const { ownAt, friendAt } = getPatrolPlan(auto, now);
+    const deadline = Math.min(ownAt, friendAt);
+    const nextCheckAt = Number.isFinite(deadline) ? Math.max(deadline, busyUntil) : Infinity;
+    return { doneToday: !Number.isFinite(nextCheckAt), nextCheckAt };
 }
 
 function resetSchedule(): void {
-    nextCheckAt = 0;
+    nextOwnCheckAt = 0;
+    nextFriendCheckAt = 0;
     busyUntil = 0;
     lastBusyLogAt = 0;
+    lastOwnActionAt = 0;
+    lastStudyActionAt = 0;
     blockedResearch.clear();
     studyBlocked.clear();
+    friendInteractBlocked.clear();
+    researchTrials.clear();
+    featureBlockedUntil.clear();
+    if (typeof mall.resetShareGiftState === 'function') mall.resetShareGiftState();
 }
 
-function getPatrolStatus(deferredUntil: number = 0): { enabled: boolean; nextCheckAt: number; lastRunAt: number } {
+function getPatrolStatus(deferredUntil: number = 0): {
+    enabled: boolean;
+    nextCheckAt: number;
+    lastRunAt: number;
+    ownRemainSec: number | null;
+    friendRemainSec: number | null;
+    ownQuiet: boolean;
+    friendQuiet: boolean;
+} {
+    const now = Date.now();
+    const auto: any = getAutomation();
+    const plan = getPatrolPlan(auto, now);
+    const quiet = plan.quietEnd > now;
+    const earliest = Math.max(deferredUntil, busyUntil);
+    const remain = (planned: number) => {
+        if (!Number.isFinite(planned)) return null;
+        return Math.max(0, Math.ceil((Math.max(planned, earliest) - now) / 1000));
+    };
     const state = getRoutineState();
     return {
         enabled: !state.doneToday,
         nextCheckAt: state.doneToday ? 0 : Math.max(state.nextCheckAt, deferredUntil),
         lastRunAt,
+        ownRemainSec: remain(plan.ownAt),
+        friendRemainSec: remain(plan.friendAt),
+        ownQuiet: quiet && !auto?.restaurant_quiet_continue_own,
+        friendQuiet: quiet,
     };
 }
 
 function nextRunAt(): number {
-    if (getRoutineState().doneToday) return Number.POSITIVE_INFINITY;
-    return nextCheckAt || 0;
+    const state = getRoutineState();
+    if (state.doneToday) return Number.POSITIVE_INFINITY;
+    return state.nextCheckAt || 0;
 }
 
 function noteError(label: string, error: any): void {
@@ -113,58 +221,166 @@ function orderWork(restaurant: any) {
     return { orders, checkouts };
 }
 
-async function autoOrders(restaurant: any): Promise<number> {
+async function autoOrders(restaurant: any, delayMs = 0): Promise<number> {
     const work = orderWork(restaurant);
     if (!work.orders.length && !work.checkouts.length) return 0;
+    await waitOwnDelay(delayMs);
     await execute('processOrders', { orders: work.orders, checkoutOrderIds: work.checkouts, timestamp: Date.now() });
     return work.orders.length + work.checkouts.length;
 }
 
-async function autoRestock(restaurant: any, thresholdPercent: number): Promise<number> {
+async function autoRestock(restaurant: any, thresholdPercent: number, delayMs = 0): Promise<number> {
+    if (isFeatureBlocked('restock')) return 0;
     const slots = [...(restaurant?.dish_slots?.main_slot || []), ...(restaurant?.dish_slots?.side_slot || [])];
     let count = 0;
     for (const slot of slots) {
+        if (busyUntil > Date.now()) break;
         if (!slot || slot.unlocked === false || toNum(slot.dish_id) <= 0 || toNum(slot.slot_id) <= 0) continue;
         const capacity = toNum(slot.capacity);
         const remaining = toNum(slot.remaining);
         if (capacity <= 0 || remaining > Math.ceil(capacity * thresholdPercent / 100)) continue;
         const need = Math.max(1, capacity - remaining);
         try {
+            await waitOwnDelay(delayMs);
             await execute('restockDish', { slotId: toNum(slot.slot_id), dishId: toNum(slot.dish_id), count: need });
             count++;
         } catch (error) {
+            if (isNotOpenError(error)) {
+                blockFeature('restock', '餐厅补货功能暂未开启，暂停自动补货', 10);
+                break;
+            }
             noteError('补货', error);
         }
     }
     return count;
 }
 
-async function autoResearch(): Promise<string> {
+function parseResearchCandidates(dish: any): number[] {
+    return String(dish?.candidate_ingredients || '')
+        .split(/[;，,|]/)
+        .map(part => Number(String(part).trim()))
+        .filter(id => Number.isInteger(id) && id > 0);
+}
+
+function revealedResearchIds(row: any): number[] {
+    const ids = row?.trial_progress?.ingredient_ids;
+    return (Array.isArray(ids) ? ids : []).map((id: any) => toNum(id)).filter((id: number) => id > 0);
+}
+
+/**
+ * 自动研发：服务端要求先通过 TrialRecipe 试配成功才允许 ResearchRecipe（直接研发会报 1054208）。
+ * 按 trial_progress 已揭示食材或候选食材试配，按槽位 match 结果迭代，达到 can_reveal 时自动揭示配方再试配。
+ */
+async function autoResearch(restaurant: any, delayMs = 0): Promise<string> {
     const overview = await service.getRecipeRaw();
     const recipes = service.recipeList(overview);
     const now = Date.now();
-    let balance = 0;
-    try {
-        const bag = await warehouse.getBag();
-        for (const item of warehouse.getBagItems(bag)) if (toNum(item.id) === 1034) balance += toNum(item.count);
-    } catch {}
+    const balance = await service.getRestaurantItemBalance(1034);
+    const level = toNum(restaurant?.profile?.level);
+    const decorLevel = toNum(restaurant?.score?.decor_level);
+
     for (const row of recipes) {
         if (toNum(row.recipe_state) !== 1) continue;
         const dishId = toNum(row.dish_id);
         if ((blockedResearch.get(dishId) || 0) > now) continue;
         const dish = cfg.getRestaurantDish(dishId);
         if (!dish) continue;
+        if (!conditionMet(dish.cond, level, decorLevel)) continue;
         const costs = cfg.parseRestaurantCosts(dish.research_cost);
         const cost = costs.find((entry: any) => entry.id === 1034)?.count || 0;
         if (cost > balance) continue;
-        try {
-            const reply = await execute('researchRecipe', { dishId });
-            const state = toNum(reply?.recipe?.recipe_state);
-            if (state === 4) {
-                log('餐厅', `开始研发 ${dish.name}`, { module: 'restaurant', event: 'restaurant_research', result: 'ok' });
-                return dish.name;
+
+        const candidates = parseResearchCandidates(dish);
+        if (!candidates.length) continue;
+        const k = Math.min(Math.max(1, toNum(dish.ingredient_count) || 2), candidates.length);
+        const trialProgress = row.trial_progress || {};
+        let canReveal = !!trialProgress.can_reveal;
+        let state = researchTrials.get(dishId);
+        if (!state || state.guess.length !== k) {
+            const revealed = revealedResearchIds(row);
+            state = {
+                guess: revealed.length >= k ? revealed.slice(0, k) : candidates.slice(0, k),
+                tried: Array.from({ length: k }, () => new Set<number>()),
+            };
+            researchTrials.set(dishId, state);
+        }
+
+        let { guess } = state;
+        let matched = false;
+        let fatal = false;
+        for (let attempt = 0; attempt < 5 && !matched && !fatal; attempt++) {
+            let reply: any;
+            try {
+                await waitOwnDelay(delayMs);
+                reply = await execute('trialRecipe', { dishId, ingredientIds: guess });
+            } catch (error) {
+                if (isBusyError(error)) { noteBusy('试配'); return ''; }
+                if (isLockedError(error)) { blockedResearch.set(dishId, now + 30 * 60_000); return ''; }
+                blockedResearch.set(dishId, now + 10 * 60_000);
+                noteError('试配', error);
+                fatal = true;
+                break;
             }
+            if (reply?.matched) { matched = true; break; }
+            if (reply?.trial_progress?.can_reveal) canReveal = true;
+            if (canReveal) {
+                let revealed: number[] = [];
+                try {
+                    const rev = await execute('revealRecipe', { dishId });
+                    revealed = (Array.isArray(rev?.ingredient_ids) ? rev.ingredient_ids : []).map((id: any) => toNum(id)).filter((id: number) => id > 0);
+                } catch (error) {
+                    if (isBusyError(error)) { noteBusy('揭示配方'); return ''; }
+                    try {
+                        const fresh = await service.getRecipeRaw();
+                        const freshRow = service.recipeList(fresh).find((item: any) => toNum(item.dish_id) === dishId);
+                        revealed = revealedResearchIds(freshRow);
+                    } catch {}
+                }
+                if (revealed.length >= k) {
+                    guess = revealed.slice(0, k);
+                    state.guess = guess;
+                    state.tried = Array.from({ length: k }, () => new Set<number>());
+                    canReveal = false;
+                    continue;
+                }
+                blockedResearch.set(dishId, now + 15 * 60_000);
+                fatal = true;
+                break;
+            }
+            const slots = Array.isArray(reply?.slots) ? reply.slots : [];
+            const used = new Set<number>();
+            const nextGuess: number[] = new Array(k).fill(0);
+            for (let i = 0; i < k; i++) {
+                const cur = guess[i];
+                if (slots[i]?.match) { nextGuess[i] = cur; used.add(cur); state.tried[i].add(cur); }
+            }
+            for (let i = 0; i < k; i++) {
+                if (nextGuess[i]) continue;
+                state.tried[i].add(guess[i]);
+                const next = candidates.find(c => !used.has(c) && !state.tried[i].has(c));
+                nextGuess[i] = next || guess[i];
+                used.add(nextGuess[i]);
+            }
+            if (nextGuess.every((value, index) => value === guess[index])) {
+                state.tried = Array.from({ length: k }, () => new Set<number>());
+                blockedResearch.set(dishId, now + 60_000);
+                fatal = true;
+                break;
+            }
+            guess = nextGuess;
+            state.guess = guess;
+            await sleep(250);
+        }
+        if (!matched) continue;
+        try {
+            await waitOwnDelay(delayMs);
+            const reply = await execute('researchRecipe', { dishId });
+            const stateCode = toNum(reply?.recipe?.recipe_state);
+            researchTrials.delete(dishId);
+            log('餐厅', `开始研发 ${dish.name}${stateCode && stateCode !== 4 ? `（状态 ${stateCode}）` : ''}`, { module: 'restaurant', event: 'restaurant_research', result: 'ok' });
+            return dish.name;
         } catch (error) {
+            if (isBusyError(error)) { noteBusy('研发'); return ''; }
             blockedResearch.set(dishId, now + 10 * 60_000);
             noteError('研发', error);
         }
@@ -172,12 +388,13 @@ async function autoResearch(): Promise<string> {
     return '';
 }
 
-async function autoStudy(): Promise<string> {
+async function autoStudy(studyDelayMs = 0): Promise<string> {
     const dispatchReply = await execute('getStudyDispatches');
     const records = Array.isArray(dispatchReply?.records) ? dispatchReply.records : [];
     if (records.some((row: any) => toNum(row.state) === 1)) return '';
     const done = records.find((row: any) => toNum(row.state) === 2);
     if (done) {
+        await waitStudyDelay(studyDelayMs);
         try { await execute('payStudyTuition', { dispatchId: done.dispatch_id }); } catch {}
         try { await execute('recallStudy', { dispatchId: done.dispatch_id }); } catch {}
         return '完成偷师';
@@ -185,24 +402,34 @@ async function autoStudy(): Promise<string> {
     const now = Date.now();
     const friends = await service.getFriendsPlain();
     for (const friend of friends) {
+        if (busyUntil > Date.now()) break;
         if (!friend?.restaurant?.study?.can_study) continue;
         const hostGid = toNum(friend.gid);
         if (!hostGid || (studyBlocked.get(hostGid) || 0) > now) continue;
         try {
-            const reply = await execute('getStudyCandidates', { hostGid, hostType: 0 });
-            const candidates = (Array.isArray(reply?.candidates) ? reply.candidates : [])
-                .filter((row: any) => toNum(row.dish_id) > 0 && toNum(row.total_proficiency) < toNum(row.proficiency_cap))
-                .sort((a: any, b: any) => (toNum(b.proficiency_cap) - toNum(b.total_proficiency)) - (toNum(a.proficiency_cap) - toNum(a.total_proficiency)));
-            const candidate = candidates[0];
-            if (!candidate) continue;
-            await execute('dispatchStudy', { hostGid, dishId: toNum(candidate.dish_id), hostType: 0 });
-            const dish = cfg.getRestaurantDish(toNum(candidate.dish_id));
-            log('餐厅', `开始偷师 ${dish?.name || candidate.dish_id}（${friend.name || hostGid}）`, { module: 'restaurant', event: 'restaurant_study', result: 'ok' });
-            return dish?.name || String(candidate.dish_id);
+            await waitStudyDelay(studyDelayMs);
+            const dispatched = await withFriendRestaurant(hostGid, 0, async () => {
+                const reply = await rpc('getStudyCandidates', { host_gid: hostGid, host_type: 0 });
+                const candidates = (Array.isArray(reply?.candidates) ? reply.candidates : [])
+                    .filter((row: any) => toNum(row.dish_id) > 0 && toNum(row.total_proficiency) < toNum(row.proficiency_cap))
+                    .sort((a: any, b: any) => (toNum(b.proficiency_cap) - toNum(b.total_proficiency)) - (toNum(a.proficiency_cap) - toNum(a.total_proficiency)));
+                const candidate = candidates[0];
+                if (!candidate) return null;
+                await rpc('dispatchStudy', { host_gid: hostGid, dish_id: toNum(candidate.dish_id), host_type: 0 }, true);
+                return candidate;
+            });
+            if (!dispatched) continue;
+            const dish = cfg.getRestaurantDish(toNum(dispatched.dish_id));
+            log('餐厅', `开始偷师 ${dish?.name || dispatched.dish_id}（${friend.name || hostGid}）`, { module: 'restaurant', event: 'restaurant_study', result: 'ok' });
+            return dish?.name || String(dispatched.dish_id);
         } catch (error) {
             if (isBusyError(error)) {
                 noteBusy('偷师');
                 return '';
+            }
+            if (isNonMutualFriendError(error)) {
+                studyBlocked.set(hostGid, now + 6 * 60 * 60_000);
+                continue;
             }
             studyBlocked.set(hostGid, now + 10 * 60_000);
             noteError('偷师', error);
@@ -211,13 +438,87 @@ async function autoStudy(): Promise<string> {
     return '';
 }
 
-async function autoStaffClaim(): Promise<number> {
-    const reply = await execute('getEmployOverview');
+async function autoCleanSocial(restaurant: any, delayMs = 0): Promise<number> {
+    const items = Array.isArray(restaurant?.social?.social_items) ? restaurant.social.social_items : [];
+    const ids = items.map((row: any) => toNum(row?.instance_id)).filter((id: number) => id > 0);
+    if (!ids.length) return 0;
+    await waitOwnDelay(delayMs);
+    const reply = await execute('cleanSocialItems', { instanceIds: ids });
+    const cleaned = toNum(reply?.cleaned_count) || ids.length;
+    log('餐厅', `自动清理餐厅社交物品 ×${cleaned}`, { module: 'restaurant', event: 'restaurant_clean_social', result: 'ok' });
+    return cleaned;
+}
+
+async function autoFriendInteract(studyDelayMs = 0): Promise<string> {
+    if (isFeatureBlocked('friends')) return '';
+    const friends = await service.getFriendsPlain();
+    const now = Date.now();
+    let mooch = 0;
+    let clean = 0;
+    for (const friend of friends) {
+        if (busyUntil > Date.now()) break;
+        const social = friend?.restaurant?.social;
+        const gid = toNum(friend?.gid);
+        if (!social || !gid) continue;
+        if ((friendInteractBlocked.get(gid) || 0) > now) continue;
+        const doMooch = !!social.can_mooch && mooch < 12;
+        const doClean = !!social.can_clean_trash && clean < 12;
+        if (!doMooch && !doClean) continue;
+        try {
+            await waitStudyDelay(studyDelayMs);
+            await withFriendRestaurant(gid, 0, async () => {
+                if (doMooch) {
+                    await rpc('moochDish', { host_gid: gid }, true);
+                    mooch++;
+                    await sleep(300);
+                }
+                if (doClean) {
+                    const view = await rpc('getRestaurantVisitorView', { host_gid: gid, host_type: 0 });
+                    const trashes = view?.restaurant?.social?.trashes || [];
+                    const trashIds = trashes.map((t: any) => toNum(t?.trash_id)).filter(Boolean);
+                    await rpc('cleanTrash', { host_gid: gid, trash_ids: trashIds }, true);
+                    clean++;
+                    await sleep(300);
+                }
+            });
+        } catch (error) {
+            if (isBusyError(error)) { noteBusy('好友餐厅互动'); break; }
+            if (isNonMutualFriendError(error)) {
+                friendInteractBlocked.set(gid, now + 6 * 60 * 60_000);
+                continue;
+            }
+            if (isNotOpenError(error) || isLockedError(error)) {
+                blockFeature('friends', '餐厅好友互动暂不可用，暂停好友餐厅互动');
+                break;
+            }
+            friendInteractBlocked.set(gid, now + 30 * 60_000);
+            noteError('好友餐厅互动', error);
+        }
+    }
+    if (!mooch && !clean) return '';
+    const parts: string[] = [];
+    if (mooch) parts.push(`蹭饭 ${mooch}`);
+    if (clean) parts.push(`帮清垃圾 ${clean}`);
+    const text = parts.join('、');
+    log('餐厅', `好友餐厅互动：${text}`, { module: 'restaurant', event: 'restaurant_friend_interact', result: 'ok' });
+    return text;
+}
+
+async function autoStaffClaim(delayMs = 0): Promise<number> {
+    if (isFeatureBlocked('staff')) return 0;
+    let reply: any;
+    try {
+        reply = await execute('getEmployOverview');
+    } catch (error) {
+        if (isLockedError(error)) { blockFeature('staff', '员工功能未解锁，暂停自动雇佣与领工资'); return 0; }
+        throw error;
+    }
     const active = reply?.employee_state?.active || [];
     const ids = active
         .filter((row: any) => toNum(row.status) === 2 && toNum(row.employment_id) > 0)
         .map((row: any) => toNum(row.employment_id));
     if (!ids.length) return 0;
+    await waitOwnDelay(delayMs);
     await execute('claimWage', { employmentIds: ids });
     return ids.length;
 }
@@ -232,12 +533,25 @@ function chooseJob(overview: any): number {
     return 1;
 }
 
-async function autoHire(): Promise<number> {
-    const overview = await execute('getEmployOverview');
+async function autoHire(delayMs = 0): Promise<number> {
+    if (isFeatureBlocked('staff')) return 0;
+    let overview: any;
+    try {
+        overview = await execute('getEmployOverview');
+    } catch (error) {
+        if (isLockedError(error)) { blockFeature('staff', '员工功能未解锁，暂停自动雇佣与领工资'); return 0; }
+        throw error;
+    }
     const worker = overview?.employer_state || {};
     const staffs = worker.staffs || [];
     if (toNum(worker.max_staffs) > 0 && staffs.length >= toNum(worker.max_staffs)) return 0;
-    const reply = await execute('getStaffCandidates', {});
+    let reply: any;
+    try {
+        reply = await execute('getStaffCandidates', {});
+    } catch (error) {
+        if (isLockedError(error)) { blockFeature('staff', '员工功能未解锁，暂停自动雇佣与领工资'); return 0; }
+        throw error;
+    }
     const candidates = Array.isArray(reply?.candidates) ? reply.candidates : [];
     const available = candidates.filter((row: any) => toNum(row.state) === 1 && toNum(row.target?.gid) > 0 && (row.hire_costs || []).length);
     const candidate = available.find((row: any) => toNum(row.target?.source) === 2) || available[0];
@@ -250,17 +564,20 @@ async function autoHire(): Promise<number> {
         ark_token: '',
         cfg_id: toNum(candidate.cfg_id),
     };
+    await waitOwnDelay(delayMs);
     await execute('hireStaff', { targets: [target] });
     return 1;
 }
 
-async function autoUseTakeout(): Promise<number> {
+async function autoUseTakeout(delayMs = 0): Promise<number> {
     const items = await service.getUsableItems();
     let used = 0;
     for (const usable of items) {
+        if (busyUntil > Date.now()) break;
         if (usable.effect !== '餐厅外卖' || toNum(usable.count) <= 0) continue;
         try {
-            await execute('useItem', { itemId: usable.itemId, count: toNum(usable.count) });
+            await waitOwnDelay(delayMs);
+            await execute('useItem', { itemId: usable.itemId, uid: usable.uid, count: toNum(usable.count), useConfigId: usable.useId });
             used++;
         } catch (error) {
             noteError('使用外卖道具', error);
@@ -270,14 +587,7 @@ async function autoUseTakeout(): Promise<number> {
 }
 
 async function getItemBalance(itemId: number): Promise<number> {
-    try {
-        const bag = await warehouse.getBag();
-        return warehouse.getBagItems(bag)
-            .filter((item: any) => toNum(item.id) === itemId)
-            .reduce((sum: number, item: any) => sum + toNum(item.count), 0);
-    } catch {
-        return 0;
-    }
+    return service.getRestaurantItemBalance(itemId);
 }
 
 function conditionMet(cond: string | undefined, level: number, decorLevel: number): boolean {
@@ -286,23 +596,35 @@ function conditionMet(cond: string | undefined, level: number, decorLevel: numbe
         && (!parsed.decorLevel || decorLevel >= parsed.decorLevel);
 }
 
-async function autoSkin(): Promise<number> {
-    const result = await execute('autoEquipBestSkins');
-    const count = toNum(result?.updatedCount);
-    if (count > 0) {
-        log('餐厅', `自动装备最高分家具皮肤 ×${count}（+${toNum(result?.scoreGain)} 装修分）`, { module: 'restaurant', event: 'restaurant_skin', result: 'ok' });
+async function autoSkin(delayMs = 0): Promise<number> {
+    if (isFeatureBlocked('build')) return 0;
+    try {
+        await waitOwnDelay(delayMs);
+        const result = await execute('autoEquipBestSkins');
+        const count = toNum(result?.updatedCount);
+        if (count > 0) {
+            log('餐厅', `自动装备最高分家具皮肤 ×${count}（+${toNum(result?.scoreGain)} 装修分）`, { module: 'restaurant', event: 'restaurant_skin', result: 'ok' });
+        }
+        return count;
+    } catch (error) {
+        if (isLockedError(error)) { blockFeature('build', '装修功能未解锁，暂停自动装修与换肤'); return 0; }
+        throw error;
     }
-    return count;
 }
 
-async function autoBuild(restaurant: any): Promise<number> {
+async function autoBuild(restaurant: any, delayMs = 0): Promise<number> {
+    if (isFeatureBlocked('build')) return 0;
     try {
+        await waitOwnDelay(delayMs);
         const placed = await execute('autoPlaceTables');
         if (toNum(placed?.placedCount) > 0) {
-            log('餐厅', `自动摆放空闲桌椅 ×${toNum(placed.placedCount)}`, { module: 'restaurant', event: 'restaurant_build', result: 'ok' });
+            log('餐厅', `自动摆放空闲功能家具 ×${toNum(placed.placedCount)}`, { module: 'restaurant', event: 'restaurant_build', result: 'ok' });
             return toNum(placed.placedCount);
         }
-    } catch {}
+    } catch (error) {
+        if (isLockedError(error)) { blockFeature('build', '装修功能未解锁，暂停自动装修与换肤'); return 0; }
+        if (isBusyError(error)) throw error;
+    }
     const level = toNum(restaurant?.profile?.level);
     const decorLevel = toNum(restaurant?.score?.decor_level);
     const balance = await getItemBalance(1034);
@@ -314,10 +636,14 @@ async function autoBuild(restaurant: any): Promise<number> {
             const size = Math.max(1, toNum(nextExpansion.size) || 1);
             for (const cells of [{ xCells: size, yCells: 0 }, { xCells: 0, yCells: size }]) {
                 try {
+                    await waitOwnDelay(delayMs);
                     await execute('expandLayout', cells);
                     log('餐厅', `自动扩建餐厅 ×${size}`, { module: 'restaurant', event: 'restaurant_build', result: 'ok' });
                     return 1;
-                } catch {}
+                } catch (error) {
+                    if (isLockedError(error)) { blockFeature('build', '装修功能未解锁，暂停自动装修与换肤'); return 0; }
+                    if (isBusyError(error)) throw error;
+                }
             }
         }
     }
@@ -336,10 +662,14 @@ async function autoBuild(restaurant: any): Promise<number> {
         const cost = cfg.parseRestaurantCosts(need.items_need).find((row: any) => row.id === 1034)?.count || 0;
         if (cost > balance) continue;
         try {
+            await waitOwnDelay(delayMs);
             await execute('upgradeFurniture', { instanceId: toNum(item.instance_id) });
             log('餐厅', `自动升级家具 ${config.furniture_type} Lv.${currentLevel}→${nextLevel}`, { module: 'restaurant', event: 'restaurant_build', result: 'ok' });
             return 1;
-        } catch {}
+        } catch (error) {
+            if (isLockedError(error)) { blockFeature('build', '装修功能未解锁，暂停自动装修与换肤'); return 0; }
+            if (isBusyError(error)) throw error;
+        }
     }
     return 0;
 }
@@ -437,7 +767,7 @@ async function claimEvents(): Promise<number> {
             }
         }
         if (!claimed) break;
-        await new Promise(resolve => setTimeout(resolve, 300));
+        await sleep(300);
     }
     try { total += await claimGrowthFunds(); } catch (error) { noteError('成长基金领奖', error); }
     try { total += await claimInviteGifts(); } catch (error) { noteError('餐厅相聚领奖', error); }
@@ -445,67 +775,101 @@ async function claimEvents(): Promise<number> {
 }
 
 async function run(): Promise<void> {
-    if (getRoutineState().doneToday) return;
     const now = Date.now();
-    if (busyUntil > now) {
-        nextCheckAt = busyUntil;
-        return;
-    }
+    if (busyUntil > now) return;
     const auto: any = getAutomation();
-    nextCheckAt = now + getCheckIntervalMs(auto);
+    const plan = getPatrolPlan(auto, now);
+    const ownDue = plan.ownWork && now >= plan.ownAt;
+    const friendDue = plan.friendWork && now >= plan.friendAt;
+    if (!ownDue && !friendDue) return;
+
+    if (ownDue) nextOwnCheckAt = now + getCheckIntervalMs(auto, false);
+    if (friendDue) nextFriendCheckAt = now + getCheckIntervalMs(auto, true);
     lastRunAt = now;
+
+    const ownDelayMs = getActionDelayMs(auto);
+    const studyDelayMs = getStudyDelayMs(auto);
+    const quietNonSpending = isOwnQuietNonSpending(auto, now);
+
     try {
         await inScene(async (sceneRestaurant) => {
             const restaurant = sceneRestaurant || await execute('getRestaurant').then((reply: any) => reply?.restaurant || null);
             if (!service.isRestaurantCreated(restaurant)) return;
             const actions: string[] = [];
-            if (enabled('restaurant_auto_orders')) {
-                try { const n = await autoOrders(restaurant); if (n) actions.push(`上菜/结账${n}`); } catch (error) { noteError('上菜', error); }
+
+            if (ownDue) {
+                if (enabled('restaurant_auto_orders')) {
+                    try { const n = await autoOrders(restaurant, ownDelayMs); if (n) actions.push(`上菜/结账${n}`); } catch (error) { noteError('上菜', error); }
+                }
+                if (busyUntil > Date.now()) return;
+                if (enabled('restaurant_auto_restock')) {
+                    try { const n = await autoRestock(restaurant, Number(auto?.restaurant_restock_threshold_percent) || 20, ownDelayMs); if (n) actions.push(`补货${n}`); } catch (error) { noteError('补货', error); }
+                }
+                if (enabled('restaurant_auto_clean_social')) {
+                    try { const n = await autoCleanSocial(restaurant, ownDelayMs); if (n) actions.push(`清理社交${n}`); } catch (error) { noteError('清理社交物品', error); }
+                }
+                if (!quietNonSpending && enabled('restaurant_auto_research')) {
+                    try { const n = await autoResearch(restaurant, ownDelayMs); if (n) actions.push(`研发${n}`); } catch (error) { noteError('研发', error); }
+                }
+                if (enabled('restaurant_auto_staff_claim')) {
+                    try { const n = await autoStaffClaim(ownDelayMs); if (n) actions.push(`领工资${n}`); } catch (error) { noteError('员工工资', error); }
+                }
+                if (!quietNonSpending && enabled('restaurant_auto_hire')) {
+                    try { const n = await autoHire(ownDelayMs); if (n) actions.push(`雇佣${n}`); } catch (error) { noteError('雇佣', error); }
+                }
+                if (!quietNonSpending && enabled('restaurant_auto_use_takeout')) {
+                    try { const n = await autoUseTakeout(ownDelayMs); if (n) actions.push(`使用外卖${n}`); } catch (error) { noteError('使用外卖', error); }
+                }
+                if (enabled('restaurant_event_claim')) {
+                    try { const n = await claimEvents(); if (n) actions.push(`活动领奖${n}`); } catch (error) { noteError('活动领奖', error); }
+                }
+                if (enabled('restaurant_auto_tasks')) {
+                    try { const n = await tasks.claimAll(); if (n) actions.push(`任务领奖${n}`); } catch (error) { noteError('任务领奖', error); }
+                }
+                if (enabled('restaurant_auto_daily_gift')) {
+                    try { const n = await mall.claimDailyGift(); if (n) actions.push(`每日礼包${n}`); } catch (error) { noteError('每日礼包', error); }
+                }
+                if (enabled('restaurant_auto_share')) {
+                    try { const n = await mall.claimRestaurantShareGift(); if (n) actions.push(`分享礼包${n}`); } catch (error) { noteError('分享礼包', error); }
+                }
+                if (!quietNonSpending && enabled('restaurant_auto_build')) {
+                    try { const n = await autoBuild(restaurant, ownDelayMs); if (n) actions.push(`装修推进${n}`); } catch (error) { noteError('自动装修', error); }
+                }
+                if (!quietNonSpending && enabled('restaurant_auto_skin')) {
+                    try { const n = await autoSkin(ownDelayMs); if (n) actions.push(`装备皮肤${n}`); } catch (error) { noteError('自动皮肤', error); }
+                }
             }
-            if (busyUntil > Date.now()) { nextCheckAt = busyUntil; return; }
-            if (enabled('restaurant_auto_restock')) {
-                try { const n = await autoRestock(restaurant, Number(auto?.restaurant_restock_threshold_percent) || 20); if (n) actions.push(`补货${n}`); } catch (error) { noteError('补货', error); }
+
+            if (friendDue && busyUntil <= Date.now()) {
+                if (enabled('restaurant_auto_study')) {
+                    try { const n = await autoStudy(studyDelayMs); if (n) actions.push(`偷师${n}`); } catch (error) { noteError('偷师', error); }
+                }
+                if (busyUntil <= Date.now() && enabled('restaurant_auto_friend_interact')) {
+                    try { const n = await autoFriendInteract(studyDelayMs); if (n) actions.push(`好友互动(${n})`); } catch (error) { noteError('好友餐厅互动', error); }
+                }
             }
-            if (enabled('restaurant_auto_research')) {
-                try { const n = await autoResearch(); if (n) actions.push(`研发${n}`); } catch (error) { noteError('研发', error); }
-            }
-            if (enabled('restaurant_auto_study')) {
-                try { const n = await autoStudy(); if (n) actions.push(`偷师${n}`); } catch (error) { noteError('偷师', error); }
-            }
-            if (enabled('restaurant_auto_staff_claim')) {
-                try { const n = await autoStaffClaim(); if (n) actions.push(`领工资${n}`); } catch (error) { noteError('员工工资', error); }
-            }
-            if (enabled('restaurant_auto_hire')) {
-                try { const n = await autoHire(); if (n) actions.push(`雇佣${n}`); } catch (error) { noteError('雇佣', error); }
-            }
-            if (enabled('restaurant_auto_use_takeout')) {
-                try { const n = await autoUseTakeout(); if (n) actions.push(`使用外卖${n}`); } catch (error) { noteError('使用外卖', error); }
-            }
-            if (enabled('restaurant_event_claim')) {
-                try { const n = await claimEvents(); if (n) actions.push(`活动领奖${n}`); } catch (error) { noteError('活动领奖', error); }
-            }
-            if (enabled('restaurant_auto_tasks')) {
-                try { const n = await tasks.claimAll(); if (n) actions.push(`任务领奖${n}`); } catch (error) { noteError('任务领奖', error); }
-            }
-            if (enabled('restaurant_auto_daily_gift')) {
-                try { const n = await mall.claimDailyGift(); if (n) actions.push(`每日礼包${n}`); } catch (error) { noteError('每日礼包', error); }
-            }
-            if (enabled('restaurant_auto_build')) {
-                try { const n = await autoBuild(restaurant); if (n) actions.push(`装修推进${n}`); } catch (error) { noteError('自动装修', error); }
-            }
-            if (enabled('restaurant_auto_skin')) {
-                try { const n = await autoSkin(); if (n) actions.push(`装备皮肤${n}`); } catch (error) { noteError('自动皮肤', error); }
-            }
+
             if (actions.length) log('餐厅', `自动处理：${actions.join('，')}`, { module: 'restaurant', event: 'restaurant_auto', result: 'ok' });
         });
     } catch (error: any) {
         if (error?.code === 'RESTAURANT_LOCKED') {
-            nextCheckAt = Date.now() + 30 * 60_000;
+            const backoff = Date.now() + 30 * 60_000;
+            if (ownDue) nextOwnCheckAt = backoff;
+            if (friendDue) nextFriendCheckAt = backoff;
             return;
         }
         noteError('自动巡查', error);
-        if (busyUntil > Date.now()) nextCheckAt = busyUntil;
     }
 }
 
-module.exports = { getRoutineState, resetSchedule, getPatrolStatus, nextRunAt, run, claimEvents, claimEventsManual, getCheckIntervalMs, SWITCH_KEYS };
+module.exports = {
+    getRoutineState,
+    resetSchedule,
+    getPatrolStatus,
+    nextRunAt,
+    run,
+    claimEvents,
+    claimEventsManual,
+    getCheckIntervalMs,
+    SWITCH_KEYS,
+};

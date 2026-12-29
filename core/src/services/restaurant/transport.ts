@@ -65,6 +65,10 @@ const ROUTES: Record<string, [string, string, string, string]> = {
     previewEvictLearner: ['RestaurantStudyService', 'PreviewEvictLearner', 'PreviewEvictLearnerRequest', 'PreviewEvictLearnerReply'],
     evictLearner: ['RestaurantStudyService', 'EvictLearner', 'EvictLearnerRequest', 'EvictLearnerReply'],
     exposeLearner: ['RestaurantStudyService', 'ExposeLearner', 'ExposeLearnerRequest', 'ExposeLearnerReply'],
+    enterFriend: ['visitpb.VisitService', 'EnterScene', 'EnterSceneRequest', 'EnterSceneReply'],
+    leaveFriend: ['visitpb.VisitService', 'LeaveScene', 'LeaveSceneRequest', 'LeaveSceneReply'],
+    bag: ['itempb.ItemService', 'GetBag', 'GetBagRequest', 'GetBagReply'],
+    bagTabs: ['itempb.ItemService', 'GetBagTab', 'GetBagTabRequest', 'GetBagTabReply'],
 };
 
 async function rpc(route: string, input: any = {}, writing = false): Promise<any> {
@@ -76,11 +80,32 @@ async function rpc(route: string, input: any = {}, writing = false): Promise<any
     if (!req || !res) throw new Error(`餐厅协议未加载: ${route}`);
     const body = req.encode(req.fromObject(input)).finish();
     const context = getAmbientSendContext();
-    const reply = await network.sendMsgAsync(`gamepb.restaurantpb.${service}`, method, body, {
-        beforeSend: () => context?.check(`gamepb.restaurantpb.${service}`, method) || null,
-        onSent: () => { if (writing) context?.onSent(`gamepb.restaurantpb.${service}`, method); },
+    const fullService = service.includes('.') ? `gamepb.${service}` : `gamepb.restaurantpb.${service}`;
+    const reply = await network.sendMsgAsync(fullService, method, body, {
+        beforeSend: () => context?.check(fullService, method) || null,
+        onSent: () => { if (writing) context?.onSent(fullService, method); },
     });
     return res.decode(reply.body);
+}
+
+async function withFriendRestaurant<T>(hostGid: number, hostType: number, fn: () => Promise<T>): Promise<T> {
+    if (!hostGid || hostGid <= 0) return fn();
+    const enterInput: Record<string, number> = { host_gid: hostGid, global_scene_id: 3, reason: 2 };
+    const leaveInput: Record<string, number> = { host_gid: hostGid, global_scene_id: 3 };
+    if (hostType > 0) {
+        enterInput.host_type = hostType;
+        leaveInput.host_type = hostType;
+    }
+    await rpc('enterFriend', enterInput, true);
+    try {
+        return await fn();
+    } finally {
+        try {
+            await rpc('leaveFriend', leaveInput, true);
+        } catch {
+            // 离开好友餐厅失败不覆盖已完成的主操作结果
+        }
+    }
 }
 
 async function rpcActivity(method: 'List' | 'Operate', reqType: string, resType: string, input: any = {}): Promise<any> {
@@ -134,4 +159,4 @@ function inScene(run: (sceneRestaurant: any) => Promise<any>): Promise<any> {
     });
 }
 
-module.exports = { rpc, rpcActivity, inScene, isUnlocked };
+module.exports = { rpc, rpcActivity, inScene, isUnlocked, withFriendRestaurant };

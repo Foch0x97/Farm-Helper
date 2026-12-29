@@ -20,20 +20,20 @@ const { normalizeTravelDogStrategy } = require('../dist/config/travel-automation
 const { pickTripDog } = require('../dist/services/travel-auto');
 const { refreshWxCredentials, WxAuthorizationExpired } = require('../dist/services/wx-login/credentials');
 
-test('default QQ and WeChat client versions upgrade to 1.19.0.2_20261228 and normalize NetType/VPN', () => {
-    assert.equal(DEFAULT_CLIENT_VERSION, '1.19.0.2_20261228');
-    assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.19.0.2_20261228');
-    assert.equal(DEFAULT_CLIENT_VERSION_UPDATED_AT, 1798397400000);
-    assert.equal(DEFAULT_WX_CLIENT_VERSION_UPDATED_AT, 1798397400000);
+test('default QQ and WeChat client versions upgrade to 1.19.0.8_20261228 and normalize NetType/VPN', () => {
+    assert.equal(DEFAULT_CLIENT_VERSION, '1.19.0.8_20261228');
+    assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.19.0.8_20261228');
+    assert.equal(DEFAULT_CLIENT_VERSION_UPDATED_AT, 1798516773137);
+    assert.equal(DEFAULT_WX_CLIENT_VERSION_UPDATED_AT, 1798516773137);
 
     // Users with previous default timestamps or legacy default versions automatically upgrade
-    const upgradedQq = resolveClientVersion('1.18.3.29_20261223', 1798397400000 + 5000, 'qq');
-    const upgradedWx = resolveClientVersion('1.18.3.29_20261223', 1798110183000, 'wx');
-    assert.equal(upgradedQq.clientVersion, '1.19.0.2_20261228');
-    assert.equal(upgradedWx.clientVersion, '1.19.0.2_20261228');
+    const upgradedQq = resolveClientVersion('1.19.0.2_20261228', 1798516773137 + 5000, 'qq');
+    const upgradedWx = resolveClientVersion('1.19.0.2_20261228', 1798397400000, 'wx');
+    assert.equal(upgradedQq.clientVersion, '1.19.0.8_20261228');
+    assert.equal(upgradedWx.clientVersion, '1.19.0.8_20261228');
 
     // Explicit user override with newer timestamp is still respected
-    const custom = resolveClientVersion('1.19.1.0_20270101', 1798397400000 + 1000, 'wx');
+    const custom = resolveClientVersion('1.19.1.0_20270101', 1798516773137 + 1000, 'wx');
     assert.equal(custom.clientVersion, '1.19.1.0_20270101');
 
     // UA NetType/VPN is normalized to NetType/WIFI

@@ -406,7 +406,7 @@ function markImageFailed(key: string) {
 <template>
   <div class="restaurant-atlas">
     <!-- 顶部总览条与二级分区 -->
-    <section class="atlas-shell farm-card" aria-label="餐厅静态图鉴">
+    <section class="atlas-shell farm-card" aria-label="餐厅图鉴">
       <header class="atlas-head">
         <div class="atlas-head__left">
           <h2>餐厅图鉴</h2>
@@ -415,7 +415,6 @@ function markImageFailed(key: string) {
           </span>
         </div>
         <div class="atlas-head-right">
-          <span class="atlas-status-pill">离线图鉴 · 8 菜系全量收录</span>
           <RefreshButton icon-only compact title="重新加载餐厅图鉴" :loading="loading" @click="loadDataset(true)" />
         </div>
       </header>
@@ -1096,15 +1095,6 @@ function markImageFailed(key: string) {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-}
-
-.atlas-status-pill {
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface-soft);
-  color: var(--ui-muted);
-  font-size: var(--text-caption, 12px);
 }
 
 .atlas-state {

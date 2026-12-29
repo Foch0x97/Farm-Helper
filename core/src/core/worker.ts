@@ -1025,6 +1025,7 @@ function syncStatus(force: boolean = false): void {
     };
 
     fullStats.ranchNextChecks = connected ? patrols.ranchStatus() : null;
+    fullStats.restaurantNextChecks = connected ? patrols.restaurantStatus() : null;
     fullStats.automation = getAutomation();
     const paused = automationIsPaused();
     fullStats.automationPausedUntil = paused ? automationPausedUntil : 0;

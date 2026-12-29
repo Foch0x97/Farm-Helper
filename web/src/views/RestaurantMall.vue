@@ -50,7 +50,7 @@ const activeSlot = computed<string>({
 
 const currentTab = computed(() => tabs.value.find(t => String(t.slotType) === activeSlot.value) || tabs.value[0]!)
 const products = computed<any[]>(() => currentTab.value?.products || [])
-const currencies = computed(() => data.value?.currencies || { foodCoin: 0, coupon: 0, goldBean: 0, gold: 0 })
+const currencies = computed(() => data.value?.currencies || { foodCoin: 0, chefTicket: 0, diamond: 0, clockSeconds: 0 })
 
 async function refresh(silent = false) {
   const id = String(currentAccountId.value || '')
@@ -65,18 +65,24 @@ watch([currentAccountId, isOnline], ([id, online]) => {
 }, { immediate: true })
 
 function canBuy(item: any) {
-  if (!item || item.soldOut || !item.isAvailable || item.adOnly || item.shareOnly)
+  if (!item || item.soldOut || !item.isAvailable || item.adOnly || item.shareOnly || item.insufficientBalance || item.isOwned)
     return false
   return true
 }
 
 function actionLabel(item: any) {
+  if (item.unavailableReason)
+    return item.unavailableReason
   if (item.soldOut)
     return '已售罄'
+  if (item.isOwned)
+    return '已拥有'
   if (item.adOnly)
     return '需观看广告'
   if (item.shareOnly)
-    return '需分享领取'
+    return '需先分享'
+  if (item.insufficientBalance)
+    return '余额不足'
   if (!item.isAvailable)
     return '暂不可购'
   return item.isFree ? '免费领取' : '立即购买'
@@ -149,12 +155,16 @@ async function purchase(item: any) {
               <span>美食金币 {{ Number(currencies.foodCoin || 0).toLocaleString('zh-CN') }}</span>
             </span>
             <span class="rst-balance-chip">
-              <img :src="restaurantStore.currencyIcon(1002)" alt="" width="16" height="16">
-              <span>点券 {{ Number(currencies.coupon || 0).toLocaleString('zh-CN') }}</span>
+              <img :src="restaurantStore.currencyIcon(1036)" alt="" width="16" height="16">
+              <span>厨神券 {{ Number(currencies.chefTicket || 0).toLocaleString('zh-CN') }}</span>
             </span>
             <span class="rst-balance-chip">
-              <img :src="restaurantStore.currencyIcon(1005)" alt="" width="16" height="16">
-              <span>金豆豆 {{ Number(currencies.goldBean || 0).toLocaleString('zh-CN') }}</span>
+              <img :src="restaurantStore.currencyIcon(1004)" alt="" width="16" height="16">
+              <span>钻石 {{ Number(currencies.diamond || 0).toLocaleString('zh-CN') }}</span>
+            </span>
+            <span class="rst-balance-chip">
+              <img :src="restaurantStore.currencyIcon(1035)" alt="" width="16" height="16">
+              <span>时钟 {{ restaurantStore.formatClockDuration(currencies.clockSeconds) }}</span>
             </span>
           </div>
         </header>

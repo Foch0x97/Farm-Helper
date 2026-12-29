@@ -190,7 +190,7 @@ function formatCostText(raw?: string) {
       const cnt = Number(cntStr)
       if (!id || !cnt)
         return seg
-      const name = id === 1034 ? '美食金币' : id === 1001 ? '金币' : id === 1002 ? '点券' : id === 1005 ? '金豆豆' : `道具 #${id}`
+      const name = id === 1034 ? '美食金币' : id === 1036 ? '厨神券' : id === 1035 ? '时钟' : id === 1004 ? '钻石' : `道具 #${id}`
       return `${name} ×${cnt.toLocaleString('zh-CN')}`
     })
     .join('、')

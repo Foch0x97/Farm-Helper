@@ -508,43 +508,137 @@ async function getEventsData(): Promise<any> {
     return { events: decorated, growthFunds, inviteEvents };
 }
 
-function readCurrencyBalances(bagItems: any[]): { foodCoin: number; coupon: number; goldBean: number; gold: number } {
+function extractRestaurantCurrencies(items: any[]): { foodCoin: number; chefTicket: number; diamond: number; clockSeconds: number; seenIds: Set<number> } {
     let foodCoin = 0;
-    let coupon = 0;
-    let goldBean = 0;
-    let gold = 0;
-    for (const item of bagItems) {
-        const id = toNum(item?.id);
+    let chefTicket = 0;
+    let diamond = 0;
+    let clockSeconds = 0;
+    const seenIds = new Set<number>();
+    for (const item of items) {
+        const id = toNum(item?.id ?? item?.item_id);
         const count = toNum(item?.count);
+        if (!id) continue;
+        seenIds.add(id);
         if (id === 1034) foodCoin += count;
-        else if (id === 1002) coupon += count;
-        else if (id === 1005) goldBean += count;
-        else if (id === 1001) gold += count;
+        else if (id === 1036) chefTicket += count;
+        else if (id === 1004) diamond += count;
+        else if (id === 1035) clockSeconds += count;
     }
-    return { foodCoin, coupon, goldBean, gold };
+    return { foodCoin, chefTicket, diamond, clockSeconds, seenIds };
 }
 
-async function getUsableItems(existingBagReply?: any): Promise<any[]> {
-    const reply = existingBagReply || await warehouse.getBag();
-    const bag = warehouse.getBagItems(reply);
+async function readRestaurantCurrencies(scene3Reply?: any): Promise<{ foodCoin: number; chefTicket: number; diamond: number; clockSeconds: number }> {
+    const reply = scene3Reply !== undefined ? scene3Reply : await safe(() => rpc('bag', { global_scene_id: 3 }), null);
+    const scene3Items = reply
+        ? [...(Array.isArray(reply.virtual_items) ? reply.virtual_items : []), ...(Array.isArray(reply.physical_items) ? reply.physical_items : [])]
+        : [];
+    const primary = extractRestaurantCurrencies(scene3Items);
+    // 钻石(1004)为农牧餐共用货币；若场景 3 背包未返回 1004 或场景 3 背包读取失败，再回退读取通用背包补齐
+    if (!reply || !primary.seenIds.has(1004)) {
+        const farmBagReply = await safe(() => warehouse.getBag(), null);
+        const farmItems = farmBagReply ? warehouse.getBagItems(farmBagReply) : [];
+        const fallback = extractRestaurantCurrencies(farmItems);
+        if (!reply) {
+            return {
+                foodCoin: fallback.foodCoin,
+                chefTicket: fallback.chefTicket,
+                diamond: fallback.diamond,
+                clockSeconds: fallback.clockSeconds,
+            };
+        }
+        return {
+            foodCoin: primary.seenIds.has(1034) ? primary.foodCoin : fallback.foodCoin,
+            chefTicket: primary.seenIds.has(1036) ? primary.chefTicket : fallback.chefTicket,
+            diamond: primary.seenIds.has(1004) ? primary.diamond : fallback.diamond,
+            clockSeconds: primary.seenIds.has(1035) ? primary.clockSeconds : fallback.clockSeconds,
+        };
+    }
+    return {
+        foodCoin: primary.foodCoin,
+        chefTicket: primary.chefTicket,
+        diamond: primary.diamond,
+        clockSeconds: primary.clockSeconds,
+    };
+}
+
+async function getRestaurantItemBalance(itemId: number): Promise<number> {
+    const targetId = toNum(itemId);
+    if (!targetId) return 0;
+    const reply = await safe(() => rpc('bag', { global_scene_id: 3 }), null);
+    if (reply) {
+        const all = [
+            ...(Array.isArray(reply.virtual_items) ? reply.virtual_items : []),
+            ...(Array.isArray(reply.physical_items) ? reply.physical_items : []),
+        ];
+        const matched = all.filter((item: any) => toNum(item?.id ?? item?.item_id) === targetId);
+        if (matched.length) return matched.reduce((sum: number, item: any) => sum + toNum(item?.count), 0);
+    }
+    try {
+        const bag = await warehouse.getBag();
+        return warehouse.getBagItems(bag)
+            .filter((item: any) => toNum(item.id) === targetId)
+            .reduce((sum: number, item: any) => sum + toNum(item.count), 0);
+    } catch {
+        return 0;
+    }
+}
+
+function mapRestaurantBagItems(bag: any[]): any[] {
     const useConfig = new Map<number, any>();
     for (const row of list(cfg.getRestaurantItemUseConfigs())) {
         if (String(row.scene || '').includes('餐厅')) useConfig.set(toNum(row.item_id), row);
     }
-    return bag.map((item: any) => {
-        const id = toNum(item.id);
+    const merged = new Map<number, any>();
+    for (const item of bag) {
+        const id = toNum(item?.id ?? item?.item_id);
+        const count = toNum(item?.count);
+        if (!id || count <= 0) continue;
         const config = useConfig.get(id);
-        if (!config) return null;
-        return {
+        const info = getItemById(id);
+        const scene = String(config?.scene || '');
+        const canUse = Boolean(config && !scene.startsWith('好友'));
+        const prev = merged.get(id);
+        if (prev) {
+            prev.count += count;
+            continue;
+        }
+        merged.set(id, {
             itemId: id,
-            count: toNum(item.count),
-            name: String(getItemById(id)?.name || cfg.getRestaurantIngredient(id)?.name || `道具 #${id}`),
+            uid: toNum(item?.uid),
+            count,
+            name: String(cfg.getRestaurantItemName(id, info?.name)),
+            desc: String(info?.desc || ''),
             image: String(getItemImageById(id) || ''),
-            useId: toNum(config.id),
-            effect: String(config.effect || ''),
-            scene: String(config.scene || ''),
+            useId: toNum(config?.id),
+            effect: String(config?.effect || ''),
+            scene,
+            canUse,
+        });
+    }
+    return [...merged.values()];
+}
+
+async function getRestaurantBagData(existingScene3Reply?: any): Promise<{ capacity: number; usedSlots: number; items: any[] }> {
+    const reply = existingScene3Reply !== undefined ? existingScene3Reply : await safe(() => rpc('bag', { global_scene_id: 3 }), null);
+    if (reply) {
+        const physical = Array.isArray(reply.physical_items) ? reply.physical_items : [];
+        const items = mapRestaurantBagItems(physical);
+        return {
+            capacity: toNum(reply.max_grid_num),
+            usedSlots: toNum(reply.curr_grid_num) || items.length,
+            items,
         };
-    }).filter(Boolean);
+    }
+    // 兜底：若场景 3 背包接口不可用，回退过滤农场背包中的餐厅道具
+    const fallbackReply = await safe(() => warehouse.getBag(), null);
+    const bag = fallbackReply ? warehouse.getBagItems(fallbackReply) : [];
+    const items = mapRestaurantBagItems(bag).filter((item: any) => item.useId > 0);
+    return { capacity: 0, usedSlots: items.length, items };
+}
+
+async function getUsableItems(existingScene3Reply?: any): Promise<any[]> {
+    const data = await getRestaurantBagData(existingScene3Reply);
+    return data.items;
 }
 
 async function getOverviewData(): Promise<any> {
@@ -552,11 +646,10 @@ async function getOverviewData(): Promise<any> {
     const created = isRestaurantCreated(restaurant);
     if (!created) {
         const activityReply = await safe(getActivityListReply, null);
-        const bagReply = await safe(() => warehouse.getBag(), null);
+        const scene3Bag = await safe(() => rpc('bag', { global_scene_id: 3 }), null);
         const tasksData = await safe(() => tasksService.getTasksData(), { growthTasks: [], dailyTasks: [], otherTasks: [], actives: [] });
         const mallReply = await safe(() => mallService.getMallList(8), null);
-        const bagItems = bagReply ? warehouse.getBagItems(bagReply) : [];
-        const currencies = readCurrencyBalances(bagItems);
+        const currencies = await readRestaurantCurrencies(scene3Bag);
         const taskEvents = activityReply ? taskEventsFromReply(activityReply) : [];
         const growthFunds = activityReply ? growthFundsFromReply(activityReply) : [];
         const inviteEvents = activityReply ? inviteGiftsFromReply(activityReply) : [];
@@ -589,12 +682,11 @@ async function getOverviewData(): Promise<any> {
     const study = await safe(getStudyRaw, null);
     const activityReply = await safe(getActivityListReply, null);
     const friends = await safe(getFriendsPlain, []);
-    const bagReply = await safe(() => warehouse.getBag(), null);
+    const scene3Bag = await safe(() => rpc('bag', { global_scene_id: 3 }), null);
     const tasksData = await safe(() => tasksService.getTasksData(), { growthTasks: [], dailyTasks: [], otherTasks: [], actives: [] });
     const mallReply = await safe(() => mallService.getMallList(8), null);
-    const bagItems = bagReply ? warehouse.getBagItems(bagReply) : [];
-    const currencies = readCurrencyBalances(bagItems);
-    const usableItems = bagReply ? await safe(() => getUsableItems(bagReply), []) : [];
+    const currencies = await readRestaurantCurrencies(scene3Bag);
+    const usableItems = await safe(() => getUsableItems(scene3Bag), []);
     const taskEvents = activityReply ? taskEventsFromReply(activityReply) : [];
     const growthFunds = activityReply ? growthFundsFromReply(activityReply) : [];
     const inviteEvents = activityReply ? inviteGiftsFromReply(activityReply) : [];
@@ -656,9 +748,14 @@ async function getOverviewData(): Promise<any> {
 async function getMallData(): Promise<any> {
     const restaurant = await getRestaurantRaw();
     const created = isRestaurantCreated(restaurant);
-    const bagReply = await safe(() => warehouse.getBag(), null);
-    const currencies = readCurrencyBalances(bagReply ? warehouse.getBagItems(bagReply) : []);
-    const overview = await safe(() => mallService.getMallOverview(), { tabs: [] });
+    const currencies = await readRestaurantCurrencies();
+    const balances = new Map<number, number>([
+        [1034, currencies.foodCoin],
+        [1036, currencies.chefTicket],
+        [1004, currencies.diamond],
+        [1035, currencies.clockSeconds],
+    ]);
+    const overview = await safe(() => mallService.getMallOverview(balances), { tabs: [] });
     return {
         exists: created,
         currencies,
@@ -676,7 +773,7 @@ async function getPage(page: string): Promise<any> {
             case 'study': return getStudyData();
             case 'events': return getEventsData();
             case 'mall': return getMallData();
-            case 'items': return { items: await getUsableItems() };
+            case 'items': return await getRestaurantBagData();
             case 'tasks': {
                 const tasksData = await tasksService.getTasksData();
                 const mallReply = await safe(() => mallService.getMallList(8), null);
@@ -697,6 +794,6 @@ module.exports = {
     isRestaurantCreated,
     getRestaurantRaw, getRecipeRaw, getEmployRaw, getStudyRaw, getStaffCandidatesRaw,
     getBuilderRaw, getActivityTaskEvents, getFriendsRaw, getFriendsPlain,
-    getOverviewData, getRecipesData, getStaffData, getBuildData, getStudyData, getEventsData, getUsableItems, getPage, getGrowthFundEvents, getInviteGiftEvents,
+    getOverviewData, getRecipesData, getStaffData, getBuildData, getStudyData, getEventsData, getRestaurantBagData, getRestaurantItemBalance, readRestaurantCurrencies, getUsableItems, getPage, getGrowthFundEvents, getInviteGiftEvents,
     flattenActivityGroups, taskEventsFromReply, decorateDish, recipeList, plain, list, ms, toNum, cfg, errText,
 };

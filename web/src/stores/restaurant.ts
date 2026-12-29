@@ -212,12 +212,31 @@ export const useRestaurantStore = defineStore('restaurant', () => {
   }
 
   function currencyIcon(currencyId: number): string {
-    const fromCatalog = staticCatalog.value?.currencies.get(Number(currencyId))?.icon
+    const id = Number(currencyId)
+    const fromCatalog = staticCatalog.value?.currencies.get(id)?.icon
     if (fromCatalog)
       return normalizeAssetUrl(fromCatalog)
-    if (currencyId === 1001 || currencyId === 1002 || currencyId === 1005)
-      return `/game-config/seed_images_named/seed_images/${currencyId}.png`
+    if (id === 1034)
+      return '/restaurant/ui/icon_rt_coin.png'
+    if (id === 1036)
+      return '/restaurant/ui/icon_rt_cash.png'
+    if (id === 1035)
+      return '/restaurant/ui/icon_rt_time.png'
+    if (id === 1004 || id === 1001 || id === 1002 || id === 1005)
+      return `/game-config/seed_images_named/seed_images/${id}.png`
     return '/nav-icons/restaurant-home.svg'
+  }
+
+  function formatClockDuration(seconds: unknown): string {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0))
+    const h = Math.floor(total / 3600)
+    const m = Math.floor((total % 3600) / 60)
+    const s = total % 60
+    if (h > 0)
+      return `${h}时${m}分${s}秒`
+    if (m > 0)
+      return `${m}分${s}秒`
+    return `${s}秒`
   }
 
   function itemIcon(itemId: number, fallback = ''): string {
@@ -246,6 +265,7 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     furnitureIcon,
     cuisineBanner,
     currencyIcon,
+    formatClockDuration,
     itemIcon,
   }
 })

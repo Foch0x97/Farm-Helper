@@ -72,7 +72,7 @@ test('restaurant furniture type mapping, skins catalog, and seconds patrol inter
     assert.ok(Array.isArray(cfg.furnitureSkins) && cfg.furnitureSkins.length > 0);
     assert.ok(rstAuto.SWITCH_KEYS.includes('restaurant_auto_skin'));
     assert.equal(rstAuto.getCheckIntervalMs({ restaurant_check_seconds: 90 }), 90_000);
-    assert.equal(rstAuto.getCheckIntervalMs({ restaurant_check_seconds: 10 }), 30_000);
+    assert.equal(rstAuto.getCheckIntervalMs({ restaurant_check_seconds: 10 }), 20_000);
     assert.equal(rstAuto.getCheckIntervalMs({ restaurant_check_seconds: 9999 }), 3_600_000);
     assert.equal(rstAuto.getCheckIntervalMs({ restaurant_check_minutes: 4 }), 240_000);
     const utils = require('../dist/utils/utils');
@@ -255,4 +255,288 @@ test('餐厅单条领任务分享倍率被拒时自动回退 1 倍领取并写�
         network.sendMsgAsync = prevSend;
         delete require.cache[require.resolve('../dist/services/restaurant/tasks')];
     }
+});
+
+test('餐厅自家与好友巡查区间、静默时段与操作延迟校验及旧配置迁移', () => {
+    const cfg = require('../dist/config/restaurant-automation');
+
+    // 旧版单值 restaurant_check_seconds 自动迁移至自家与好友最小/最大
+    const migrated = cfg.migrateRestaurantAutomation({ restaurant_check_seconds: 180 });
+    assert.equal(migrated.restaurant_check_min_seconds, 180);
+    assert.equal(migrated.restaurant_check_max_seconds, 180);
+    assert.equal(migrated.restaurant_friend_check_min_seconds, 180);
+    assert.equal(migrated.restaurant_friend_check_max_seconds, 180);
+    assert.deepEqual(cfg.restaurantPatrolBounds(migrated, false), [180, 180]);
+    assert.deepEqual(cfg.restaurantPatrolBounds(migrated, true), [180, 180]);
+
+    // 最小不能大于最大
+    assert.throws(() => cfg.assertRestaurantPatrolIntervals({
+        restaurant_check_min_seconds: 240,
+        restaurant_check_max_seconds: 120,
+    }), /最小秒数不能大于最大秒数/);
+    assert.throws(() => cfg.assertRestaurantPatrolIntervals({
+        restaurant_friend_check_min_seconds: 300,
+        restaurant_friend_check_max_seconds: 60,
+    }), /好友餐厅巡查最小秒数不能大于最大秒数/);
+
+    // 边界与时间格式校验
+    assert.equal(cfg.normalizeRestaurantSetting('restaurant_check_min_seconds', 20), 20);
+    assert.equal(cfg.normalizeRestaurantSetting('restaurant_action_delay_seconds', 15), 15);
+    assert.equal(cfg.normalizeRestaurantSetting('restaurant_study_delay_seconds', 120), 120);
+    assert.equal(cfg.normalizeRestaurantSetting('restaurant_quiet_start', '01:00'), '01:00');
+    assert.throws(() => cfg.normalizeRestaurantSetting('restaurant_check_min_seconds', 10), /20–3600/);
+    assert.throws(() => cfg.normalizeRestaurantSetting('restaurant_action_delay_seconds', 99), /0–60/);
+    assert.throws(() => cfg.normalizeRestaurantSetting('restaurant_study_delay_seconds', 400), /0–300/);
+    assert.throws(() => cfg.normalizeRestaurantSetting('restaurant_quiet_start', '25:99'), /HH:mm/);
+
+    // 静默时段 getPatrolStatus 正确反映自家与好友静默状态
+    const store = require('../dist/models/store');
+    const prevGetAuto = store.getAutomation;
+    try {
+        store.getAutomation = () => ({
+            ...cfg.RESTAURANT_AUTOMATION_DEFAULTS,
+            restaurant_auto_orders: true,
+            restaurant_auto_study: true,
+            restaurant_quiet_enabled: true,
+            restaurant_quiet_start: '00:00',
+            restaurant_quiet_end: '00:00', // 起止相同=全天静默
+            restaurant_quiet_continue_own: true,
+        });
+        delete require.cache[require.resolve('../dist/services/restaurant/automation')];
+        const rstAuto = require('../dist/services/restaurant/automation');
+        const st1 = rstAuto.getPatrolStatus(0);
+        assert.equal(st1.ownQuiet, false);
+        assert.equal(st1.friendQuiet, true);
+        assert.ok(typeof st1.ownRemainSec === 'number');
+        assert.equal(st1.friendRemainSec, null);
+
+        store.getAutomation = () => ({
+            ...cfg.RESTAURANT_AUTOMATION_DEFAULTS,
+            restaurant_auto_orders: true,
+            restaurant_auto_study: true,
+            restaurant_quiet_enabled: true,
+            restaurant_quiet_start: '00:00',
+            restaurant_quiet_end: '00:00',
+            restaurant_quiet_continue_own: false,
+        });
+        delete require.cache[require.resolve('../dist/services/restaurant/automation')];
+        const rstAuto2 = require('../dist/services/restaurant/automation');
+        const st2 = rstAuto2.getPatrolStatus(0);
+        assert.equal(st2.ownQuiet, true);
+        assert.equal(st2.friendQuiet, true);
+        assert.equal(st2.ownRemainSec, null);
+    } finally {
+        store.getAutomation = prevGetAuto;
+        delete require.cache[require.resolve('../dist/services/restaurant/automation')];
+    }
+});
+
+test('好友餐厅偷师与互动先通过 VisitService.EnterScene 进入场景 3，结束后总是 LeaveScene 离开', async () => {
+    const network = require('../dist/utils/network');
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+
+    const prevSend = network.sendMsgAsync;
+    const calls = [];
+    try {
+        network.sendMsgAsync = async (service, method, body) => {
+            calls.push(`${service}.${method}`);
+            if (method === 'EnterScene') {
+                const req = types.RstEnterSceneRequest.decode(body);
+                assert.equal(Number(req.host_gid), 556677);
+                assert.equal(Number(req.global_scene_id), 3);
+                assert.equal(Number(req.reason), 2);
+                return { body: types.RstEnterSceneReply.encode({ global_scene_id: 3 }).finish() };
+            }
+            if (method === 'GetStudyCandidates') {
+                return { body: types.RstGetStudyCandidatesReply.encode({ candidates: [] }).finish() };
+            }
+            if (method === 'LeaveScene') {
+                const req = types.RstLeaveSceneRequest.decode(body);
+                assert.equal(Number(req.host_gid), 556677);
+                assert.equal(Number(req.global_scene_id), 3);
+                return { body: types.RstLeaveSceneReply.encode({}).finish() };
+            }
+            throw new Error(`unexpected ${service}.${method}`);
+        };
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        const actions = require('../dist/services/restaurant/actions');
+        const reply = await actions.execute('getStudyCandidates', { hostGid: 556677, hostType: 0 });
+        assert.deepEqual(reply.candidates, []);
+        assert.deepEqual(calls, [
+            'gamepb.visitpb.VisitService.EnterScene',
+            'gamepb.restaurantpb.RestaurantStudyService.GetStudyCandidates',
+            'gamepb.visitpb.VisitService.LeaveScene',
+        ]);
+    } finally {
+        network.sendMsgAsync = prevSend;
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+    }
+});
+
+test('餐厅仓库通过 ItemService.GetBag(global_scene_id=3) 读取全部实体道具、格子上限与可用状态', async () => {
+    const network = require('../dist/utils/network');
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+
+    const prevSend = network.sendMsgAsync;
+    try {
+        network.sendMsgAsync = async (service, method, body) => {
+            assert.equal(service, 'gamepb.itempb.ItemService');
+            assert.equal(method, 'GetBag');
+            const req = types.RstGetBagRequest.decode(body);
+            assert.equal(Number(req.global_scene_id), 3);
+            return {
+                body: types.RstGetBagReply.encode({
+                    global_scene_id: 3,
+                    max_grid_num: 210,
+                    curr_grid_num: 4,
+                    physical_items: [
+                        { id: 80041, count: 124 },
+                        { id: 390001, count: 10 },
+                        { id: 6021, count: 2 },
+                        { id: 390003, count: 2 },
+                    ],
+                }).finish(),
+            };
+        };
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        const rstService = require('../dist/services/restaurant/service');
+        const bag = await rstService.getRestaurantBagData();
+        assert.equal(bag.capacity, 210);
+        assert.equal(bag.usedSlots, 4);
+        assert.equal(bag.items.length, 4);
+        const takeout = bag.items.find(x => x.itemId === 80041);
+        const trash = bag.items.find(x => x.itemId === 390001);
+        const flower = bag.items.find(x => x.itemId === 6021);
+        const phone = bag.items.find(x => x.itemId === 390003);
+        assert.equal(takeout.count, 124);
+        assert.equal(takeout.canUse, true);
+        assert.equal(takeout.effect, '餐厅外卖');
+        assert.equal(trash.canUse, false);
+        assert.equal(flower.canUse, true);
+        assert.equal(phone.canUse, false);
+    } finally {
+        network.sendMsgAsync = prevSend;
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+    }
+});
+
+test('餐厅货币总览从场景 3 背包读取美食金币(1034)、厨神券(1036)、钻石(1004)与时钟(1035)，不混入农场点券/金豆豆', async () => {
+    const network = require('../dist/utils/network');
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+
+    const prevSend = network.sendMsgAsync;
+    try {
+        network.sendMsgAsync = async (service, method) => {
+            assert.equal(service, 'gamepb.itempb.ItemService');
+            assert.equal(method, 'GetBag');
+            return {
+                body: types.RstGetBagReply.encode({
+                    global_scene_id: 3,
+                    max_grid_num: 210,
+                    curr_grid_num: 4,
+                    virtual_items: [
+                        { id: 1034, count: 59944 },
+                        { id: 1036, count: 356 },
+                        { id: 1004, count: 12 },
+                        { id: 1035, count: 3600 },
+                    ],
+                    physical_items: [],
+                }).finish(),
+            };
+        };
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        const rstService = require('../dist/services/restaurant/service');
+        const currencies = await rstService.readRestaurantCurrencies();
+        assert.deepEqual(currencies, {
+            foodCoin: 59944,
+            chefTicket: 356,
+            diamond: 12,
+            clockSeconds: 3600,
+        });
+    } finally {
+        network.sendMsgAsync = prevSend;
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+    }
+});
+
+test('餐厅一键换肤必须先调用 PreviewSaveLayout 再调用 SaveLayout，且商城余额校验正确', async () => {
+    const network = require('../dist/utils/network');
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+
+    const prevSend = network.sendMsgAsync;
+    const calls = [];
+    try {
+        network.sendMsgAsync = async (service, method) => {
+            calls.push(`${service}.${method}`);
+            if (method === 'GetRestaurant') {
+                return { body: types.RstGetRestaurantReply.encode({ restaurant: { layout: { layout_id: 1 } } }).finish() };
+            }
+            if (method === 'GetLayout') {
+                return {
+                    body: types.RstGetLayoutReply.encode({
+                        layout: {
+                            layout_id: 1,
+                            name: '默认方案',
+                            furnitures: [{
+                                instance_id: 101,
+                                item_id: 18010001,
+                                placement: { zone_id: 102, position_x: 5, position_y: 5, direction: 2 },
+                                skin: { skin_id: 180100010001 },
+                            }],
+                        },
+                    }).finish(),
+                };
+            }
+            if (method === 'GetBuildInventory') {
+                return {
+                    body: types.RstGetBuildInventoryReply.encode({
+                        skin_ids: [180100010001, 180100010009],
+                    }).finish(),
+                };
+            }
+            if (method === 'PreviewSaveLayout') {
+                return { body: types.RstPreviewSaveLayoutReply.encode({}).finish() };
+            }
+            if (method === 'SaveLayout') {
+                return { body: types.RstSaveLayoutReply.encode({}).finish() };
+            }
+            throw new Error(`unexpected ${service}.${method}`);
+        };
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        const actions = require('../dist/services/restaurant/actions');
+        const res = await actions.execute('autoEquipBestSkins');
+        assert.equal(res.updatedCount, 1);
+        assert.equal(res.scoreGain, 350);
+        const previewIdx = calls.indexOf('gamepb.restaurantpb.RestaurantBuildService.PreviewSaveLayout');
+        const saveIdx = calls.indexOf('gamepb.restaurantpb.RestaurantBuildService.SaveLayout');
+        assert.ok(previewIdx > 0 && saveIdx === previewIdx + 1, 'SaveLayout 前必须先 PreviewSaveLayout');
+    } finally {
+        network.sendMsgAsync = prevSend;
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+    }
+
+    const mall = require('../dist/services/restaurant/mall');
+    const balances = new Map([[1036, 100], [1004, 0]]);
+    const affordable = mall.mapMallProduct({
+        goods_id: 1, name: '10份小份外卖', price: { id: 1036, count: 84 }, is_free: false, is_available: false,
+    }, 9, balances);
+    assert.equal(affordable.isAvailable, true);
+    assert.equal(affordable.price.name, '厨神券');
+    const poor = mall.mapMallProduct({
+        goods_id: 2, name: '钻石商品', price: { id: 1004, count: 10 }, is_free: false, is_available: false,
+    }, 9, balances);
+    assert.equal(poor.isAvailable, false);
+    assert.equal(poor.unavailableReason, '余额不足');
 });

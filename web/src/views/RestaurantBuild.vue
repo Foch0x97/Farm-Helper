@@ -149,8 +149,9 @@ const groupedInventoryFurnitures = computed(() => {
   return [...map.values()]
 })
 
+const PLACEABLE_FURNITURE_TYPES = new Set(['桌椅', '灶台', '出餐台', '学艺台'])
 const idleTableCount = computed(() =>
-  groupedInventoryFurnitures.value.filter(item => item.type === '桌椅').reduce((sum, item) => sum + item.count, 0),
+  groupedInventoryFurnitures.value.filter(item => PLACEABLE_FURNITURE_TYPES.has(item.type)).reduce((sum, item) => sum + item.count, 0),
 )
 
 const unifiedLayoutCards = computed(() => {
@@ -207,7 +208,7 @@ function formatCostText(raw?: string) {
       const cnt = Number(cntStr)
       if (!id || !cnt)
         return seg
-      const name = id === 1034 ? '美食金币' : id === 1001 ? '金币' : id === 1002 ? '点券' : id === 1004 ? '钻石' : id === 1005 ? '金豆豆' : `道具 #${id}`
+      const name = id === 1034 ? '美食金币' : id === 1036 ? '厨神券' : id === 1035 ? '时钟' : id === 1004 ? '钻石' : `道具 #${id}`
       return `${name} ×${cnt.toLocaleString('zh-CN')}`
     })
     .join('、')
@@ -218,7 +219,7 @@ function formatCostItems(items?: any[]) {
     return '免费 / 满足条件解锁'
   return items.map((c) => {
     const id = Number(c.id)
-    const name = id === 1034 ? '美食金币' : id === 1001 ? '金币' : id === 1002 ? '点券' : id === 1005 ? '金豆豆' : `道具 #${id}`
+    const name = id === 1034 ? '美食金币' : id === 1036 ? '厨神券' : id === 1035 ? '时钟' : id === 1004 ? '钻石' : `道具 #${id}`
     return `${name} ×${Number(c.count || 0).toLocaleString('zh-CN')}`
   }).join('、')
 }
@@ -419,18 +420,13 @@ async function confirmRename() {
                 </template>
               </p>
             </div>
-            <div class="rst-actions">
-              <BaseButton variant="secondary" size="sm" :disabled="busy || inventorySkinCount === 0" @click="equipBestSkins">
-                一键换最高分皮肤
+            <div v-if="nextExpansion" class="rst-actions">
+              <BaseButton variant="secondary" size="sm" :disabled="busy" @click="expand('x')">
+                横向扩建 (+{{ nextExpansion.size || 1 }})
               </BaseButton>
-              <template v-if="nextExpansion">
-                <BaseButton variant="secondary" size="sm" :disabled="busy" @click="expand('x')">
-                  横向扩建 (+{{ nextExpansion.size || 1 }})
-                </BaseButton>
-                <BaseButton variant="primary" size="sm" :disabled="busy" @click="expand('y')">
-                  纵向扩建 (+{{ nextExpansion.size || 1 }})
-                </BaseButton>
-              </template>
+              <BaseButton variant="primary" size="sm" :disabled="busy" @click="expand('y')">
+                纵向扩建 (+{{ nextExpansion.size || 1 }})
+              </BaseButton>
             </div>
           </header>
 
@@ -629,7 +625,7 @@ async function confirmRename() {
                 一键换最高分皮肤
               </BaseButton>
               <BaseButton v-if="idleTableCount > 0" variant="primary" size="sm" :disabled="busy" @click="placeIdleTables">
-                一键摆空闲桌椅 ({{ idleTableCount }})
+                一键摆空闲家具 ({{ idleTableCount }})
               </BaseButton>
             </div>
           </header>

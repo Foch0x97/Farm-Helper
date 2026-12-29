@@ -95,6 +95,37 @@ export function getRestaurantFurnitureUpgradeNeeds(type: string, level: number):
 export function getRestaurantFurnitureTypes(): string[] {
     return [...new Set(furniture.map(row => row.furniture_type))];
 }
+export const RESTAURANT_ITEM_NAMES: Record<number, string> = {
+    1004: '钻石',
+    1034: '美食金币',
+    1035: '时钟',
+    1036: '厨神券',
+    1104: '餐厅经验',
+    6020: '摸鱼牌',
+    6021: '大麦',
+    6022: '满堂红',
+    6023: '彩蝶迎宾',
+    80041: '小份外卖',
+    80042: '中份外卖',
+    80043: '大份外卖',
+    390001: '餐厅垃圾',
+    390002: '钱包',
+    390003: '手机',
+    390004: '名牌手表',
+    390005: '大钻戒',
+    390006: '头等彩票',
+};
+
+export function getRestaurantItemName(id: number, fallback?: string): string {
+    const numId = Number(id);
+    if (RESTAURANT_ITEM_NAMES[numId]) return RESTAURANT_ITEM_NAMES[numId];
+    const ing = getRestaurantIngredient(numId);
+    if (ing?.name) return ing.name;
+    const furn = furnitureMap.get(numId);
+    if (furn?.furniture_type) return furn.furniture_type;
+    return fallback || (numId ? `物品 #${numId}` : '免费');
+}
+
 export function getRestaurantCookAndWaiterNames(id: number): string {
     return getRestaurantCook(id)?.name || getRestaurantWaiter(id)?.name || getRestaurantGuard(id)?.name || `员工 #${id}`;
 }

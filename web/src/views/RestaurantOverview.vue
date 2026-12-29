@@ -129,9 +129,9 @@ const assetTiles = computed(() => {
   const c = overview.value?.currencies || {}
   return [
     { key: '1034', label: '美食金币', image: restaurantStore.currencyIcon(1034), value: currentAccountId.value ? formatCount(c.foodCoin) : '—' },
-    { key: '1002', label: '点券', image: restaurantStore.currencyIcon(1002), value: currentAccountId.value ? formatCount(c.coupon) : '—' },
-    { key: '1005', label: '金豆豆', image: restaurantStore.currencyIcon(1005), value: currentAccountId.value ? formatCount(c.goldBean) : '—' },
-    { key: '1001', label: '金币', image: restaurantStore.currencyIcon(1001), value: currentAccountId.value ? formatCount(c.gold) : '—' },
+    { key: '1036', label: '厨神券', image: restaurantStore.currencyIcon(1036), value: currentAccountId.value ? formatCount(c.chefTicket) : '—' },
+    { key: '1004', label: '钻石', image: restaurantStore.currencyIcon(1004), value: currentAccountId.value ? formatCount(c.diamond) : '—' },
+    { key: '1035', label: '时钟', image: restaurantStore.currencyIcon(1035), value: currentAccountId.value ? restaurantStore.formatClockDuration(c.clockSeconds) : '—' },
   ]
 })
 
@@ -586,7 +586,9 @@ onBeforeUnmount(() => {
             </footer>
           </section>
 
-          <RunLogPanel v-else-if="item.id === 'logs'" default-module="restaurant" />
+          <section v-else-if="item.id === 'logs'" class="ov-module ov-module--log" aria-label="运行日志">
+            <RunLogPanel default-module="restaurant" :max-logs="200" />
+          </section>
 
           <section v-else-if="item.id === 'accounts'" class="ov-module rst-mod">
             <header class="rst-mod__head">

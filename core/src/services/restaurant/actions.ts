@@ -1,7 +1,7 @@
 import { recordAccountReceipt } from '../account-ledger';
 export {};
 
-const { rpc, rpcActivity, inScene } = require('./transport');
+const { rpc, rpcActivity, inScene, withFriendRestaurant } = require('./transport');
 const { types } = require('../../utils/proto');
 const { getServerTimeSec, log, toNum } = require('../../utils/utils');
 const { getUserState, sendMsgAsync } = require('../../utils/network');
@@ -56,6 +56,8 @@ async function autoEquipBestSkins(): Promise<{ updatedCount: number; scoreGain: 
         }
     }
     if (!updated.length) return { updatedCount: 0, scoreGain: 0 };
+    // 服务端要求先预览再保存，直接调用 SaveLayout 会报 1054410（缺少有效预览或版本不匹配）
+    await rpc('previewSaveLayout', { layout_id: layoutId, change: { updated } });
     await rpc('saveLayout', { layout_id: layoutId, change: { updated }, name: String(layout.name || '') }, true);
     return { updatedCount: updated.length, scoreGain };
 }
@@ -70,21 +72,27 @@ async function autoPlaceTables(): Promise<{ placedCount: number; message?: strin
     if (!layout || !invReply) return { placedCount: 0, message: '未读取到布局与家具库存' };
 
     const invFurnitures = Array.isArray(invReply.furnitures) ? invReply.furnitures : [];
-    const idleTables = invFurnitures.filter((f: any) => cfg.getRestaurantFurniture(toNum(f?.item_id))?.furniture_type === '桌椅');
-    if (!idleTables.length) return { placedCount: 0, message: '仓库中没有空闲桌椅' };
-
+    const PLACEABLE_TYPES = ['桌椅', '灶台', '出餐台', '学艺台'];
+    const FALLBACK_ZONE: Record<string, number> = { 桌椅: 102, 灶台: 101, 出餐台: 103, 学艺台: 107 };
+    const typeNameById = cfg.FURNITURE_TYPE_NAMES || {};
+    const typeIdByName: Record<string, number> = {};
+    for (const key of Object.keys(typeNameById)) typeIdByName[String(typeNameById[key])] = Number(key);
+    const limitByType = (typeId: number): number => {
+        const raw = invReply?.limit_by_furniture_type;
+        if (!raw) return 0;
+        if (raw[typeId] !== undefined) return toNum(raw[typeId]);
+        if (raw[String(typeId)] !== undefined) return toNum(raw[String(typeId)]);
+        for (const key of Object.keys(raw)) {
+            if (toNum(key) === typeId) return toNum(raw[key]);
+        }
+        return 0;
+    };
     const placedFurnitures = Array.isArray(layout.furnitures) ? layout.furnitures : [];
-    const placedTables = placedFurnitures.filter((f: any) => cfg.getRestaurantFurniture(toNum(f?.item_id))?.furniture_type === '桌椅');
-    const tableLimit = toNum(invReply?.limit_by_furniture_type?.[1]);
-    if (tableLimit > 0 && placedTables.length >= tableLimit) {
-        return { placedCount: 0, message: `桌椅摆放数量已达当前上限（${placedTables.length}/${tableLimit}）` };
-    }
-
-    const refTable = placedTables[0];
-    const zoneId = toNum(refTable?.placement?.zone_id) || 1;
-    const direction = toNum(refTable?.placement?.direction) || 1;
-    const maxX = Math.max(10, toNum(restaurant?.expansion?.x) || toNum(layoutReply?.expansion?.x) || 14);
-    const maxY = Math.max(10, toNum(restaurant?.expansion?.y) || toNum(layoutReply?.expansion?.y) || 14);
+    const idle = invFurnitures.filter((f: any) => {
+        const meta = cfg.getRestaurantFurniture(toNum(f?.item_id));
+        return !!meta && PLACEABLE_TYPES.includes(meta.furniture_type);
+    });
+    if (!idle.length) return { placedCount: 0, message: '仓库中没有可自动摆放的功能家具' };
 
     const occupied = new Set<string>();
     const markOccupied = (fx: number, fy: number, w: number, h: number) => {
@@ -96,50 +104,153 @@ async function autoPlaceTables(): Promise<{ placedCount: number; message?: strin
     };
     for (const f of placedFurnitures) {
         const p = f?.placement;
-        if (!p || (zoneId && toNum(p.zone_id) && toNum(p.zone_id) !== zoneId)) continue;
+        if (!p) continue;
         const meta = cfg.getRestaurantFurniture(toNum(f.item_id));
         const w = toNum(meta?.grid_size?.width) || 1;
         const h = toNum(meta?.grid_size?.height) || 1;
         markOccupied(toNum(p.position_x), toNum(p.position_y), w, h);
     }
 
-    const maxPlace = tableLimit > 0 ? Math.min(idleTables.length, tableLimit - placedTables.length) : idleTables.length;
+    // 优先只在地面铺装区域内找空位：cell_id 编码为 y*10000 + x
+    const covers = Array.isArray(layout.covers) ? layout.covers : [];
+    let floorCells: Array<{ x: number; y: number }> = [];
+    let floorCellSet = new Set<string>();
+    for (const cover of covers) {
+        const ids = Array.isArray(cover?.cell_ids) ? cover.cell_ids : [];
+        const cells: Array<{ x: number; y: number }> = [];
+        const set = new Set<string>();
+        for (const raw of ids) {
+            const cell = toNum(raw);
+            if (cell <= 0) continue;
+            const x = cell % 10000;
+            const y = Math.floor(cell / 10000);
+            cells.push({ x, y });
+            set.add(`${x},${y}`);
+        }
+        if (cells.length > floorCells.length) {
+            floorCells = cells;
+            floorCellSet = set;
+        }
+    }
+    const useFloorCells = floorCells.length > 0;
+    const maxX = Math.max(10, toNum(restaurant?.expansion?.x) || toNum(layoutReply?.expansion?.x) || 14);
+    const maxY = Math.max(10, toNum(restaurant?.expansion?.y) || toNum(layoutReply?.expansion?.y) || 14);
+
     const added: any[] = [];
-    for (let idx = 0; idx < maxPlace; idx++) {
-        const table = idleTables[idx];
-        const meta = cfg.getRestaurantFurniture(toNum(table.item_id));
-        const w = toNum(meta?.grid_size?.width) || 1;
-        const h = toNum(meta?.grid_size?.height) || 2;
-        let chosen: any = null;
-        let attempts = 0;
-        for (let y = 2; y < maxY - h && !chosen && attempts < 24; y++) {
-            for (let x = 2; x < maxX - w && !chosen && attempts < 24; x++) {
-                let free = true;
-                for (let dx = 0; dx < w && free; dx++) {
-                    for (let dy = 0; dy < h && free; dy++) {
-                        if (occupied.has(`${x + dx},${y + dy}`)) free = false;
+    let lastPreviewError = '';
+    for (const type of PLACEABLE_TYPES) {
+        const idleOfType = idle.filter((f: any) => cfg.getRestaurantFurniture(toNum(f?.item_id))?.furniture_type === type);
+        if (!idleOfType.length) continue;
+        const placedOfType = placedFurnitures.filter((f: any) => cfg.getRestaurantFurniture(toNum(f?.item_id))?.furniture_type === type);
+        const template = placedOfType[0];
+        const zoneId = toNum(template?.placement?.zone_id) || FALLBACK_ZONE[type] || 0;
+        if (!zoneId) continue;
+        const direction = toNum(template?.placement?.direction) || (type === '桌椅' ? 2 : 1);
+        const limit = limitByType(typeIdByName[type] || 0);
+        if (limit > 0 && placedOfType.length >= limit) continue;
+        const maxPlace = Math.min(idleOfType.length, 3, limit > 0 ? Math.max(0, limit - placedOfType.length) : 3);
+
+        const candidates: Array<{ x: number; y: number }> = [];
+        const candidateKeys = new Set<string>();
+        const pushCandidate = (x: number, y: number) => {
+            if (x < 1 || y < 1 || x >= maxX || y >= maxY) return;
+            const key = `${x},${y}`;
+            if (candidateKeys.has(key)) return;
+            candidateKeys.add(key);
+            candidates.push({ x, y });
+        };
+        const tx = toNum(template?.placement?.position_x);
+        const ty = toNum(template?.placement?.position_y);
+        if (tx && ty) {
+            for (let radius = 1; radius <= 5; radius++) {
+                for (let dx = -radius; dx <= radius; dx++) {
+                    for (let dy = -radius; dy <= radius; dy++) {
+                        if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
+                        pushCandidate(tx + dx, ty + dy);
                     }
                 }
-                if (!free) continue;
+            }
+        }
+        if (useFloorCells) {
+            const sorted = [...floorCells].sort((a, b) => (a.y - b.y) || (a.x - b.x));
+            for (const cell of sorted) pushCandidate(cell.x, cell.y);
+        } else {
+            for (let y = 2; y < maxY; y++) for (let x = 2; x < maxX; x++) pushCandidate(x, y);
+        }
+
+        for (let idx = 0; idx < maxPlace; idx++) {
+            const furniture = idleOfType[idx];
+            const meta = cfg.getRestaurantFurniture(toNum(furniture.item_id));
+            const w = toNum(meta?.grid_size?.width) || 1;
+            const h = toNum(meta?.grid_size?.height) || 1;
+            let chosen: any = null;
+            let attempts = 0;
+            for (const pos of candidates) {
+                if (attempts >= 10 || chosen) break;
+                let fits = true;
+                for (let dx = 0; dx < w && fits; dx++) {
+                    for (let dy = 0; dy < h && fits; dy++) {
+                        const key = `${pos.x + dx},${pos.y + dy}`;
+                        if (occupied.has(key)) { fits = false; break; }
+                        if (useFloorCells && !floorCellSet.has(key)) { fits = false; break; }
+                    }
+                }
+                if (!fits) continue;
                 attempts++;
                 const candidate = {
-                    instance_id: toNum(table.instance_id),
-                    item_id: toNum(table.item_id),
-                    placement: { zone_id: zoneId, position_x: x, position_y: y, direction },
-                    skin: table.skin ? { skin_id: toNum(table.skin.skin_id) } : undefined,
+                    instance_id: toNum(furniture.instance_id),
+                    item_id: toNum(furniture.item_id),
+                    placement: { zone_id: zoneId, position_x: pos.x, position_y: pos.y, direction },
+                    skin: furniture.skin ? { skin_id: toNum(furniture.skin.skin_id) } : undefined,
                 };
                 try {
                     await rpc('previewSaveLayout', { layout_id: layoutId, change: { added: [...added, candidate] } });
                     chosen = candidate;
-                    markOccupied(x, y, w, h);
-                } catch {}
+                    markOccupied(pos.x, pos.y, w, h);
+                } catch (error: any) {
+                    lastPreviewError = String(error?.message || error || '');
+                    if (/1020002|网络繁忙/.test(lastPreviewError)) throw error;
+                }
             }
+            if (chosen) added.push(chosen);
+            else break;
         }
-        if (chosen) added.push(chosen);
     }
-    if (!added.length) return { placedCount: 0, message: '未找到可用的空闲摆放坐标，请先扩建餐厅或调整布局' };
+    if (!added.length) {
+        return { placedCount: 0, message: lastPreviewError ? `未找到合法的家具摆放坐标：${lastPreviewError}` : '未找到可用的空闲摆放坐标，请先扩建餐厅或调整布局' };
+    }
+    await rpc('previewSaveLayout', { layout_id: layoutId, change: { added } });
     await rpc('saveLayout', { layout_id: layoutId, change: { added }, name: String(layout.name || '') }, true);
     return { placedCount: added.length };
+}
+
+async function restockAllSlots(): Promise<{ restockedCount: number; failedCount: number }> {
+    const restReply = await rpc('getRestaurant');
+    const restaurant = restReply?.restaurant;
+    const slots = [
+        ...(restaurant?.dish_slots?.main_slot || []),
+        ...(restaurant?.dish_slots?.side_slot || []),
+    ];
+    let restockedCount = 0;
+    let failedCount = 0;
+    let lastError: any = null;
+    for (const slot of slots) {
+        if (!slot || slot.unlocked === false) continue;
+        const slotId = toNum(slot.slot_id);
+        const dishId = toNum(slot.dish_id);
+        const capacity = toNum(slot.capacity);
+        const remaining = toNum(slot.remaining);
+        if (!slotId || !dishId || capacity <= 0 || remaining >= capacity) continue;
+        try {
+            await rpc('restockDish', { slot: { slot_id: slotId, dish_id: dishId, count: capacity - remaining } }, true);
+            restockedCount++;
+        } catch (error) {
+            failedCount++;
+            lastError = error;
+        }
+    }
+    if (!restockedCount && lastError) throw lastError;
+    return { restockedCount, failedCount };
 }
 
 async function execute(action: string, input: any = {}): Promise<any> {
@@ -159,10 +270,10 @@ async function execute(action: string, input: any = {}): Promise<any> {
             return rpc('processOrders', { orders, checkout_order_ids, timestamp: toNum(data.timestamp) || getServerTimeSec() * 1000 }, true);
         }
         case 'restockDish': {
-            if (data.all) return rpc('restockDish', { all: {} }, true);
+            if (data.all) return restockAllSlots();
             return rpc('restockDish', { slot: { slot_id: toNum(data.slotId ?? data.slot_id), dish_id: toNum(data.dishId ?? data.dish_id), count: toNum(data.count) } }, true);
         }
-        case 'restockAll': return rpc('restockDish', { all: {} }, true);
+        case 'restockAll': return restockAllSlots();
         case 'researchRecipe': return rpc('researchRecipe', { dish_id: toNum(data.dishId ?? data.dish_id) }, true);
         case 'speedUpResearch': return rpc('speedUpRecipeResearch', { dish_id: toNum(data.dishId ?? data.dish_id), count: toNum(data.count) || 1 }, true);
         case 'selectCuisine': return rpc('selectCuisine', { cuisine_id: toNum(data.cuisineId ?? data.cuisine_id) }, true);
@@ -206,7 +317,11 @@ async function execute(action: string, input: any = {}): Promise<any> {
         case 'getEmploymentRecords': return rpc('getEmploymentRecords');
         case 'getStaffCandidates': return rpc('getStaffCandidates', { ark_sharer_gid: toNum(data.arkSharerGid ?? data.ark_sharer_gid), ark_token: String(data.arkToken || data.ark_token || '') });
         case 'getEmployOverview': return rpc('getEmployOverview');
-        case 'getVisitorView': return rpc('getRestaurantVisitorView', { host_gid: toNum(data.hostGid ?? data.host_gid), host_type: toNum(data.hostType ?? data.host_type) });
+        case 'getVisitorView': {
+            const hostGid = toNum(data.hostGid ?? data.host_gid);
+            const hostType = toNum(data.hostType ?? data.host_type);
+            return withFriendRestaurant(hostGid, hostType, () => rpc('getRestaurantVisitorView', { host_gid: hostGid, host_type: hostType }));
+        }
         case 'claimTasks': return require('./tasks').claimAll();
         case 'claimTask': return require('./tasks').claimOne(
             toNum(data.taskId ?? data.task_id),
@@ -214,6 +329,7 @@ async function execute(action: string, input: any = {}): Promise<any> {
             { desc: String(data.desc || ''), shareMultiple: toNum(data.shareMultiple ?? data.share_multiple) },
         );
         case 'claimDailyGift': return require('./mall').claimDailyGift();
+        case 'claimShareGift': return require('./mall').claimRestaurantShareGift(!!data.force);
         case 'buyMallGoods': return require('./mall').purchaseGoods(toNum(data.goodsId ?? data.goods_id), Math.max(1, toNum(data.count) || 1));
         case 'claimEventTask': {
             const reply = await executeActivity('Operate', { id: toNum(data.activityId ?? data.id), cmd: 82, task_claim: { task_id: toNum(data.taskId ?? data.task_id) } });
@@ -240,8 +356,16 @@ async function execute(action: string, input: any = {}): Promise<any> {
         }
         case 'autoEquipBestSkins': return autoEquipBestSkins();
         case 'autoPlaceTables': return autoPlaceTables();
-        case 'getStudyCandidates': return rpc('getStudyCandidates', { host_gid: toNum(data.hostGid ?? data.host_gid), host_type: toNum(data.hostType ?? data.host_type) });
-        case 'dispatchStudy': return rpc('dispatchStudy', { host_gid: toNum(data.hostGid ?? data.host_gid), dish_id: toNum(data.dishId ?? data.dish_id), host_type: toNum(data.hostType ?? data.host_type) }, true);
+        case 'getStudyCandidates': {
+            const hostGid = toNum(data.hostGid ?? data.host_gid);
+            const hostType = toNum(data.hostType ?? data.host_type);
+            return withFriendRestaurant(hostGid, hostType, () => rpc('getStudyCandidates', { host_gid: hostGid, host_type: hostType }));
+        }
+        case 'dispatchStudy': {
+            const hostGid = toNum(data.hostGid ?? data.host_gid);
+            const hostType = toNum(data.hostType ?? data.host_type);
+            return withFriendRestaurant(hostGid, hostType, () => rpc('dispatchStudy', { host_gid: hostGid, dish_id: toNum(data.dishId ?? data.dish_id), host_type: hostType }, true));
+        }
         case 'recallStudy': return rpc('recallStudy', { dispatch_id: toNum(data.dispatchId ?? data.dispatch_id) }, true);
         case 'payStudyTuition': return rpc('payStudyTuition', { dispatch_id: toNum(data.dispatchId ?? data.dispatch_id) }, true);
         case 'getStudyDispatches': return rpc('getStudyDispatches');
@@ -249,9 +373,23 @@ async function execute(action: string, input: any = {}): Promise<any> {
         case 'previewEvictLearner': return rpc('previewEvictLearner', { learner_gid: toNum(data.learnerGid ?? data.learner_gid), dispatch_id: toNum(data.dispatchId ?? data.dispatch_id) });
         case 'evictLearner': return rpc('evictLearner', { learner_gid: toNum(data.learnerGid ?? data.learner_gid), dispatch_id: toNum(data.dispatchId ?? data.dispatch_id), preview_token: String(data.previewToken || data.preview_token || '') }, true);
         case 'exposeLearner': return rpc('exposeLearner', { host_gid: toNum(data.hostGid ?? data.host_gid), learner_gid: toNum(data.learnerGid ?? data.learner_gid), dispatch_id: toNum(data.dispatchId ?? data.dispatch_id) }, true);
-        case 'cleanTrash': return rpc('cleanTrash', { host_gid: toNum(data.hostGid ?? data.host_gid), trash_ids: (data.trashIds || data.trash_ids || []).map(toNum) }, true);
+        case 'cleanTrash': {
+            const hostGid = toNum(data.hostGid ?? data.host_gid);
+            let trashIds = (data.trashIds || data.trash_ids || []).map(toNum).filter(Boolean);
+            return withFriendRestaurant(hostGid, 0, async () => {
+                if (hostGid > 0 && !trashIds.length) {
+                    const view = await rpc('getRestaurantVisitorView', { host_gid: hostGid, host_type: 0 });
+                    const trashes = view?.restaurant?.social?.trashes || [];
+                    trashIds = trashes.map((t: any) => toNum(t?.trash_id)).filter(Boolean);
+                }
+                return rpc('cleanTrash', { host_gid: hostGid, trash_ids: trashIds }, true);
+            });
+        }
         case 'cleanSocialItems': return rpc('cleanSocialItems', { instance_ids: (data.instanceIds || data.instance_ids || []).map(toNum) }, true);
-        case 'moochDish': return rpc('moochDish', { host_gid: toNum(data.hostGid ?? data.host_gid) }, true);
+        case 'moochDish': {
+            const hostGid = toNum(data.hostGid ?? data.host_gid);
+            return withFriendRestaurant(hostGid, 0, () => rpc('moochDish', { host_gid: hostGid }, true));
+        }
         case 'trustCheckStart': return rpc('trustCheckStart', { employment_id: toNum(data.employmentId ?? data.employment_id), option: toNum(data.option) }, true);
         case 'trustCheckDecide': return rpc('trustCheckDecide', { employment_id: toNum(data.employmentId ?? data.employment_id), check_id: toNum(data.checkId ?? data.check_id), option: toNum(data.option) }, true);
         case 'trustCheckMarkViewed': return rpc('trustCheckMarkViewed', { employment_id: toNum(data.employmentId ?? data.employment_id), check_id: toNum(data.checkId ?? data.check_id) }, true);
@@ -316,6 +454,7 @@ const MANUAL_LOG_META: Record<string, { label: string; event: string }> = {
     trustCheckStart: { label: '发起兼职互动', event: 'restaurant_staff' },
     trustCheckDecide: { label: '处理兼职互动', event: 'restaurant_staff' },
     buyMallGoods: { label: '餐厅商城购买', event: 'restaurant_daily_gift' },
+    claimShareGift: { label: '领取餐厅分享礼包', event: 'restaurant_daily_share' },
     claimEventTask: { label: '领取餐厅活动任务', event: 'restaurant_event' },
     claimEventTier: { label: '领取餐厅活动档位', event: 'restaurant_event' },
     claimGrowthFundTier: { label: '领取爆单计划奖励', event: 'restaurant_event' },
@@ -339,7 +478,7 @@ async function manual(action: string, input: any = {}): Promise<any> {
         const extra = action === 'autoEquipBestSkins' && plain?.updatedCount !== undefined
             ? `（更新 ${toNum(plain.updatedCount)} 件）`
             : action === 'autoPlaceTables' && plain?.placedCount !== undefined
-                ? `（摆放 ${toNum(plain.placedCount)} 张）`
+                ? `（摆放 ${toNum(plain.placedCount)} 件）`
                 : action === 'useItem' && plain?.metadata?.name
                     ? `（${plain.metadata.name} ×${Math.max(1, toNum(input?.count) || 1)}）`
                     : '';

@@ -63,7 +63,68 @@ const records = computed<any[]>(() => data.value?.records || [])
 const hostLearners = computed<any[]>(() => data.value?.hostLearners?.learners || [])
 const dailyTuitionEarned = computed(() => Number(data.value?.hostLearners?.daily_tuition_earned?.count || 0))
 const dailyTuitionCap = computed(() => Number(data.value?.hostLearners?.daily_tuition_cap?.count || 0))
-const dishNameMap = computed(() => new Map((data.value?.dishes || []).map((d: any) => [Number(d.dishId), String(d.name || `菜品 #${d.dishId}`)])))
+const dishMetaMap = computed(() => {
+  const map = new Map<number, { name: string, cuisineName: string, type: string, level: number }>()
+  const staticDishes = restaurantStore.catalog?.dishes
+  if (staticDishes) {
+    for (const [id, d] of staticDishes.entries()) {
+      map.set(Number(id), {
+        name: String(d.name || `菜品 #${id}`),
+        cuisineName: String(d.cuisineName || ''),
+        type: String(d.type || ''),
+        level: Number(d.level || 0),
+      })
+    }
+  }
+  for (const d of data.value?.dishes || []) {
+    const id = Number(d.dishId)
+    const prev = map.get(id)
+    map.set(id, {
+      name: String(d.name || prev?.name || `菜品 #${id}`),
+      cuisineName: String(d.cuisineName || prev?.cuisineName || ''),
+      type: String(d.type || prev?.type || ''),
+      level: Number(d.level || prev?.level || 0),
+    })
+  }
+  return map
+})
+
+function dishMeta(dishId: unknown) {
+  const id = Number(dishId)
+  return dishMetaMap.value.get(id) || { name: `菜品 #${id}`, cuisineName: '', type: '', level: 0 }
+}
+
+function dishBriefTag(dishId: unknown) {
+  const m = dishMeta(dishId)
+  return [m.level > 0 ? `Lv.${m.level}` : '', m.cuisineName, m.type].filter(Boolean).join(' · ')
+}
+
+function formatStudyDuration(sec: unknown) {
+  const total = Math.max(0, Math.round(Number(sec) || 0))
+  if (total <= 0)
+    return ''
+  if (total < 60)
+    return `${total}秒`
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  if (h > 0)
+    return m > 0 ? `${h}小时${m}分` : `${h}小时`
+  return `${m}分钟`
+}
+
+const sortedStudyCandidates = computed(() =>
+  [...studyCandidates.value].sort((a, b) => {
+    const aFull = Number(a.proficiency_cap || 0) > 0 && Number(a.total_proficiency || 0) >= Number(a.proficiency_cap || 0) ? 1 : 0
+    const bFull = Number(b.proficiency_cap || 0) > 0 && Number(b.total_proficiency || 0) >= Number(b.proficiency_cap || 0) ? 1 : 0
+    if (aFull !== bFull)
+      return aFull - bFull
+    const aLv = dishMeta(a.dish_id).level
+    const bLv = dishMeta(b.dish_id).level
+    if (aLv !== bLv)
+      return bLv - aLv
+    return Number(b.proficiency_cap || 0) - Number(a.proficiency_cap || 0)
+  }),
+)
 
 const filteredFriends = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
@@ -132,7 +193,7 @@ async function dispatchStudy(candidate: any) {
   const dishId = Number(candidate.dish_id)
   const res = await restaurantStore.runAction(id, 'dispatchStudy', { hostGid: Number(friend.gid), dishId, hostType: 0 }, ['study', 'overview'])
   if (res.ok) {
-    toast.success(`已派遣偷师「${dishNameMap.value.get(dishId) || `菜品 #${dishId}`}」`)
+    toast.success(`已派遣偷师「${dishMeta(dishId).name}」`)
     studyModalFriend.value = null
   }
   else {
@@ -323,7 +384,10 @@ async function evictLearner(learner: any) {
             <article v-for="rec in records" :key="rec.dispatch_id" class="rst-row">
               <div class="min-w-0 flex-1">
                 <div class="rst-sub-card__top">
-                  <strong>{{ dishNameMap.get(Number(rec.dish_id)) || `菜品 #${rec.dish_id}` }}</strong>
+                  <div class="min-w-0 flex flex-wrap items-center gap-1.5">
+                    <strong>{{ dishMeta(rec.dish_id).name }}</strong>
+                    <span v-if="dishBriefTag(rec.dish_id)" class="rst-muted">{{ dishBriefTag(rec.dish_id) }}</span>
+                  </div>
                   <span class="rst-pill">{{ studyStateLabel(Number(rec.state)) }}</span>
                 </div>
                 <p class="rst-muted mt-1">
@@ -358,7 +422,7 @@ async function evictLearner(learner: any) {
               <div class="min-w-0 flex-1">
                 <strong>{{ learner.profile?.name || `访客 #${learner.learner_gid || learner.profile?.gid}` }}</strong>
                 <p class="rst-muted">
-                  正在偷师：{{ dishNameMap.get(Number(learner.dish_id)) || `菜品 #${learner.dish_id}` }}
+                  正在偷师：{{ dishMeta(learner.dish_id).name }}<template v-if="dishBriefTag(learner.dish_id)">（{{ dishBriefTag(learner.dish_id) }}）</template>
                 </p>
               </div>
               <div class="rst-actions">
@@ -383,7 +447,7 @@ async function evictLearner(learner: any) {
         <EmptyState v-else-if="!studyCandidates.length" title="暂无可偷师菜品" description="该好友当前没有可学习的菜谱" icon="i-carbon-book" />
         <div v-else class="rst-cand-list">
           <button
-            v-for="cand in studyCandidates"
+            v-for="cand in sortedStudyCandidates"
             :key="cand.dish_id"
             type="button"
             class="rst-cand-row"
@@ -394,13 +458,26 @@ async function evictLearner(learner: any) {
               v-if="restaurantStore.dishIcon(Number(cand.dish_id))"
               :src="restaurantStore.dishIcon(Number(cand.dish_id))"
               alt=""
-              width="32"
-              height="32"
+              width="36"
+              height="36"
               class="rst-dish-icon"
             >
             <div class="min-w-0 flex-1 text-left">
-              <strong class="block truncate">{{ dishNameMap.get(Number(cand.dish_id)) || `菜品 #${cand.dish_id}` }}</strong>
-              <span class="rst-muted">熟练度 {{ cand.total_proficiency || 0 }} / {{ cand.proficiency_cap || 0 }}</span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <strong class="truncate">{{ dishMeta(cand.dish_id).name }}</strong>
+                <span v-if="dishMeta(cand.dish_id).level > 0" class="rst-pill">Lv.{{ dishMeta(cand.dish_id).level }}</span>
+                <span v-if="dishMeta(cand.dish_id).cuisineName" class="rst-pill">{{ dishMeta(cand.dish_id).cuisineName }}</span>
+                <span v-if="dishMeta(cand.dish_id).type" class="rst-muted">{{ dishMeta(cand.dish_id).type }}</span>
+              </div>
+              <span class="rst-muted mt-0.5 block">
+                熟练度 {{ cand.total_proficiency || 0 }} / {{ cand.proficiency_cap || 0 }}
+                <template v-if="Number(cand.preview?.plan_study_sec || 0) > 0">
+                  · 预计 {{ formatStudyDuration(cand.preview.plan_study_sec) }}
+                </template>
+                <template v-if="Number(cand.preview?.max_tuition?.count || 0) > 0">
+                  · 学费上限 {{ Number(cand.preview.max_tuition.count).toLocaleString('zh-CN') }} 美食金币
+                </template>
+              </span>
             </div>
             <span class="rst-pill">派遣偷师</span>
           </button>

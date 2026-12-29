@@ -34,9 +34,10 @@ const CURRENCY_LABELS: Record<number, string> = {
     1002: '点券',
     1004: '钻石',
     1005: '金豆豆',
+    1007: '金券',
+    1008: '松果',
     1034: '美食金币',
-    1035: '厨神券',
-    7002: '金券',
+    1036: '厨神券',
 };
 
 const TRACKED_CURRENCY_IDS = new Set<number>(Object.keys(CURRENCY_LABELS).map(Number));

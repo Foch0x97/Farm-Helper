@@ -226,6 +226,12 @@ const taskGroups = computed(() => {
 
 const freeDailyGifts = computed<any[]>(() => tasksData.value?.freeDailyGifts || [])
 const usableItems = computed<any[]>(() => itemsData.value?.items || [])
+const bagCapacity = computed(() => Number(itemsData.value?.capacity || 0))
+const bagUsedSlots = computed(() => Number(itemsData.value?.usedSlots ?? usableItems.value.length))
+
+function itemDesc(item: any) {
+  return String(item?.desc || restaurantStore.catalog?.props.get(Number(item?.itemId))?.desc || '')
+}
 
 function canClaimTask(task: any) {
   return !!task.is_unlocked && !task.is_claimed && Number(task.total_progress) > 0 && Number(task.progress) >= Number(task.total_progress)
@@ -271,12 +277,27 @@ async function claimDailyGift() {
     toast.error(res.error || '领取失败')
 }
 
+async function claimShareGift() {
+  const id = String(currentAccountId.value || '')
+  if (!id)
+    return
+  const res = await restaurantStore.runAction(id, 'claimShareGift', { force: true }, ['tasks', 'overview'])
+  if (res.ok) {
+    const n = Number(res.data || 0)
+    toast.success(n > 0 ? `已领取 ${n} 项餐厅分享礼包` : '今日分享礼包已领取或暂不可用')
+  }
+  else {
+    toast.error(res.error || '领取分享礼包失败')
+  }
+}
+
 async function useItem(item: any, count: number) {
   const id = String(currentAccountId.value || '')
   if (!id)
     return
   const res = await restaurantStore.runAction(id, 'useItem', {
     itemId: Number(item.itemId),
+    uid: Number(item.uid || 0),
     count,
     useConfigId: Number(item.useId || 0),
   }, ['items', 'overview'])
@@ -495,14 +516,19 @@ function slotPct(slot: any) {
         <section class="farm-card rst-panel">
           <header class="rst-panel__head">
             <div>
-              <h3>每日免费礼包</h3>
+              <h3>每日免费礼包与分享福利</h3>
               <p class="rst-muted">
-                餐厅商城每日可免费领取的福利礼包
+                餐厅商城每日可免费领取的福利礼包与每日分享礼包
               </p>
             </div>
-            <BaseButton variant="primary" size="sm" :disabled="busy || !freeDailyGifts.length" @click="claimDailyGift">
-              {{ freeDailyGifts.length ? `一键领取 (${freeDailyGifts.length})` : '今日已领完' }}
-            </BaseButton>
+            <div class="rst-banner__actions">
+              <BaseButton variant="secondary" size="sm" :disabled="busy" @click="claimShareGift">
+                领取分享礼包
+              </BaseButton>
+              <BaseButton variant="primary" size="sm" :disabled="busy || !freeDailyGifts.length" @click="claimDailyGift">
+                {{ freeDailyGifts.length ? `一键领取 (${freeDailyGifts.length})` : '今日已领完' }}
+              </BaseButton>
+            </div>
           </header>
           <div v-if="freeDailyGifts.length" class="rst-inline-chips">
             <span v-for="gift in freeDailyGifts" :key="gift.goodsId" class="rst-pill">{{ gift.name }}</span>
@@ -566,15 +592,17 @@ function slotPct(slot: any) {
         <section class="farm-card rst-panel">
           <header class="rst-panel__head">
             <div>
-              <h3>餐厅可用道具</h3>
+              <h3>餐厅仓库</h3>
               <p class="rst-muted">
-                背包中可在餐厅场景使用的外卖包与互动道具
+                餐厅专属仓库中的外卖包、互动道具与拾取物品
               </p>
             </div>
-            <span class="rst-muted">共 {{ usableItems.length }} 种</span>
+            <span class="rst-muted">
+              <template v-if="bagCapacity > 0">格子 {{ bagUsedSlots }} / {{ bagCapacity }} · </template>共 {{ usableItems.length }} 种
+            </span>
           </header>
 
-          <EmptyState v-if="!usableItems.length" title="暂无可用餐厅道具" description="获得外卖道具或餐厅活动物品后会显示在这里" icon="i-carbon-box" />
+          <EmptyState v-if="!usableItems.length" title="餐厅仓库暂无物品" description="获得外卖道具、互动道具或清理垃圾拾取物品后会显示在这里" icon="i-carbon-box" />
           <div v-else class="rst-item-grid">
             <article v-for="item in usableItems" :key="item.itemId" class="rst-item-card">
               <div class="rst-item-card__top">
@@ -582,22 +610,28 @@ function slotPct(slot: any) {
                   v-if="restaurantStore.itemIcon(item.itemId, item.image)"
                   :src="restaurantStore.itemIcon(item.itemId, item.image)"
                   alt=""
-                  width="36"
-                  height="36"
+                  width="40"
+                  height="40"
                   class="rst-dish-icon"
                 >
                 <div class="min-w-0 flex-1">
                   <strong class="block truncate">{{ item.name }}</strong>
-                  <span class="rst-muted">{{ item.effect || '餐厅道具' }} · 持有 {{ item.count }}</span>
+                  <span class="rst-muted">{{ item.effect || (item.scene || '餐厅物品') }} · 持有 {{ item.count }}</span>
                 </div>
               </div>
-              <div class="rst-slot-card__actions">
+              <p v-if="itemDesc(item)" class="m-0 text-xs text-[var(--ui-muted)]">
+                {{ itemDesc(item) }}
+              </p>
+              <div v-if="item.canUse !== false && item.useId > 0" class="rst-slot-card__actions">
                 <BaseButton variant="secondary" size="sm" :disabled="busy || item.count <= 0" @click="useItem(item, 1)">
                   使用 1 个
                 </BaseButton>
                 <BaseButton v-if="item.count > 1" variant="primary" size="sm" :disabled="busy" @click="useItem(item, item.count)">
                   全部使用 ({{ item.count }})
                 </BaseButton>
+              </div>
+              <div v-else class="rst-slot-card__actions">
+                <span class="rst-pill">{{ item.scene ? `${item.scene}使用` : '仓库物品' }}</span>
               </div>
             </article>
           </div>

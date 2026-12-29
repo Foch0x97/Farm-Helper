@@ -50,8 +50,8 @@ test('餐厅独立空间承载全部实服玩法与离线图鉴，农场图鉴�
 
   const panel = read('src/components/RestaurantCatalogPanel.vue')
   assert.match(panel, /\/restaurant\/restaurant\.json/)
-  assert.match(panel, /离线图鉴/)
-  assert.doesNotMatch(panel, /实服|协议|等待适配/)
+  assert.match(panel, /餐厅图鉴/)
+  assert.doesNotMatch(panel, /离线图鉴 · 8 菜系全量收录|实服|协议|等待适配/)
 
   const settingsView = read('src/views/Settings.vue')
   assert.match(settingsView, /RestaurantSettingsForm/)
@@ -73,6 +73,10 @@ test('餐厅独立空间承载全部实服玩法与离线图鉴，农场图鉴�
   assert.equal(data.dishes.length, 450)
   assert.equal(data.ingredients.length, 78)
   assert.equal(data.levels.length, 100)
+  for (const ing of data.ingredients) {
+    assert.ok(ing.icon && fs.existsSync(path.join(webRoot, 'public', ing.icon)), `缺少食材图标: ${ing.id} ${ing.name}`)
+    assert.ok(!ing.missingImage, `食材不应再标记 missingImage: ${ing.id} ${ing.name}`)
+  }
 })
 
 test('餐厅商店、详情页自动领奖开关、统一标签顺序与秒级巡查已对齐', () => {
@@ -90,7 +94,14 @@ test('餐厅商店、详情页自动领奖开关、统一标签顺序与秒级�
   assert.match(autoForm, /'restaurant_auto_skin'/)
 
   const rstSettings = read('src/components/settings/RestaurantSettingsForm.vue')
-  assert.match(rstSettings, /restaurant_check_seconds/)
+  assert.match(rstSettings, /restaurant_check_min_seconds/)
+  assert.match(rstSettings, /restaurant_check_max_seconds/)
+  assert.match(rstSettings, /restaurant_friend_check_min_seconds/)
+  assert.match(rstSettings, /restaurant_friend_check_max_seconds/)
+  assert.match(rstSettings, /restaurant_quiet_enabled/)
+  assert.match(rstSettings, /restaurant_quiet_continue_own/)
+  assert.match(rstSettings, /restaurant_action_delay_seconds/)
+  assert.match(rstSettings, /restaurant_study_delay_seconds/)
   assert.doesNotMatch(rstSettings, /'restaurant_event_claim'/)
 
   const rstPersonal = read('src/views/RestaurantPersonal.vue')
@@ -103,7 +114,18 @@ test('餐厅商店、详情页自动领奖开关、统一标签顺序与秒级�
   assert.match(rstBuild, /autoPlaceTables/)
   assert.match(rstBuild, /桌椅/)
   assert.doesNotMatch(rstBuild, /layoutSetError/)
+  assert.equal((rstBuild.match(/一键换最高分皮肤/g) || []).length, 1, '一键换最高分皮肤按钮不应重复')
 
   const rstMall = read('src/views/RestaurantMall.vue')
   assert.match(rstMall, /buyMallGoods/)
+  assert.match(rstMall, /厨神券/)
+  assert.match(rstMall, /时钟/)
+  assert.doesNotMatch(rstMall, /金豆豆|点券/)
+
+  const rstOverview = read('src/views/RestaurantOverview.vue')
+  assert.match(rstOverview, /class="ov-module ov-module--log"[\s\S]*?<RunLogPanel default-module="restaurant" :max-logs="200"/)
+  assert.match(rstOverview, /厨神券/)
+  assert.match(rstOverview, /时钟/)
+  assert.match(rstOverview, /钻石/)
+  assert.doesNotMatch(rstOverview, /金豆豆|label: '点券'|label: '金币'/)
 })

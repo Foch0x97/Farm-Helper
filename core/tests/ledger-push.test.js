@@ -12,7 +12,7 @@ test('summarizeLedgerEntries merges currencies and ignores non-currency receipts
         {
             time: '2026-12-29T02:15:00.000Z',
             action: '牧场 · 出售牧场产物',
-            income: [{ id: 7002, count: '1200' }, { id: 1002, count: '20' }],
+            income: [{ id: 1007, count: '1200' }, { id: 1036, count: '20' }],
             expense: [],
         },
         {
@@ -31,7 +31,7 @@ test('summarizeLedgerEntries merges currencies and ignores non-currency receipts
     assert.ok(summary);
     assert.equal(summary.receiptCount, 3);
     assert.match(summary.content, /金币：\+10,000 \/ -3,000（净变动 \+7,000）/);
-    assert.match(summary.content, /点券：\+20/);
+    assert.match(summary.content, /厨神券：\+20/);
     assert.match(summary.content, /金券：\+1,200/);
 
     assert.equal(summarizeLedgerEntries([

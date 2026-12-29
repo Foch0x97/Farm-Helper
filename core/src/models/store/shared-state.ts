@@ -10,6 +10,12 @@ const { storageError } = require('../../services/json-db');
 const { parseHourOfDay } = require('../../utils/hour-of-day');
 const { RANCH_AUTOMATION_DEFAULTS, normalizeRanchSetting, migrateRanchAutomation, assertRanchPatrolIntervals } = require('../../config/ranch-automation');
 const {
+    RESTAURANT_AUTOMATION_DEFAULTS,
+    normalizeRestaurantSetting,
+    migrateRestaurantAutomation,
+    assertRestaurantPatrolIntervals,
+} = require('../../config/restaurant-automation');
+const {
     ALL_FERTILIZER_LAND_TYPES,
     DEFAULT_FERTILIZER_LAND_TYPES,
     FERTILIZER_LAND_TYPE_SET,
@@ -158,21 +164,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         winter_wish_auto_claim: false,
         winter_wish_auto_draw: 0,
         winter_wish_auto_max_tickets: 100,
-        restaurant_auto_orders: true,
-        restaurant_auto_restock: true,
-        restaurant_auto_research: false,
-        restaurant_auto_study: false,
-        restaurant_auto_staff_claim: true,
-        restaurant_auto_hire: false,
-        restaurant_auto_use_takeout: false,
-        restaurant_event_claim: true,
-        restaurant_auto_tasks: true,
-        restaurant_auto_daily_gift: true,
-        restaurant_auto_build: false,
-        restaurant_auto_skin: false,
-        restaurant_check_seconds: 300,
-        restaurant_check_minutes: 5,
-        restaurant_restock_threshold_percent: 20,
+        ...RESTAURANT_AUTOMATION_DEFAULTS,
         winter_wish_auto_reserve_tickets: 0,
         winter_wish_auto_exchange_id: '',
         winter_wish_auto_reserve_stardust: 0,
@@ -414,7 +406,7 @@ function normalizeIntervals(intervals: Partial<IntervalConfig> | undefined): Int
 
 function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFIG): AccountConfig {
     const srcAutomation = (base && base.automation && typeof base.automation === 'object')
-        ? migrateRanchAutomation(base.automation)
+        ? migrateRestaurantAutomation(migrateRanchAutomation(base.automation))
         : {} as Partial<AutomationConfig>;
     const automation: AutomationConfig = { ...DEFAULT_ACCOUNT_CONFIG.automation };
     for (const key of Object.keys(automation) as Array<keyof AutomationConfig>) {
@@ -629,7 +621,7 @@ function applyAutomationPatch(target: AutomationConfig, rawAutomation: Record<st
         && rawAutomation.ranch_buy === false) {
         target.ranch_activate_shed = false;
     }
-    for (const [k, v] of Object.entries(migrateRanchAutomation(rawAutomation))) {
+    for (const [k, v] of Object.entries(migrateRestaurantAutomation(migrateRanchAutomation(rawAutomation)))) {
         if (!ALLOWED_AUTOMATION_KEYS.has(k)) continue;
         if (k === 'daily_report_hour') {
             (target as any)[k] = Math.min(23, Math.max(0, Math.floor(Number(v) || 0)));
@@ -641,14 +633,8 @@ function applyAutomationPatch(target: AutomationConfig, rawAutomation: Record<st
             target.fertilizer_land_types = normalizeFertilizerLandTypes(v, target.fertilizer_land_types);
         } else if (k.startsWith('ranch_')) {
             (target as any)[k] = normalizeRanchSetting(k, v);
-        } else if (k === 'restaurant_check_seconds') {
-            target.restaurant_check_seconds = Math.max(30, Math.min(3600, Math.floor(Number(v) || 300)));
-        } else if (k === 'restaurant_check_minutes') {
-            target.restaurant_check_minutes = Math.max(1, Math.min(60, Math.floor(Number(v) || 5)));
-        } else if (k === 'restaurant_restock_threshold_percent') {
-            target.restaurant_restock_threshold_percent = Math.max(1, Math.min(100, Math.floor(Number(v) || 20)));
         } else if (k.startsWith('restaurant_')) {
-            (target as any)[k] = !!v;
+            (target as any)[k] = normalizeRestaurantSetting(k, v);
         } else if (k.startsWith('pet_')) {
             (target as any)[k] = normalizePetAutomationSetting(k, v);
         } else if (k === 'fertilizer_smart_seconds') {
@@ -724,6 +710,7 @@ function applyAutomationPatch(target: AutomationConfig, rawAutomation: Record<st
     }
     if (options.strict) {
         assertRanchPatrolIntervals(target);
+        assertRestaurantPatrolIntervals(target);
     }
 }
 

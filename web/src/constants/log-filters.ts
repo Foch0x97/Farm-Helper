@@ -67,10 +67,10 @@ export const SUBMODULE_EVENTS: Record<string, string[]> = {
   'farm:land': ['farm_cycle', 'plant_seed', '土地推送通知', '种植种子', '农场循环', '铲除植物', '收获后状态分类'],
   'ranch:friend': ['ranch_cleanFriend', 'ranch_steal', 'ranch_produceFriend', '好友牧场清理', '牧场产物偷取'],
   'ranch:warehouse': ['ranch_sell', 'ranch_feed', 'ranch_open-shine-gift', '出售牧场产物', '牧场罐头喂养'],
-  'restaurant:ops': ['restaurant_auto', 'restaurant_research', 'restaurant_manual', 'restaurant_busy', 'restaurant_scene_restore', '上菜', '补货', '研发', '使用外卖道具', '使用外卖', '自动巡查'],
+  'restaurant:ops': ['restaurant_auto', 'restaurant_research', 'restaurant_manual', 'restaurant_busy', 'restaurant_locked', 'restaurant_scene_restore', '上菜', '补货', '试配', '研发', '使用外卖道具', '使用外卖', '自动巡查'],
   'restaurant:decor': ['restaurant_build', 'restaurant_skin', '自动装修', '自动皮肤'],
-  'restaurant:tasks': ['restaurant_task_claim', 'restaurant_daily_gift', 'restaurant_event', '活动任务领奖', '活动档位领奖', '成长基金领奖', '餐厅相聚领奖', '活动领奖', '任务领奖', '每日礼包'],
-  'restaurant:social': ['restaurant_study', 'restaurant_staff', 'restaurant_social', '偷师', '员工工资', '雇佣'],
+  'restaurant:tasks': ['restaurant_task_claim', 'restaurant_daily_gift', 'restaurant_daily_share', 'restaurant_event', '活动任务领奖', '活动档位领奖', '成长基金领奖', '餐厅相聚领奖', '活动领奖', '任务领奖', '每日礼包', '分享礼包'],
+  'restaurant:social': ['restaurant_study', 'restaurant_staff', 'restaurant_social', 'restaurant_clean_social', 'restaurant_friend_interact', '偷师', '员工工资', '雇佣', '清理社交物品', '好友餐厅互动'],
 }
 
 // 一级模块 -> 后端 module 参数（逗号分隔支持多选）；农场需含降级为子模块的 friend/warehouse/activity
@@ -155,9 +155,12 @@ export const LOG_EVENTS: LogFilterOption[] = [
   { label: '餐厅皮肤', value: 'restaurant_skin' },
   { label: '餐厅任务', value: 'restaurant_task_claim' },
   { label: '餐厅每日礼包', value: 'restaurant_daily_gift' },
+  { label: '餐厅每日分享', value: 'restaurant_daily_share' },
   { label: '餐厅活动领奖', value: 'restaurant_event' },
   { label: '餐厅员工管理', value: 'restaurant_staff' },
   { label: '餐厅社交', value: 'restaurant_social' },
+  { label: '餐厅清理社交', value: 'restaurant_clean_social' },
+  { label: '餐厅好友互动', value: 'restaurant_friend_interact' },
   { label: '餐厅手动操作', value: 'restaurant_manual' },
   { label: '餐厅繁忙退避', value: 'restaurant_busy' },
   { label: '餐厅场景恢复', value: 'restaurant_scene_restore' },

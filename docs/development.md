@@ -85,7 +85,7 @@ pnpm build
 
 更新游戏配置前，可以用本地工具核对候选数据的新增、移除和字段变化。详见[游戏配置校验说明](tools.md#替换前校验)。
 
-农场图鉴使用 [Illustrated.json](../core/src/gameConfig/Illustrated.json) 的果实 ID、分类和排序字段。超变图鉴的等级加成来自 [BuffCfg.json](../core/src/gameConfig/BuffCfg.json) 中的「超变升级」条目。默认客户端配置版本已更新至 `1.19.0.2_20261228`，相关配置与贴图更新方法见[工具说明](tools.md)。
+农场图鉴使用 [Illustrated.json](../core/src/gameConfig/Illustrated.json) 的果实 ID、分类和排序字段。超变图鉴的等级加成来自 [BuffCfg.json](../core/src/gameConfig/BuffCfg.json) 中的「超变升级」条目。默认客户端配置版本已更新至 `1.19.0.8_20261228`，相关配置与贴图更新方法见[工具说明](tools.md)。
 
 | 配置字段 | 含义 |
 | --- | --- |
