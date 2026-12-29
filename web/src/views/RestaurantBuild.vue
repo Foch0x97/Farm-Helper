@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageTabs from '@/components/PageTabs.vue'
 import RestaurantGate from '@/components/restaurant/RestaurantGate.vue'
+import RestaurantRoomEditor from '@/components/restaurant/RestaurantRoomEditor.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
@@ -26,15 +27,15 @@ const toast = useToastStore()
 const { currentAccountId } = storeToRefs(accountStore)
 const { currentAccountConnected: isOnline } = storeToRefs(statusStore)
 
-type TabKey = 'upgrade' | 'layouts' | 'inventory'
+type TabKey = 'room' | 'upgrade' | 'layouts' | 'inventory'
 const activeTab = computed<TabKey>({
   get() {
     const q = String(route.query.tab || '')
-    return q === 'layouts' || q === 'inventory' ? q : 'upgrade'
+    return q === 'upgrade' || q === 'layouts' || q === 'inventory' ? q : 'room'
   },
   set(tab) {
     if (tab !== activeTab.value)
-      void router.replace({ query: { ...route.query, tab } })
+      void router.replace({ query: { ...route.query, tab: tab === 'room' ? undefined : tab } })
   },
 })
 
@@ -87,6 +88,10 @@ const scorePercent = computed(() => {
 const furnitureConfigMap = computed(() => new Map<number, any>((data.value?.furniture || []).map((f: any) => [Number(f.id), f])))
 const levelNeeds = computed<any[]>(() => data.value?.furnitureLevelNeeds || [])
 const placedFurnitures = computed<any[]>(() => data.value?.layout?.layout?.furnitures || data.value?.layout?.furnitures || [])
+const layoutCovers = computed<any[]>(() => data.value?.layout?.layout?.covers || data.value?.layout?.covers || [])
+const ownedSkinIds = computed<number[]>(() => (data.value?.inventory?.skin_ids || []).map(Number).filter(Boolean))
+const activeLayoutName = computed(() => String(data.value?.layout?.layout?.name || layoutBriefs.value.find((b: any) => Number(b.layout_id) === activeLayoutId.value)?.name || ''))
+const roomPreviewResult = ref<any>(null)
 
 const layoutSet = computed(() => data.value?.layoutSet?.layout_set || null)
 const layoutBriefs = computed<any[]>(() => layoutSet.value?.briefs || [])
@@ -388,11 +393,43 @@ async function confirmRename() {
     toast.error(res.error || '改名失败')
   }
 }
+
+async function handleRoomPreview(payload: { layoutId: number, change: any }) {
+  const id = String(currentAccountId.value || '')
+  if (!id)
+    return
+  const res = await restaurantStore.runAction(id, 'previewSaveLayout', payload)
+  if (res.ok) {
+    roomPreviewResult.value = res.data || null
+    toast.success('布局预览校验通过')
+  }
+  else {
+    roomPreviewResult.value = null
+    toast.error(res.error || '布局预览未通过，请检查家具位置是否冲突或超出地面')
+  }
+}
+
+async function handleRoomSave(payload: { layoutId: number, change: any, name: string }) {
+  const id = String(currentAccountId.value || '')
+  if (!id)
+    return
+  const res = await restaurantStore.runAction(id, 'saveLayout', payload, ['build', 'overview'])
+  if (res.ok) {
+    roomPreviewResult.value = null
+    toast.success('餐厅布局已保存生效')
+  }
+  else {
+    toast.error(res.error || '保存布局失败，请检查家具坐标或冲突')
+  }
+}
 </script>
 
 <template>
   <div class="rst-page">
     <PageTabs v-model:value="activeTab">
+      <NTab name="room">
+        <span class="inline-flex items-center gap-2"><span class="i-carbon-floorplan" />房间布置</span>
+      </NTab>
       <NTab name="upgrade">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-paint-brush" />扩建与家具 ({{ placedFurnitures.length }})</span>
       </NTab>
@@ -408,7 +445,25 @@ async function confirmRename() {
     </PageTabs>
 
     <RestaurantGate page="build" subject="餐厅装修与布局" @retry="refresh(false)" @created="refresh(false)">
-      <template v-if="activeTab === 'upgrade'">
+      <template v-if="activeTab === 'room'">
+        <RestaurantRoomEditor
+          :layout-id="activeLayoutId || 1"
+          :layout-name="activeLayoutName"
+          :placed-furnitures="placedFurnitures"
+          :covers="layoutCovers"
+          :inventory-furnitures="inventoryFurnitures"
+          :owned-skin-ids="ownedSkinIds"
+          :furniture-configs="data?.furniture || []"
+          :expansion="expansion"
+          :busy="busy"
+          :preview-result="roomPreviewResult"
+          @preview="handleRoomPreview"
+          @save="handleRoomSave"
+          @clear-preview="roomPreviewResult = null"
+        />
+      </template>
+
+      <template v-else-if="activeTab === 'upgrade'">
         <section class="farm-card rst-panel">
           <header class="rst-panel__head">
             <div>

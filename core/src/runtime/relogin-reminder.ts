@@ -79,7 +79,7 @@ function createReloginReminderService(options: ReloginReminderOptions) {
         if (!account || (account.ownerId || ADMIN_OWNER_ID) !== ADMIN_OWNER_ID) return Infinity;
         const cfg = store.getOfflineReminder ? store.getOfflineReminder() : null;
         const sec = Math.max(0, Number.parseInt(cfg?.offlineDeleteSec, 10) || 0);
-        return sec === 0 ? Infinity : sec * 1000;
+        return sec === 0 ? Infinity : Math.max(60, sec) * 1000;
     }
 
     async function sendConfiguredPush(payload: { candidates?: PushNotification[]; title?: string; content?: string; accountId?: string; accountName?: string; logLabel?: string } = {}, expected?: Account): Promise<void> {

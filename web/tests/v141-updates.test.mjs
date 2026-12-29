@@ -128,4 +128,18 @@ test('餐厅商店、详情页自动领奖开关、统一标签顺序与秒级�
   assert.match(rstOverview, /时钟/)
   assert.match(rstOverview, /钻石/)
   assert.doesNotMatch(rstOverview, /金豆豆|label: '点券'|label: '金币'/)
+
+  assert.match(autoForm, /'restaurant_auto_speed_research'/)
+  assert.match(autoForm, /'restaurant_auto_trust_check'/)
+  assert.match(rstBuild, /RestaurantRoomEditor/)
+  assert.match(rstBuild, /房间布置/)
+  assert.match(rstPersonal, /rst-bag-toolbar/)
+  assert.match(read('src/views/Personal.vue'), /农场仓库/)
+  assert.match(read('src/components/BagPanel.vue'), /农场仓库/)
+  assert.match(read('src/components/ranch/RanchBagPanel.vue'), /牧场仓库/)
+
+  const routerSrc = read('src/router/index.ts')
+  assert.match(routerSrc, /reloadForStaleChunk/)
+  assert.match(routerSrc, /router\.onError/)
+  assert.match(routerSrc, /vite:preloadError/)
 })

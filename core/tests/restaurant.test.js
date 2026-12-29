@@ -540,3 +540,298 @@ test('餐厅一键换肤必须先调用 PreviewSaveLayout 再调用 SaveLayout�
     assert.equal(poor.isAvailable, false);
     assert.equal(poor.unavailableReason, '余额不足');
 });
+
+test('餐厅好友互动采用短切片非阻塞调度：大延迟不锁内 sleep、无垃圾不调 CleanTrash、蹭饭 1054605/1054606 不中断清垃圾', async () => {
+    const network = require('../dist/utils/network');
+    const store = require('../dist/models/store');
+    const { CONFIG } = require('../dist/config/config');
+    const cfg = require('../dist/config/restaurant-automation');
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+
+    const prevSend = network.sendMsgAsync;
+    const prevLoginScene = network.loginGameScene;
+    const prevGetUserState = network.getUserState;
+    const prevGetWs = network.getWs;
+    const prevGetAuto = store.getAutomation;
+    const prevPlatform = CONFIG.platform;
+    const calls = [];
+    const fakeWs = { readyState: 1 };
+    const fakeUser = { gid: 10001, globalSceneId: 1, unlockedSceneIds: [1, 2, 3] };
+
+    try {
+        CONFIG.platform = 'wx';
+        network.getWs = () => fakeWs;
+        network.getUserState = () => fakeUser;
+        network.loginGameScene = async (id) => {
+            calls.push(`LoginScene:${id}`);
+            fakeUser.globalSceneId = id;
+            return { global_scene_id: id };
+        };
+        store.getAutomation = () => ({
+            ...cfg.RESTAURANT_AUTOMATION_DEFAULTS,
+            restaurant_auto_orders: false,
+            restaurant_auto_restock: false,
+            restaurant_auto_clean_social: false,
+            restaurant_auto_tasks: false,
+            restaurant_auto_daily_gift: false,
+            restaurant_auto_share: false,
+            restaurant_auto_staff_claim: false,
+            restaurant_auto_study: false,
+            restaurant_auto_friend_interact: true,
+            restaurant_friend_check_min_seconds: 300,
+            restaurant_friend_check_max_seconds: 300,
+            restaurant_study_delay_seconds: 10,
+        });
+        network.sendMsgAsync = async (service, method) => {
+            calls.push(`${service}.${method}`);
+            if (method === 'GetRestaurant') {
+                return { body: types.RstGetRestaurantReply.encode({ restaurant: { profile: { level: 10, name: '测试餐厅' } } }).finish() };
+            }
+            if (method === 'GetAll') {
+                return {
+                    body: types.GetAllFriendsReply.encode({
+                        game_friends: [
+                            { gid: 2001, name: '好友A', restaurant: { social: { can_mooch: true, can_clean_trash: true } } },
+                            { gid: 2002, name: '好友B', restaurant: { social: { can_mooch: false, can_clean_trash: true } } },
+                        ],
+                    }).finish(),
+                };
+            }
+            if (method === 'EnterScene') {
+                return { body: types.RstEnterSceneReply.encode({ global_scene_id: 3 }).finish() };
+            }
+            if (method === 'LeaveScene') {
+                return { body: types.RstLeaveSceneReply.encode({}).finish() };
+            }
+            if (method === 'MoochDish') {
+                const err = new Error('gamepb.restaurantpb.RestaurantSocialService.MoochDish 错误: code=1054606 TA 的餐厅已经被蹭光了');
+                err.code = 1054606;
+                throw err;
+            }
+            if (method === 'GetRestaurantVisitorView') {
+                return { body: types.RstGetRestaurantVisitorViewReply.encode({ restaurant: { social: { trashes: [] } } }).finish() };
+            }
+            if (method === 'CleanTrash') {
+                throw new Error('不应在 trashes 为空时调用 CleanTrash');
+            }
+            throw new Error(`unexpected ${service}.${method}`);
+        };
+
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        delete require.cache[require.resolve('../dist/services/restaurant/automation')];
+        const rstAuto = require('../dist/services/restaurant/automation');
+        rstAuto.resetSchedule();
+
+        const startedAt = Date.now();
+        await rstAuto.run();
+        const elapsedMs = Date.now() - startedAt;
+
+        assert.ok(elapsedMs < 3000, `大延迟下必须立即切片释放锁，实际耗时 ${elapsedMs}ms`);
+        assert.equal(calls.filter(c => c.endsWith('.EnterScene')).length, 1, '大延迟下每次切片最多拜访 1 位好友');
+        assert.equal(calls.filter(c => c.endsWith('.CleanTrash')).length, 0, '无垃圾时绝不调用 CleanTrash');
+        assert.equal(fakeUser.globalSceneId, 1, '切片结束后必须恢复到场景 1');
+        const nextRemainSec = rstAuto.getPatrolStatus(0).friendRemainSec;
+        assert.ok(nextRemainSec !== null && nextRemainSec <= 12, `应按偷师延迟排程短续跑，实际 ${nextRemainSec}s`);
+    } finally {
+        CONFIG.platform = prevPlatform;
+        network.sendMsgAsync = prevSend;
+        network.loginGameScene = prevLoginScene;
+        network.getUserState = prevGetUserState;
+        network.getWs = prevGetWs;
+        store.getAutomation = prevGetAuto;
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        delete require.cache[require.resolve('../dist/services/restaurant/automation')];
+    }
+});
+
+test('餐厅接口超时白名单、普通模式场景 3 回包放宽与 LeaveScene 超时豁免均已到位', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const wmSrc = fs.readFileSync(path.join(__dirname, '../src/runtime/worker-manager.ts'), 'utf8');
+    assert.match(wmSrc, /getRestaurantPage:\s*60000/);
+    assert.match(wmSrc, /operateRestaurant:\s*60000/);
+    const netSrc = fs.readFileSync(path.join(__dirname, '../src/utils/network.ts'), 'utf8');
+    assert.match(netSrc, /globalSceneId !== 3 && !data\?\.length/);
+    assert.match(netSrc, /\[场景登录\] 回包不完整/);
+    assert.match(netSrc, /methodName !== 'LeaveScene'/);
+    assert.match(netSrc, /methodName !== 'LeaveHomestead'/);
+    const gwSrc = fs.readFileSync(path.join(__dirname, '../src/session/gateway-worker.ts'), 'utf8');
+    assert.match(gwSrc, /\[场景登录\] 回包不完整/);
+});
+
+test('餐厅 useItem 未传 uid 时自动补查场景 3 背包 uid，遇到 1000020 降级重试参数组合', async () => {
+    const network = require('../dist/utils/network');
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+
+    const prevSend = network.sendMsgAsync;
+    const prevUser = network.getUserState;
+    const useReqs = [];
+    try {
+        network.getUserState = () => ({ gid: 9001, globalSceneId: 3, unlockedSceneIds: [1, 2, 3] });
+        network.sendMsgAsync = async (service, method, body) => {
+            if (method === 'GetBag') {
+                return {
+                    body: types.RstGetBagReply.encode({
+                        global_scene_id: 3,
+                        physical_items: [{ id: 80041, count: 5, uid: 778899 }],
+                    }).finish(),
+                };
+            }
+            if (method === 'Use') {
+                const req = types.UseRequest.decode(body);
+                useReqs.push({
+                    id: Number(req.item?.id || 0),
+                    uid: Number(req.item?.uid || 0),
+                    hasTarget: !!req.target,
+                    useConfigId: req.target ? Number(req.target.use_config_id || 0) : null,
+                });
+                if (useReqs.length === 1) {
+                    const err = new Error('code=1000020 请求参数错误');
+                    err.code = 1000020;
+                    throw err;
+                }
+                return { body: types.UseReply.encode({}).finish() };
+            }
+            throw new Error(`unexpected ${service}.${method}`);
+        };
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        const actions = require('../dist/services/restaurant/actions');
+        const res = await actions.execute('useItem', { itemId: 80041, count: 1, hostGid: 9001, useConfigId: 0 });
+        assert.ok(res.reply);
+        assert.equal(useReqs.length, 2);
+        assert.equal(useReqs[0].uid, 778899);
+        assert.equal(useReqs[1].uid, 778899);
+    } finally {
+        network.sendMsgAsync = prevSend;
+        network.getUserState = prevUser;
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+    }
+});
+
+test('餐厅自动偷师跳过上次派驻好友、遇 1054105 立即收手，且自家垃圾清理检查 can_clean_trash', async () => {
+    const { CONFIG } = require('../dist/config/config');
+    const network = require('../dist/utils/network');
+    const store = require('../dist/models/store');
+    const cfg = require('../dist/config/restaurant-automation');
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+
+    const prevPlatform = CONFIG.platform;
+    const prevSend = network.sendMsgAsync;
+    const prevLoginScene = network.loginGameScene;
+    const prevGetUserState = network.getUserState;
+    const prevGetWs = network.getWs;
+    const prevGetAuto = store.getAutomation;
+    const enteredHosts = [];
+    let cleanTrashCalls = 0;
+
+    try {
+        CONFIG.platform = 'wx';
+        const fakeWs = { readyState: 1 };
+        const fakeUser = { gid: 10001, globalSceneId: 1, unlockedSceneIds: [1, 2, 3] };
+        network.getWs = () => fakeWs;
+        network.getUserState = () => fakeUser;
+        network.loginGameScene = async (id) => {
+            fakeUser.globalSceneId = id;
+            return { global_scene_id: id };
+        };
+        store.getAutomation = () => ({
+            ...cfg.RESTAURANT_AUTOMATION_DEFAULTS,
+            restaurant_auto_orders: false,
+            restaurant_auto_restock: false,
+            restaurant_auto_clean_social: true,
+            restaurant_auto_study: true,
+            restaurant_auto_friend_interact: false,
+            restaurant_check_min_seconds: 300,
+            restaurant_check_max_seconds: 300,
+            restaurant_friend_check_min_seconds: 300,
+            restaurant_friend_check_max_seconds: 300,
+            restaurant_study_delay_seconds: 0,
+        });
+        network.sendMsgAsync = async (service, method, body) => {
+            if (method === 'GetRestaurant') {
+                return {
+                    body: types.RstGetRestaurantReply.encode({
+                        restaurant: {
+                            profile: { level: 10, name: '测试餐厅' },
+                            social: { can_clean_trash: false, trashes: [{ trash_id: 1 }], social_items: [] },
+                        },
+                    }).finish(),
+                };
+            }
+            if (method === 'CleanTrash') {
+                cleanTrashCalls++;
+                return { body: types.RstCleanTrashReply.encode({ cleaned_count: 1 }).finish() };
+            }
+            if (method === 'GetStudyDispatches') {
+                return {
+                    body: types.RstGetStudyDispatchesReply.encode({
+                        records: [{ dispatch_id: 9, host_gid: 3001, state: 3, end_at_ms: Date.now() - 60_000 }],
+                    }).finish(),
+                };
+            }
+            if (method === 'GetAll') {
+                return {
+                    body: types.GetAllFriendsReply.encode({
+                        game_friends: [
+                            { gid: 3001, name: '上次好友', restaurant: { study: { can_study: true } } },
+                            { gid: 3002, name: '好友2', restaurant: { study: { can_study: true } } },
+                            { gid: 3003, name: '好友3', restaurant: { study: { can_study: true } } },
+                        ],
+                    }).finish(),
+                };
+            }
+            if (method === 'EnterScene') {
+                const req = types.RstEnterSceneRequest.decode(body);
+                enteredHosts.push(Number(req.host_gid));
+                return { body: types.RstEnterSceneReply.encode({ global_scene_id: 3 }).finish() };
+            }
+            if (method === 'LeaveScene') {
+                return { body: types.RstLeaveSceneReply.encode({}).finish() };
+            }
+            if (method === 'GetStudyCandidates') {
+                return {
+                    body: types.RstGetStudyCandidatesReply.encode({
+                        candidates: [{ dish_id: 1901003, total_proficiency: 0, proficiency_cap: 100 }],
+                    }).finish(),
+                };
+            }
+            if (method === 'DispatchStudy') {
+                const err = new Error('code=1054105 已在其他好友餐厅偷师');
+                err.code = 1054105;
+                throw err;
+            }
+            throw new Error(`unexpected ${service}.${method}`);
+        };
+
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        delete require.cache[require.resolve('../dist/services/restaurant/automation')];
+        const rstAuto = require('../dist/services/restaurant/automation');
+        rstAuto.resetSchedule();
+        await rstAuto.run();
+
+        assert.equal(cleanTrashCalls, 0, 'can_clean_trash 为 false 时不应尝试清理自家垃圾');
+        assert.deepEqual(enteredHosts, [3002], '应跳过上次偷师好友 3001，且在 3002 收到 1054105 后立刻停止不再探访 3003');
+    } finally {
+        CONFIG.platform = prevPlatform;
+        network.sendMsgAsync = prevSend;
+        network.loginGameScene = prevLoginScene;
+        network.getUserState = prevGetUserState;
+        network.getWs = prevGetWs;
+        store.getAutomation = prevGetAuto;
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        delete require.cache[require.resolve('../dist/services/restaurant/automation')];
+    }
+});

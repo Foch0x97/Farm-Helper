@@ -666,7 +666,7 @@ useIntervalFn(loadBag, 60000)
   <div class="personal-panel">
     <div class="flex shrink-0 items-center justify-between gap-3">
       <h2 class="flex items-center gap-2 text-lg font-bold">
-        <span class="i-carbon-box" /> 背包
+        <span class="i-carbon-box" /> 农场仓库
       </h2>
       <div class="flex items-center gap-2">
         <div v-if="items.length" class="text-sm text-gray-500">
@@ -674,7 +674,7 @@ useIntervalFn(loadBag, 60000)
         </div>
         <RefreshButton
           icon-only
-          title="刷新背包"
+          title="刷新农场仓库"
           :loading="bagLoading"
           :disabled="!currentAccountId || !status?.connection?.connected"
           @click="loadBag"
@@ -687,7 +687,7 @@ useIntervalFn(loadBag, 60000)
     </div>
 
     <div v-else-if="!currentAccountId" class="farm-card rounded-xl p-8 text-center text-gray-500">
-      请选择账号后查看背包
+      请选择账号后查看农场仓库
     </div>
 
     <div v-else-if="statusError" class="rounded-xl bg-red-50 p-8 text-center text-red-500 dark:bg-red-900/20" style="border: 2px solid rgba(239, 68, 68, 0.2)">
@@ -699,7 +699,7 @@ useIntervalFn(loadBag, 60000)
       </div>
     </div>
 
-    <EmptyState v-else-if="!status?.connection?.connected" title="账号未运行" description="启动账号后读取背包物品" icon="i-carbon-connection-signal-off" />
+    <EmptyState v-else-if="!status?.connection?.connected" title="账号未运行" description="启动账号后读取农场仓库物品" icon="i-carbon-connection-signal-off" />
 
     <div v-else class="personal-panel__card bag-panel-card farm-card rounded-2xl">
       <div v-if="items.length === 0" class="farm-card rounded-xl p-8 text-center text-gray-500">
@@ -708,7 +708,7 @@ useIntervalFn(loadBag, 60000)
 
       <template v-else>
         <div class="bag-toolbar panel-sticky shrink-0">
-          <div class="bag-categories custom-scrollbar" role="group" aria-label="背包分类">
+          <div class="bag-categories custom-scrollbar" role="group" aria-label="农场仓库分类">
             <NButton
               v-for="cat in CATEGORY_OPTIONS"
               :key="cat.value"
@@ -784,7 +784,7 @@ useIntervalFn(loadBag, 60000)
           </div>
         </div>
 
-        <div :key="selectedCategory" class="personal-panel__scroll custom-scrollbar" role="region" aria-label="背包物品列表" tabindex="0">
+        <div :key="selectedCategory" class="personal-panel__scroll custom-scrollbar" role="region" aria-label="农场仓库物品列表" tabindex="0">
           <EmptyState v-if="!filteredItems.length" bare title="这个分类暂无物品" icon="i-carbon-box" />
           <div v-else class="bag-grid">
             <article

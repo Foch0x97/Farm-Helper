@@ -213,9 +213,10 @@ export async function syncKnownFriendGidsFromRecentVisitors(force: boolean = fal
     try {
         const records: any[] = await getInteractRecords(priority);
         const invalidGidSet: Set<number> = getInvalidKnownFriendGidSet(now);
+        const selfGid: number = toNum(getUserState().gid);
         const visitorGids: number[] = normalizeFriendGids(
             (Array.isArray(records) ? records : []).map(record => record && record.visitorGid),
-        ).filter((gid: number) => !invalidGidSet.has(gid));
+        ).filter((gid: number) => gid !== selfGid && !invalidGidSet.has(gid));
         lastVisitorGidSyncAt = now;
 
         if (visitorGids.length === 0) {

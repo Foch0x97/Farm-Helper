@@ -63,7 +63,7 @@ watch(currentTab, (tab) => {
         <span class="inline-flex items-center gap-2"><span class="i-carbon-sprout" />土地</span>
       </NTab>
       <NTab name="bag">
-        <span class="inline-flex items-center gap-2"><span class="i-carbon-box" />仓库</span>
+        <span class="inline-flex items-center gap-2"><span class="i-carbon-box" />农场仓库</span>
       </NTab>
       <NTab name="task">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-gift" />任务与福利</span>

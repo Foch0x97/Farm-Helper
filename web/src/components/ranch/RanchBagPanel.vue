@@ -179,20 +179,20 @@ watch(currentAccountId, () => {
   <div class="personal-panel">
     <div class="flex shrink-0 items-center justify-between gap-3">
       <h2 class="flex items-center gap-2 text-lg font-bold">
-        <span class="i-carbon-box" /> 牧场背包
+        <span class="i-carbon-box" /> 牧场仓库
       </h2>
       <div class="flex items-center gap-2">
         <span v-if="items.length" class="text-sm text-gray-500">共 {{ items.length }} 种物品</span>
-        <RefreshButton icon-only title="刷新背包" :loading="loading" @click="refresh" />
+        <RefreshButton icon-only title="刷新牧场仓库" :loading="loading" @click="refresh" />
       </div>
     </div>
 
     <RanchGate @retry="refresh">
-      <EmptyState v-if="!items.length" title="牧场背包是空的" description="在牧场商店购买幼崽或罐头后会出现在这里" icon="i-carbon-box" />
+      <EmptyState v-if="!items.length" title="牧场仓库是空的" description="在牧场商店购买幼崽或罐头后会出现在这里" icon="i-carbon-box" />
 
       <div v-else class="personal-panel__card bag-card farm-card rounded-2xl">
         <div class="bag-toolbar panel-sticky">
-          <div class="bag-categories" role="group" aria-label="背包分类">
+          <div class="bag-categories" role="group" aria-label="牧场仓库分类">
             <NButton
               v-for="cat in CATEGORIES"
               :key="cat.value"

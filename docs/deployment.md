@@ -2,7 +2,7 @@
 
 [环境要求和启动命令](../README.md#开始使用) · [面板配置](settings.md) · [数据与备份](../README.md#数据与备份)
 
-> 本文适用于 v1.4.4。运行环境与扫码渠道说明见下文，功能变化见[更新日志](../CHANGELOG.md)。
+> 本文适用于 v1.4.5。运行环境与扫码渠道说明见下文，功能变化见[更新日志](../CHANGELOG.md)。
 
 ## 首次使用
 
@@ -49,7 +49,7 @@ docker compose up -d --no-build
 docker compose ps
 ```
 
-如需固定版本，在 `.env` 设置 `FARM_IMAGE=foch0x97/farm-helper:v1.4.4`。两个服务使用同一个镜像，面板会等待会话宿主就绪。
+如需固定版本，在 `.env` 设置 `FARM_IMAGE=foch0x97/farm-helper:v1.4.5`。两个服务使用同一个镜像，面板会等待会话宿主就绪。
 
 ### 从源码构建镜像
 

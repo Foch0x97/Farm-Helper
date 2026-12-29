@@ -52,7 +52,9 @@ async function claimShareRewardById(shareId: number): Promise<any> {
     const body: Uint8Array = types.ClaimShareRewardRequest.encode(types.ClaimShareRewardRequest.create({
         share_id: shareId,
     })).finish();
-    const { body: replyBody } = await sendMsgAsync('gamepb.sharepb.ShareService', 'ClaimShareReward', body);
+    const { body: replyBody } = await sendMsgAsync('gamepb.sharepb.ShareService', 'ClaimShareReward', body, {
+        expectedErrorCodes: [1009001],
+    });
     return types.ClaimShareRewardReply.decode(replyBody);
 }
 

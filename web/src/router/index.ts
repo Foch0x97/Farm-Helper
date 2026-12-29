@@ -189,9 +189,58 @@ router.beforeEach(async (to, from) => {
   return true
 })
 
-router.afterEach(() => {
+const routeChunkRetryKey = 'route-chunk-retried'
+const asyncChunkRetryKey = 'async-chunk-retried'
+const routeChunkLoadError = /failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script failed/i
+
+function reloadForStaleChunk(error: unknown, retryKey: string, targetPath?: string): boolean {
+  if (typeof window === 'undefined' || !navigator.onLine)
+    return false
+  const message = String((error as any)?.message || error || '')
+  if (!routeChunkLoadError.test(message))
+    return false
+  try {
+    if (window.sessionStorage.getItem(retryKey))
+      return false
+    window.sessionStorage.setItem(retryKey, '1')
+  }
+  catch {
+    return false
+  }
+  const href = targetPath ? router.resolve(targetPath).href : ''
+  const { pathname, search, hash } = window.location
+  if (!href || href === `${pathname}${search}${hash}`)
+    window.location.reload()
+  else
+    window.location.replace(href)
+  return true
+}
+
+router.afterEach((_to, _from, failure) => {
   if (NProgress.isStarted())
     NProgress.done()
+  if (!failure && typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.removeItem(routeChunkRetryKey)
+    }
+    catch {
+      // 禁用会话存储时忽略
+    }
+  }
 })
+
+router.onError((error, to) => {
+  if (NProgress.isStarted())
+    NProgress.done()
+  console.error(error)
+  reloadForStaleChunk(error, routeChunkRetryKey, to?.fullPath)
+})
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event: any) => {
+    if (reloadForStaleChunk(event?.payload, asyncChunkRetryKey))
+      event.preventDefault()
+  })
+}
 
 export default router

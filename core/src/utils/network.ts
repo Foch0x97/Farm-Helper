@@ -389,7 +389,10 @@ async function loginGameScene(globalSceneId: number): Promise<any> {
         : globalSceneId === 3
             ? scene.restaurant_scene_ext_data
             : scene.farm_scene_ext_data;
-    if (scene.global_scene_id !== globalSceneId || !data?.length) throw new Error('游戏场景登录回包不完整');
+    if (scene.global_scene_id !== globalSceneId || (globalSceneId !== 3 && !data?.length)) {
+        console.warn(`[场景登录] 回包不完整：请求=${globalSceneId}，回包=${scene.global_scene_id}，快照长度=${data?.length || 0}，已解锁场景=${JSON.stringify(userState.unlockedSceneIds)}`);
+        throw new Error('游戏场景登录回包不完整');
+    }
     userState.globalSceneId = globalSceneId;
     if (toNum(scene.server_time) > 0) syncServerTime(toNum(scene.server_time));
     return scene;
@@ -565,7 +568,13 @@ function sendMsgAsync(serviceName: string, methodName: string, bodyBytes: Buffer
             if (index >= 0) requestQueue.splice(index, 1);
             const stage = request.seq === null ? 'queued' : 'pending';
             settleQueuedRequest(request, new Error(`请求超时: ${methodName} (stage=${stage}, pending=${pendingCallbacks.size}, queued=${requestQueue.length}, active=${describePendingRequests()})`));
-            if (process.env.FARM_YYB_SCAN === '1' && methodName !== 'Heartbeat' && methodName !== 'Leave' && serviceName !== 'gamepb.acepb.AceService' && currentConnection) {
+            if (process.env.FARM_YYB_SCAN === '1'
+                && methodName !== 'Heartbeat'
+                && methodName !== 'Leave'
+                && methodName !== 'LeaveHomestead'
+                && methodName !== 'LeaveScene'
+                && serviceName !== 'gamepb.acepb.AceService'
+                && currentConnection) {
                 const context = currentConnection;
                 finalizeConnection(context, { source: 'request_timeout', reason: '游戏请求超时' });
                 context.socket.close();

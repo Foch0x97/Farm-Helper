@@ -24,10 +24,17 @@ let lastBusyLogAt = 0;
 let lastOwnActionAt = 0;
 let lastStudyActionAt = 0;
 const blockedResearch = new Map<number, number>();
+const blockedSpeedResearch = new Map<number, number>();
 const studyBlocked = new Map<number, number>();
 const friendInteractBlocked = new Map<number, number>();
+const friendMoochBlocked = new Map<number, number>();
 const researchTrials = new Map<number, { guess: number[]; tried: Array<Set<number>> }>();
 const featureBlockedUntil = new Map<string, number>();
+
+const MAX_STUDY_PROBE_PER_CYCLE = 3;
+const MAX_FRIEND_INTERACT_PER_CYCLE = 3;
+const PATROL_SLICE_MS = 5000;
+const MAX_IN_LOCK_DELAY_MS = 1200;
 
 const SWITCH_KEYS = [...RESTAURANT_SWITCH_KEYS];
 
@@ -55,6 +62,37 @@ function isNotOpenError(error: any): boolean {
 function isNonMutualFriendError(error: any): boolean {
     const text = String(error?.code || error?.message || error || '');
     return text.includes('1054102') || text.includes('非双向好友') || text.includes('已拉黑');
+}
+
+function isStudyAlreadyDispatchedError(error: any): boolean {
+    const text = String(error?.code || error?.message || error || '');
+    return text.includes('1054105') || text.includes('已在其他好友餐厅偷师');
+}
+
+function isStudyHostUnavailableError(error: any): boolean {
+    const text = String(error?.code || error?.message || error || '');
+    return text.includes('1054106') || text.includes('1054108')
+        || text.includes('接待位已满') || text.includes('连续两次');
+}
+
+function isResearchInProgressError(error: any): boolean {
+    const text = String(error?.code || error?.message || error || '');
+    return text.includes('1054218') || text.includes('当前已有菜品正在研发');
+}
+
+function isInsufficientFoodCoinError(error: any): boolean {
+    const text = String(error?.code || error?.message || error || '');
+    return text.includes('1000019') || text.includes('美食金币不足');
+}
+
+function isMoochClosedError(error: any): boolean {
+    const text = String(error?.code || error?.message || error || '');
+    return text.includes('1054605') || text.includes('当前阶段不开放蹭饭');
+}
+
+function isMoochEmptyError(error: any): boolean {
+    const text = String(error?.code || error?.message || error || '');
+    return text.includes('1054606') || text.includes('已经被蹭光了');
 }
 
 function isFeatureBlocked(key: string): boolean {
@@ -112,15 +150,14 @@ function getStudyDelayMs(auto: any): number {
 async function waitOwnDelay(delayMs: number): Promise<void> {
     if (delayMs <= 0) return;
     const wait = lastOwnActionAt + delayMs - Date.now();
-    if (wait > 0) await sleep(wait);
+    // 绝不在全局场景排他锁内长时间 sleep，避免阻塞农牧场与前台接口
+    if (wait > 0) await sleep(Math.min(wait, MAX_IN_LOCK_DELAY_MS));
     lastOwnActionAt = Date.now();
 }
 
-async function waitStudyDelay(delayMs: number): Promise<void> {
-    if (delayMs <= 0) return;
-    const wait = lastStudyActionAt + delayMs - Date.now();
-    if (wait > 0) await sleep(wait);
-    lastStudyActionAt = Date.now();
+function studyDelayRemainingMs(delayMs: number, now = Date.now()): number {
+    if (delayMs <= 0 || lastStudyActionAt <= 0) return 0;
+    return Math.max(0, lastStudyActionAt + delayMs - now);
 }
 
 function enabled(key: string): boolean {
@@ -154,8 +191,10 @@ function resetSchedule(): void {
     lastOwnActionAt = 0;
     lastStudyActionAt = 0;
     blockedResearch.clear();
+    blockedSpeedResearch.clear();
     studyBlocked.clear();
     friendInteractBlocked.clear();
+    friendMoochBlocked.clear();
     researchTrials.clear();
     featureBlockedUntil.clear();
     if (typeof mall.resetShareGiftState === 'function') mall.resetShareGiftState();
@@ -249,6 +288,10 @@ async function autoRestock(restaurant: any, thresholdPercent: number, delayMs = 
                 blockFeature('restock', '餐厅补货功能暂未开启，暂停自动补货', 10);
                 break;
             }
+            if (isInsufficientFoodCoinError(error)) {
+                blockFeature('restock', '美食金币不足，暂缓自动补货', 10);
+                break;
+            }
             noteError('补货', error);
         }
     }
@@ -272,9 +315,14 @@ function revealedResearchIds(row: any): number[] {
  * 按 trial_progress 已揭示食材或候选食材试配，按槽位 match 结果迭代，达到 can_reveal 时自动揭示配方再试配。
  */
 async function autoResearch(restaurant: any, delayMs = 0): Promise<string> {
+    if (isFeatureBlocked('research')) return '';
     const overview = await service.getRecipeRaw();
     const recipes = service.recipeList(overview);
     const now = Date.now();
+    // 已有菜品正在研发中时直接跳过，避免重复试菜与触发 1054218
+    if (recipes.some((row: any) => toNum(row?.recipe_state) === 4 || toNum(row?.research_progress?.end_at_ms) > now)) {
+        return '';
+    }
     const balance = await service.getRestaurantItemBalance(1034);
     const level = toNum(restaurant?.profile?.level);
     const decorLevel = toNum(restaurant?.score?.decor_level);
@@ -381,6 +429,10 @@ async function autoResearch(restaurant: any, delayMs = 0): Promise<string> {
             return dish.name;
         } catch (error) {
             if (isBusyError(error)) { noteBusy('研发'); return ''; }
+            if (isResearchInProgressError(error)) {
+                blockFeature('research', '当前已有菜品正在研发，暂缓自动研发', 5);
+                return '';
+            }
             blockedResearch.set(dishId, now + 10 * 60_000);
             noteError('研发', error);
         }
@@ -388,26 +440,45 @@ async function autoResearch(restaurant: any, delayMs = 0): Promise<string> {
     return '';
 }
 
-async function autoStudy(studyDelayMs = 0): Promise<string> {
+async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_SLICE_MS): Promise<{ label: string; resumeAt?: number }> {
     const dispatchReply = await execute('getStudyDispatches');
     const records = Array.isArray(dispatchReply?.records) ? dispatchReply.records : [];
-    if (records.some((row: any) => toNum(row.state) === 1)) return '';
+    if (records.some((row: any) => toNum(row.state) === 1)) return { label: '' };
     const done = records.find((row: any) => toNum(row.state) === 2);
     if (done) {
-        await waitStudyDelay(studyDelayMs);
+        const waitMs = studyDelayRemainingMs(studyDelayMs);
+        if (waitMs > MAX_IN_LOCK_DELAY_MS) return { label: '', resumeAt: Date.now() + waitMs };
+        if (waitMs > 0) await sleep(waitMs);
+        lastStudyActionAt = Date.now();
         try { await execute('payStudyTuition', { dispatchId: done.dispatch_id }); } catch {}
         try { await execute('recallStudy', { dispatchId: done.dispatch_id }); } catch {}
-        return '完成偷师';
+        return { label: '完成偷师' };
     }
     const now = Date.now();
+    // 服务端不允许连续两次在同一好友处偷师（1054108），按最近一次派驻记录提前跳过上次店主
+    const lastStudyHostGid = toNum(
+        [...records]
+            .sort((a: any, b: any) => (toNum(b?.end_at_ms) || toNum(b?.start_at_ms) || toNum(b?.dispatch_id))
+                - (toNum(a?.end_at_ms) || toNum(a?.start_at_ms) || toNum(a?.dispatch_id)))[0]?.host_gid,
+    );
     const friends = await service.getFriendsPlain();
+    let probed = 0;
     for (const friend of friends) {
         if (busyUntil > Date.now()) break;
         if (!friend?.restaurant?.study?.can_study) continue;
         const hostGid = toNum(friend.gid);
-        if (!hostGid || (studyBlocked.get(hostGid) || 0) > now) continue;
+        if (!hostGid || (lastStudyHostGid > 0 && hostGid === lastStudyHostGid) || (studyBlocked.get(hostGid) || 0) > now) continue;
+        if (probed >= MAX_STUDY_PROBE_PER_CYCLE || Date.now() >= sliceDeadline) {
+            return { label: '', resumeAt: Math.max(Date.now() + 10_000, lastStudyActionAt + studyDelayMs) };
+        }
+        const waitMs = studyDelayRemainingMs(studyDelayMs);
+        if (waitMs > MAX_IN_LOCK_DELAY_MS) {
+            return { label: '', resumeAt: Date.now() + waitMs };
+        }
+        if (waitMs > 0) await sleep(waitMs);
+        lastStudyActionAt = Date.now();
+        probed++;
         try {
-            await waitStudyDelay(studyDelayMs);
             const dispatched = await withFriendRestaurant(hostGid, 0, async () => {
                 const reply = await rpc('getStudyCandidates', { host_gid: hostGid, host_type: 0 });
                 const candidates = (Array.isArray(reply?.candidates) ? reply.candidates : [])
@@ -418,90 +489,253 @@ async function autoStudy(studyDelayMs = 0): Promise<string> {
                 await rpc('dispatchStudy', { host_gid: hostGid, dish_id: toNum(candidate.dish_id), host_type: 0 }, true);
                 return candidate;
             });
-            if (!dispatched) continue;
+            if (!dispatched) {
+                studyBlocked.set(hostGid, Date.now() + 15 * 60_000);
+                continue;
+            }
             const dish = cfg.getRestaurantDish(toNum(dispatched.dish_id));
             log('餐厅', `开始偷师 ${dish?.name || dispatched.dish_id}（${friend.name || hostGid}）`, { module: 'restaurant', event: 'restaurant_study', result: 'ok' });
-            return dish?.name || String(dispatched.dish_id);
+            return { label: dish?.name || String(dispatched.dish_id) };
         } catch (error) {
             if (isBusyError(error)) {
                 noteBusy('偷师');
-                return '';
+                return { label: '' };
             }
-            if (isNonMutualFriendError(error)) {
-                studyBlocked.set(hostGid, now + 6 * 60 * 60_000);
+            if (isStudyAlreadyDispatchedError(error)) {
+                // 账号级已派驻中，换其他好友同样会被拒，本轮直接结束
+                return { label: '' };
+            }
+            if (isStudyHostUnavailableError(error)) {
+                studyBlocked.set(hostGid, Date.now() + 30 * 60_000);
                 continue;
             }
-            studyBlocked.set(hostGid, now + 10 * 60_000);
+            if (isNonMutualFriendError(error)) {
+                studyBlocked.set(hostGid, Date.now() + 6 * 60 * 60_000);
+                continue;
+            }
+            studyBlocked.set(hostGid, Date.now() + 10 * 60_000);
             noteError('偷师', error);
         }
     }
-    return '';
+    return { label: '' };
 }
 
 async function autoCleanSocial(restaurant: any, delayMs = 0): Promise<number> {
+    let total = 0;
     const items = Array.isArray(restaurant?.social?.social_items) ? restaurant.social.social_items : [];
     const ids = items.map((row: any) => toNum(row?.instance_id)).filter((id: number) => id > 0);
-    if (!ids.length) return 0;
-    await waitOwnDelay(delayMs);
-    const reply = await execute('cleanSocialItems', { instanceIds: ids });
-    const cleaned = toNum(reply?.cleaned_count) || ids.length;
-    log('餐厅', `自动清理餐厅社交物品 ×${cleaned}`, { module: 'restaurant', event: 'restaurant_clean_social', result: 'ok' });
-    return cleaned;
+    if (ids.length) {
+        await waitOwnDelay(delayMs);
+        const reply = await execute('cleanSocialItems', { instanceIds: ids });
+        const cleaned = toNum(reply?.cleaned_count) || ids.length;
+        total += cleaned;
+        log('餐厅', `自动清理餐厅社交物品 ×${cleaned}`, { module: 'restaurant', event: 'restaurant_clean_social', result: 'ok' });
+    }
+    // 清理自家垃圾前必须确认服务端允许（can_clean_trash === true），避免无权清理时每轮空撞报错
+    const trashes = Array.isArray(restaurant?.social?.trashes) ? restaurant.social.trashes : [];
+    const trashIds = trashes.map((row: any) => toNum(row?.trash_id)).filter((id: number) => id > 0);
+    if (trashIds.length && restaurant?.social?.can_clean_trash === true) {
+        await waitOwnDelay(delayMs);
+        const reply = await execute('cleanTrash', { hostGid: 0, trashIds });
+        const cleaned = toNum(reply?.cleaned_count) || trashIds.length;
+        total += cleaned;
+        log('餐厅', `自动清理自家餐厅垃圾 ×${cleaned}`, { module: 'restaurant', event: 'restaurant_clean_social', result: 'ok' });
+    }
+    return total;
 }
 
-async function autoFriendInteract(studyDelayMs = 0): Promise<string> {
-    if (isFeatureBlocked('friends')) return '';
+async function autoFriendInteract(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_SLICE_MS): Promise<{ label: string; resumeAt?: number }> {
+    if (isFeatureBlocked('friends')) return { label: '' };
     const friends = await service.getFriendsPlain();
     const now = Date.now();
     let mooch = 0;
     let clean = 0;
+    let visited = 0;
+    let resumeAt: number | undefined;
     for (const friend of friends) {
         if (busyUntil > Date.now()) break;
         const social = friend?.restaurant?.social;
         const gid = toNum(friend?.gid);
         if (!social || !gid) continue;
         if ((friendInteractBlocked.get(gid) || 0) > now) continue;
-        const doMooch = !!social.can_mooch && mooch < 12;
-        const doClean = !!social.can_clean_trash && clean < 12;
+        const doMooch = !!social.can_mooch && !isFeatureBlocked('mooch') && (friendMoochBlocked.get(gid) || 0) <= now;
+        const doClean = !!social.can_clean_trash;
         if (!doMooch && !doClean) continue;
+        if (visited >= MAX_FRIEND_INTERACT_PER_CYCLE || Date.now() >= sliceDeadline) {
+            // 达到本切片好友上限或时间片上限，立刻释放全局场景锁，让路给农牧场与前台
+            resumeAt = Math.max(Date.now() + 10_000, lastStudyActionAt + studyDelayMs);
+            break;
+        }
+        const waitMs = studyDelayRemainingMs(studyDelayMs);
+        if (waitMs > MAX_IN_LOCK_DELAY_MS) {
+            // 大延迟绝不在锁内 sleep，记录唤醒时刻后立刻退出释放锁
+            resumeAt = Date.now() + waitMs;
+            break;
+        }
+        if (waitMs > 0) await sleep(waitMs);
+        lastStudyActionAt = Date.now();
+        visited++;
         try {
-            await waitStudyDelay(studyDelayMs);
             await withFriendRestaurant(gid, 0, async () => {
+                let touched = false;
                 if (doMooch) {
-                    await rpc('moochDish', { host_gid: gid }, true);
-                    mooch++;
-                    await sleep(300);
+                    try {
+                        await rpc('moochDish', { host_gid: gid }, true);
+                        mooch++;
+                        touched = true;
+                        friendMoochBlocked.set(gid, Date.now() + 30 * 60_000);
+                        await sleep(200);
+                    } catch (moochErr) {
+                        if (isMoochClosedError(moochErr)) {
+                            blockFeature('mooch', '当前阶段暂不开放好友蹭饭，暂停自动蹭饭', 30);
+                        } else if (isMoochEmptyError(moochErr)) {
+                            friendMoochBlocked.set(gid, Date.now() + 30 * 60_000);
+                        } else {
+                            throw moochErr;
+                        }
+                    }
                 }
                 if (doClean) {
                     const view = await rpc('getRestaurantVisitorView', { host_gid: gid, host_type: 0 });
                     const trashes = view?.restaurant?.social?.trashes || [];
                     const trashIds = trashes.map((t: any) => toNum(t?.trash_id)).filter(Boolean);
-                    await rpc('cleanTrash', { host_gid: gid, trash_ids: trashIds }, true);
-                    clean++;
-                    await sleep(300);
+                    if (trashIds.length > 0) {
+                        await rpc('cleanTrash', { host_gid: gid, trash_ids: trashIds }, true);
+                        clean++;
+                        touched = true;
+                        await sleep(200);
+                    }
+                    // 无论是否清到垃圾都记录冷却，杜绝无垃圾时每轮反复空扫同一批好友
+                    friendInteractBlocked.set(gid, Date.now() + (touched ? 15 : 30) * 60_000);
+                } else if (touched) {
+                    friendInteractBlocked.set(gid, Date.now() + 15 * 60_000);
                 }
             });
         } catch (error) {
             if (isBusyError(error)) { noteBusy('好友餐厅互动'); break; }
             if (isNonMutualFriendError(error)) {
-                friendInteractBlocked.set(gid, now + 6 * 60 * 60_000);
+                friendInteractBlocked.set(gid, Date.now() + 6 * 60 * 60_000);
                 continue;
             }
             if (isNotOpenError(error) || isLockedError(error)) {
                 blockFeature('friends', '餐厅好友互动暂不可用，暂停好友餐厅互动');
                 break;
             }
-            friendInteractBlocked.set(gid, now + 30 * 60_000);
+            friendInteractBlocked.set(gid, Date.now() + 30 * 60_000);
             noteError('好友餐厅互动', error);
         }
+        // 若配置的延迟超过锁内短停阈值，每完成 1 位好友立刻退出释放场景锁
+        if (studyDelayMs > MAX_IN_LOCK_DELAY_MS) {
+            resumeAt = lastStudyActionAt + studyDelayMs;
+            break;
+        }
     }
-    if (!mooch && !clean) return '';
+    if (!mooch && !clean) return { label: '', resumeAt };
     const parts: string[] = [];
     if (mooch) parts.push(`蹭饭 ${mooch}`);
     if (clean) parts.push(`帮清垃圾 ${clean}`);
     const text = parts.join('、');
     log('餐厅', `好友餐厅互动：${text}`, { module: 'restaurant', event: 'restaurant_friend_interact', result: 'ok' });
-    return text;
+    return { label: text, resumeAt };
+}
+
+/**
+ * 自动加速研发：仅对已在研发中且尚未完成的菜品生效，每次巡查最多使用 1 个加速道具；
+ * 不主动发起新研发，道具不足或不可用时冷却 30 分钟。
+ */
+async function autoSpeedResearch(delayMs = 0): Promise<string> {
+    if (isFeatureBlocked('speed_research')) return '';
+    const overview = await service.getRecipeRaw();
+    const rows = service.recipeList(overview);
+    const now = Date.now();
+    for (const row of rows) {
+        if (toNum(row?.recipe_state) !== 4) continue;
+        const dishId = toNum(row?.dish_id);
+        if (!dishId || (blockedSpeedResearch.get(dishId) || 0) > now) continue;
+        const endAt = toNum(row?.research_progress?.end_at_ms);
+        if (!(endAt > now)) continue;
+        try {
+            await waitOwnDelay(delayMs);
+            const reply = await execute('speedUpResearch', { dishId, count: 1 });
+            const name = cfg.getRestaurantDish(dishId)?.name || String(dishId);
+            const costs = (Array.isArray(reply?.costs) ? reply.costs : [])
+                .filter((c: any) => toNum(c?.count) > 0)
+                .map((c: any) => `${cfg.getRestaurantItemName(toNum(c.id))}×${toNum(c.count)}`)
+                .join('、');
+            log('餐厅', `自动加速研发：${name}${costs ? `（消耗 ${costs}）` : ''}`, { module: 'restaurant', event: 'restaurant_speed_research', result: 'ok' });
+            return name;
+        } catch (error: any) {
+            if (isBusyError(error)) { noteBusy('研发加速'); return ''; }
+            blockedSpeedResearch.set(dishId, now + 30 * 60_000);
+            const text = String(error?.message || error || '');
+            if (text.includes('不足') || text.includes('未解锁') || text.includes('未开启') || text.includes('上限')) {
+                blockFeature('speed_research', '研发加速道具不足或暂不可用，暂停自动加速研发', 30);
+            } else {
+                noteError('研发加速', error);
+            }
+            return '';
+        }
+    }
+    return '';
+}
+
+/**
+ * 自动应答员工信任检查：仅回应对方已发起、接收方尚未选择的检查，
+ * 按服务端下发的 outcomes 收益表为接收方选择最优选项，并自动标记已读历史结果；不主动发起、不耗道具。
+ */
+async function autoTrustCheck(delayMs = 0): Promise<number> {
+    if (isFeatureBlocked('trust_check') || isFeatureBlocked('staff')) return 0;
+    let overview: any;
+    try {
+        overview = await execute('getEmployOverview');
+    } catch (error) {
+        if (isLockedError(error)) { blockFeature('staff', '员工功能未解锁，暂停自动雇佣与领工资'); return 0; }
+        throw error;
+    }
+    const active = Array.isArray(overview?.employee_state?.active) ? overview.employee_state.active : [];
+    const nowSec = Math.floor(Date.now() / 1000);
+    let handled = 0;
+    for (const emp of active) {
+        const employmentId = toNum(emp?.employment_id);
+        if (!employmentId) continue;
+        const checks = Array.isArray(emp?.trust_checks) ? emp.trust_checks : [];
+        for (const check of checks) {
+            const checkId = toNum(check?.check_id);
+            if (!checkId) continue;
+            if (check?.has_unread_result) {
+                try { await execute('trustCheckMarkViewed', { employmentId, checkId }); } catch (error) { if (isBusyError(error)) throw error; }
+            }
+            const senderOption = toNum(check?.sender_option);
+            const receiverOption = toNum(check?.receiver_option);
+            if (!senderOption || receiverOption > 0) continue;
+            const deadlineAt = toNum(check?.deadline_at);
+            if (deadlineAt > 0 && deadlineAt <= nowSec) continue;
+            const outcomes = Array.isArray(check?.outcomes) ? check.outcomes : [];
+            let bestOption = 0;
+            let bestScore = -Infinity;
+            for (const outcome of outcomes) {
+                if (toNum(outcome?.sender_option) !== senderOption) continue;
+                const option = toNum(outcome?.receiver_option);
+                if (option <= 0) continue;
+                const result = outcome?.result || {};
+                const win = toNum(result.receiver_win);
+                const lose = toNum(result.receiver_lose);
+                const score = (win - lose) * 1_000_000 + win;
+                if (score > bestScore) { bestScore = score; bestOption = option; }
+            }
+            if (!bestOption) continue;
+            try {
+                await waitOwnDelay(delayMs);
+                await execute('trustCheckDecide', { employmentId, checkId, option: bestOption });
+                handled++;
+                log('餐厅', `信任检查自动应答：选择选项 ${bestOption}`, { module: 'restaurant', event: 'restaurant_trust_check', result: 'ok' });
+            } catch (error: any) {
+                if (isBusyError(error)) throw error;
+                noteError('信任检查应答', error);
+            }
+        }
+    }
+    return handled;
 }
 
 async function autoStaffClaim(delayMs = 0): Promise<number> {
@@ -630,7 +864,7 @@ async function autoBuild(restaurant: any, delayMs = 0): Promise<number> {
     const balance = await getItemBalance(1034);
     const expansion = restaurant?.expansion || {};
     const nextExpansion = cfg.getRestaurantExpansion(toNum(expansion.count) + 1);
-    if (nextExpansion && conditionMet(nextExpansion.conds, level, decorLevel)) {
+    if (nextExpansion && !isFeatureBlocked('expand') && conditionMet(nextExpansion.conds, level, decorLevel)) {
         const cost = cfg.parseRestaurantCosts(nextExpansion.items).find((row: any) => row.id === 1034)?.count || 0;
         if (cost <= balance) {
             const size = Math.max(1, toNum(nextExpansion.size) || 1);
@@ -641,8 +875,16 @@ async function autoBuild(restaurant: any, delayMs = 0): Promise<number> {
                     log('餐厅', `自动扩建餐厅 ×${size}`, { module: 'restaurant', event: 'restaurant_build', result: 'ok' });
                     return 1;
                 } catch (error) {
-                    if (isLockedError(error)) { blockFeature('build', '装修功能未解锁，暂停自动装修与换肤'); return 0; }
                     if (isBusyError(error)) throw error;
+                    const text = String((error as any)?.message || error || '');
+                    if (text.includes('1054429') || text.includes('扩建所需餐厅等级不足') || text.includes('等级不足') || isLockedError(error)) {
+                        blockFeature('expand', '餐厅等级不足，暂停自动扩建', 60);
+                        break;
+                    }
+                    if (isNotOpenError(error)) {
+                        blockFeature('expand', '餐厅扩建暂未开放，暂停自动扩建', 60);
+                        break;
+                    }
                 }
             }
         }
@@ -793,6 +1035,7 @@ async function run(): Promise<void> {
 
     try {
         await inScene(async (sceneRestaurant) => {
+            const sliceDeadline = Date.now() + PATROL_SLICE_MS;
             const restaurant = sceneRestaurant || await execute('getRestaurant').then((reply: any) => reply?.restaurant || null);
             if (!service.isRestaurantCreated(restaurant)) return;
             const actions: string[] = [];
@@ -811,8 +1054,14 @@ async function run(): Promise<void> {
                 if (!quietNonSpending && enabled('restaurant_auto_research')) {
                     try { const n = await autoResearch(restaurant, ownDelayMs); if (n) actions.push(`研发${n}`); } catch (error) { noteError('研发', error); }
                 }
+                if (!quietNonSpending && enabled('restaurant_auto_speed_research')) {
+                    try { const n = await autoSpeedResearch(ownDelayMs); if (n) actions.push(`加速研发${n}`); } catch (error) { noteError('研发加速', error); }
+                }
                 if (enabled('restaurant_auto_staff_claim')) {
                     try { const n = await autoStaffClaim(ownDelayMs); if (n) actions.push(`领工资${n}`); } catch (error) { noteError('员工工资', error); }
+                }
+                if (enabled('restaurant_auto_trust_check')) {
+                    try { const n = await autoTrustCheck(ownDelayMs); if (n) actions.push(`信任应答${n}`); } catch (error) { noteError('信任检查应答', error); }
                 }
                 if (!quietNonSpending && enabled('restaurant_auto_hire')) {
                     try { const n = await autoHire(ownDelayMs); if (n) actions.push(`雇佣${n}`); } catch (error) { noteError('雇佣', error); }
@@ -841,11 +1090,33 @@ async function run(): Promise<void> {
             }
 
             if (friendDue && busyUntil <= Date.now()) {
-                if (enabled('restaurant_auto_study')) {
-                    try { const n = await autoStudy(studyDelayMs); if (n) actions.push(`偷师${n}`); } catch (error) { noteError('偷师', error); }
+                let friendResumeAt = 0;
+                if (Date.now() >= sliceDeadline) {
+                    // 自家经营已消耗较多时间，将好友巡查顺延至下一短切片，先释放锁给农牧场与前台
+                    friendResumeAt = Date.now() + 5000;
+                } else {
+                    if (enabled('restaurant_auto_study')) {
+                        try {
+                            const res = await autoStudy(studyDelayMs, sliceDeadline);
+                            if (res.label) actions.push(`偷师${res.label}`);
+                            if (res.resumeAt) friendResumeAt = friendResumeAt ? Math.min(friendResumeAt, res.resumeAt) : res.resumeAt;
+                        } catch (error) { noteError('偷师', error); }
+                    }
+                    if (busyUntil <= Date.now() && enabled('restaurant_auto_friend_interact')) {
+                        if (Date.now() >= sliceDeadline) {
+                            const nextAt = Math.max(Date.now() + 5000, lastStudyActionAt + studyDelayMs);
+                            friendResumeAt = friendResumeAt ? Math.min(friendResumeAt, nextAt) : nextAt;
+                        } else {
+                            try {
+                                const res = await autoFriendInteract(studyDelayMs, sliceDeadline);
+                                if (res.label) actions.push(`好友互动(${res.label})`);
+                                if (res.resumeAt) friendResumeAt = friendResumeAt ? Math.min(friendResumeAt, res.resumeAt) : res.resumeAt;
+                            } catch (error) { noteError('好友餐厅互动', error); }
+                        }
+                    }
                 }
-                if (busyUntil <= Date.now() && enabled('restaurant_auto_friend_interact')) {
-                    try { const n = await autoFriendInteract(studyDelayMs); if (n) actions.push(`好友互动(${n})`); } catch (error) { noteError('好友餐厅互动', error); }
+                if (friendResumeAt > 0) {
+                    nextFriendCheckAt = Math.min(nextFriendCheckAt, friendResumeAt);
                 }
             }
 

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { NButton } from 'naive-ui/es/button'
+import { NInputNumber } from 'naive-ui/es/input-number'
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
@@ -229,6 +231,65 @@ const usableItems = computed<any[]>(() => itemsData.value?.items || [])
 const bagCapacity = computed(() => Number(itemsData.value?.capacity || 0))
 const bagUsedSlots = computed(() => Number(itemsData.value?.usedSlots ?? usableItems.value.length))
 
+type RstBagCategory = 'all' | 'takeout' | 'interact' | 'other'
+const RST_BAG_CATEGORIES: Array<{ value: RstBagCategory, label: string, icon: string }> = [
+  { value: 'all', label: '全部', icon: 'i-carbon-list-boxes' },
+  { value: 'takeout', label: '外卖', icon: 'i-carbon-delivery' },
+  { value: 'interact', label: '互动道具', icon: 'i-carbon-gift' },
+  { value: 'other', label: '其他', icon: 'i-carbon-box' },
+]
+const RST_BAG_SHORT: Record<Exclude<RstBagCategory, 'all'>, string> = {
+  takeout: '外卖',
+  interact: '互动',
+  other: '物品',
+}
+const bagCategory = ref<RstBagCategory>('all')
+const bagImgFailed = ref<Record<number, boolean>>({})
+const useDialogItem = ref<any | null>(null)
+const useDialogCount = ref(1)
+
+function bagCategoryOf(item: any): Exclude<RstBagCategory, 'all'> {
+  if (String(item?.effect || '').includes('外卖'))
+    return 'takeout'
+  if (String(item?.scene || '').includes('好友') || (item?.canUse !== false && Number(item?.useId || 0) > 0))
+    return 'interact'
+  return 'other'
+}
+
+const bagCategoryCounts = computed(() => {
+  const counts: Record<RstBagCategory, number> = { all: usableItems.value.length, takeout: 0, interact: 0, other: 0 }
+  for (const item of usableItems.value)
+    counts[bagCategoryOf(item)]++
+  return counts
+})
+
+const filteredBagItems = computed(() => {
+  if (bagCategory.value === 'all')
+    return usableItems.value
+  return usableItems.value.filter(item => bagCategoryOf(item) === bagCategory.value)
+})
+
+function formatBagCount(value: unknown) {
+  const n = Number(value)
+  return Number.isFinite(n) ? n.toLocaleString('zh-CN') : '0'
+}
+
+function openUseDialog(item: any) {
+  useDialogItem.value = item
+  useDialogCount.value = 1
+}
+
+async function confirmUseDialog() {
+  const item = useDialogItem.value
+  if (!item)
+    return
+  const maxCount = Math.max(1, Number(item.count || 1))
+  const count = Math.max(1, Math.min(Math.trunc(Number(useDialogCount.value) || 1), maxCount))
+  const ok = await useItem(item, count)
+  if (ok)
+    useDialogItem.value = null
+}
+
 function itemDesc(item: any) {
   return String(item?.desc || restaurantStore.catalog?.props.get(Number(item?.itemId))?.desc || '')
 }
@@ -291,20 +352,22 @@ async function claimShareGift() {
   }
 }
 
-async function useItem(item: any, count: number) {
+async function useItem(item: any, count: number): Promise<boolean> {
   const id = String(currentAccountId.value || '')
   if (!id)
-    return
+    return false
   const res = await restaurantStore.runAction(id, 'useItem', {
     itemId: Number(item.itemId),
     uid: Number(item.uid || 0),
     count,
     useConfigId: Number(item.useId || 0),
   }, ['items', 'overview'])
-  if (res.ok)
+  if (res.ok) {
     toast.success(`已使用 ${item.name} ×${count}`)
-  else
-    toast.error(res.error || '使用道具失败')
+    return true
+  }
+  toast.error(res.error || '使用道具失败')
+  return false
 }
 
 function slotPct(slot: any) {
@@ -589,55 +652,132 @@ function slotPct(slot: any) {
       </template>
 
       <template v-else>
-        <section class="farm-card rst-panel">
-          <header class="rst-panel__head">
-            <div>
-              <h3>餐厅仓库</h3>
-              <p class="rst-muted">
-                餐厅专属仓库中的外卖包、互动道具与拾取物品
-              </p>
+        <div class="rst-bag-panel">
+          <div class="flex shrink-0 items-center justify-between gap-3">
+            <h2 class="m-0 flex items-center gap-2 text-lg font-bold">
+              <span class="i-carbon-box" /> 餐厅仓库
+            </h2>
+            <div class="flex items-center gap-2">
+              <span v-if="bagCapacity > 0 || usableItems.length" class="text-sm text-gray-500">
+                <template v-if="bagCapacity > 0">格子 {{ bagUsedSlots }} / {{ bagCapacity }} · </template>共 {{ usableItems.length }} 种物品
+              </span>
             </div>
-            <span class="rst-muted">
-              <template v-if="bagCapacity > 0">格子 {{ bagUsedSlots }} / {{ bagCapacity }} · </template>共 {{ usableItems.length }} 种
-            </span>
-          </header>
-
-          <EmptyState v-if="!usableItems.length" title="餐厅仓库暂无物品" description="获得外卖道具、互动道具或清理垃圾拾取物品后会显示在这里" icon="i-carbon-box" />
-          <div v-else class="rst-item-grid">
-            <article v-for="item in usableItems" :key="item.itemId" class="rst-item-card">
-              <div class="rst-item-card__top">
-                <img
-                  v-if="restaurantStore.itemIcon(item.itemId, item.image)"
-                  :src="restaurantStore.itemIcon(item.itemId, item.image)"
-                  alt=""
-                  width="40"
-                  height="40"
-                  class="rst-dish-icon"
-                >
-                <div class="min-w-0 flex-1">
-                  <strong class="block truncate">{{ item.name }}</strong>
-                  <span class="rst-muted">{{ item.effect || (item.scene || '餐厅物品') }} · 持有 {{ item.count }}</span>
-                </div>
-              </div>
-              <p v-if="itemDesc(item)" class="m-0 text-xs text-[var(--ui-muted)]">
-                {{ itemDesc(item) }}
-              </p>
-              <div v-if="item.canUse !== false && item.useId > 0" class="rst-slot-card__actions">
-                <BaseButton variant="secondary" size="sm" :disabled="busy || item.count <= 0" @click="useItem(item, 1)">
-                  使用 1 个
-                </BaseButton>
-                <BaseButton v-if="item.count > 1" variant="primary" size="sm" :disabled="busy" @click="useItem(item, item.count)">
-                  全部使用 ({{ item.count }})
-                </BaseButton>
-              </div>
-              <div v-else class="rst-slot-card__actions">
-                <span class="rst-pill">{{ item.scene ? `${item.scene}使用` : '仓库物品' }}</span>
-              </div>
-            </article>
           </div>
-        </section>
+
+          <EmptyState v-if="!usableItems.length" title="餐厅仓库是空的" description="获得外卖道具、互动道具或清理垃圾拾取物品后会显示在这里" icon="i-carbon-box" />
+
+          <div v-else class="rst-bag-card farm-card rounded-2xl">
+            <div class="rst-bag-toolbar panel-sticky">
+              <div class="rst-bag-categories" role="group" aria-label="餐厅仓库分类">
+                <NButton
+                  v-for="cat in RST_BAG_CATEGORIES"
+                  :key="cat.value"
+                  size="small"
+                  :type="bagCategory === cat.value ? 'primary' : 'default'"
+                  :secondary="bagCategory !== cat.value"
+                  :aria-pressed="bagCategory === cat.value"
+                  @click="bagCategory = cat.value"
+                >
+                  <span :class="cat.icon" class="mr-1.5" />{{ cat.label }}<span class="ml-1 text-xs opacity-70">({{ bagCategoryCounts[cat.value] }})</span>
+                </NButton>
+              </div>
+              <span v-if="bagCapacity > 0" class="text-xs text-[var(--ui-muted)]">
+                格子上限 {{ bagUsedSlots }} / {{ bagCapacity }}
+              </span>
+            </div>
+
+            <EmptyState v-if="!filteredBagItems.length" bare title="这个分类暂无物品" icon="i-carbon-box" />
+            <div v-else class="rst-bag-grid">
+              <article v-for="item in filteredBagItems" :key="item.itemId" class="rst-bag-item" :title="itemDesc(item)">
+                <div class="rst-bag-item__thumb">
+                  <img
+                    v-if="restaurantStore.itemIcon(item.itemId, item.image) && !bagImgFailed[item.itemId]"
+                    :src="restaurantStore.itemIcon(item.itemId, item.image)"
+                    :alt="item.name"
+                    loading="lazy"
+                    @error="bagImgFailed[item.itemId] = true"
+                  >
+                  <span v-else class="rst-bag-item__fallback">{{ (item.name || '物').slice(0, 1) }}</span>
+                </div>
+                <strong class="rst-bag-item__name" :title="item.name">{{ item.name }}</strong>
+                <div class="rst-bag-item__meta">
+                  <span class="rst-bag-type" :class="`rst-bag-type--${bagCategoryOf(item)}`">{{ RST_BAG_SHORT[bagCategoryOf(item)] }}</span>
+                  <span v-if="item.effect && item.effect !== '餐厅外卖'">{{ item.effect }}</span>
+                  <span v-else-if="item.scene">{{ item.scene }}</span>
+                </div>
+                <div class="rst-bag-item__ids">
+                  #{{ item.itemId }}
+                </div>
+                <footer class="rst-bag-item__foot">
+                  <span class="rst-bag-item__qty"><small>×</small>{{ formatBagCount(item.count) }}</span>
+                  <div class="rst-bag-item__actions">
+                    <NButton
+                      v-if="item.canUse !== false && item.useId > 0"
+                      attr-type="button"
+                      size="tiny"
+                      type="primary"
+                      secondary
+                      :disabled="busy || item.count <= 0"
+                      @click="openUseDialog(item)"
+                    >
+                      使用
+                    </NButton>
+                  </div>
+                </footer>
+              </article>
+            </div>
+          </div>
+        </div>
       </template>
     </RestaurantGate>
+
+    <BaseModal :show="!!useDialogItem" :title="`使用 ${useDialogItem?.name || '道具'}`" @close="useDialogItem = null">
+      <div v-if="useDialogItem" class="space-y-4">
+        <div class="flex items-center gap-3">
+          <div class="rst-bag-item__thumb rst-bag-item__thumb--sm">
+            <img
+              v-if="restaurantStore.itemIcon(useDialogItem.itemId, useDialogItem.image)"
+              :src="restaurantStore.itemIcon(useDialogItem.itemId, useDialogItem.image)"
+              :alt="useDialogItem.name"
+            >
+            <span v-else class="rst-bag-item__fallback">{{ (useDialogItem.name || '物').slice(0, 1) }}</span>
+          </div>
+          <div class="min-w-0 flex-1">
+            <strong class="block truncate text-[var(--ui-ink)]">{{ useDialogItem.name }}</strong>
+            <p class="rst-muted mt-0.5">
+              持有 {{ formatBagCount(useDialogItem.count) }} 个
+              <template v-if="itemDesc(useDialogItem)">
+                · {{ itemDesc(useDialogItem) }}
+              </template>
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-sm text-[var(--ui-muted)]">使用数量</span>
+          <NInputNumber
+            v-model:value="useDialogCount"
+            :min="1"
+            :max="Math.max(1, Number(useDialogItem.count || 1))"
+            size="small"
+            class="w-32"
+          />
+          <NButton size="small" secondary @click="useDialogCount = 1">
+            1 个
+          </NButton>
+          <NButton size="small" secondary @click="useDialogCount = Math.max(1, Number(useDialogItem.count || 1))">
+            全部 ({{ formatBagCount(useDialogItem.count) }})
+          </NButton>
+        </div>
+        <div class="flex justify-end gap-2">
+          <BaseButton variant="secondary" size="sm" @click="useDialogItem = null">
+            取消
+          </BaseButton>
+          <BaseButton variant="primary" size="sm" :loading="busy" @click="confirmUseDialog">
+            确认使用
+          </BaseButton>
+        </div>
+      </div>
+    </BaseModal>
 
     <BaseModal :show="roleOpen" title="切换店长形象" @close="roleOpen = false">
       <div class="space-y-4">
@@ -915,6 +1055,204 @@ function slotPct(slot: any) {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+}
+
+.rst-bag-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rst-bag-card {
+  --bag-pad: 16px;
+  padding: var(--bag-pad);
+}
+
+@media (min-width: 640px) {
+  .rst-bag-card {
+    --bag-pad: 20px;
+  }
+}
+
+.rst-bag-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: calc(-1 * var(--bag-pad)) calc(-1 * var(--bag-pad)) 14px;
+  padding: 12px var(--bag-pad);
+  border-radius: var(--ui-radius-card) var(--ui-radius-card) 0 0;
+  background: var(--ui-table-head);
+  box-shadow: 0 1px 0 var(--ui-border);
+}
+
+.rst-bag-categories {
+  display: flex;
+  min-width: 0;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.rst-bag-categories :deep(.n-button) {
+  flex: none;
+}
+
+.rst-bag-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 14px;
+}
+
+.rst-bag-item {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 16px 12px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-surface);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--ui-shadow-sm);
+  text-align: center;
+}
+
+.rst-bag-item__thumb {
+  position: relative;
+  display: grid;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 8px;
+  place-items: center;
+  border-radius: 18px;
+  background: var(--ui-surface-soft);
+}
+
+.rst-bag-item__thumb--sm {
+  width: 52px;
+  height: 52px;
+  margin-bottom: 0;
+  border-radius: 14px;
+  flex-shrink: 0;
+}
+
+.rst-bag-item__thumb img {
+  max-width: 56px;
+  max-height: 56px;
+  object-fit: contain;
+}
+
+.rst-bag-item__thumb--sm img {
+  max-width: 40px;
+  max-height: 40px;
+}
+
+.rst-bag-item__fallback {
+  color: var(--ui-subtle);
+  font-size: 24px;
+  font-weight: var(--fw-700);
+}
+
+.rst-bag-item__name {
+  width: 100%;
+  overflow: hidden;
+  color: var(--ui-ink);
+  font-size: 14px;
+  font-weight: var(--fw-650);
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rst-bag-item__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 8px;
+  color: var(--ui-muted);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.rst-bag-item__ids {
+  color: var(--ui-subtle);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rst-bag-type {
+  padding: 0 6px;
+  border-radius: 5px;
+  font-weight: var(--fw-600);
+}
+
+.rst-bag-type--takeout {
+  color: var(--ui-primary);
+  background: var(--ui-primary-soft);
+}
+
+.rst-bag-type--interact {
+  color: var(--ui-blue);
+  background: var(--ui-blue-soft);
+}
+
+.rst-bag-type--other {
+  color: var(--ui-muted);
+  background: var(--ui-surface-soft);
+}
+
+.rst-bag-item__foot {
+  display: flex;
+  width: 100%;
+  min-height: 34px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px dashed var(--ui-border);
+}
+
+.rst-bag-item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
+.rst-bag-item__qty {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-ink);
+  font-size: 16px;
+  font-weight: var(--fw-700);
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.rst-bag-item__qty small {
+  margin-right: 1px;
+  color: var(--ui-muted);
+  font-size: 12px;
+  font-weight: var(--fw-600);
+}
+
+@media (max-width: 520px) {
+  .rst-bag-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
 }
 
 .rst-picker-list {

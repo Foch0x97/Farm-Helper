@@ -13,6 +13,7 @@ const DEFAULT_API_CALL_TIMEOUT_MS = 10000;
 const API_CALL_TIMEOUTS_MS: Record<string, number> = {
     getTravelActivity: 90000, getTravelPass: 60000, placeTravelItem: 60000, purchaseRareShop: 60000, refreshRareShop: 30000, readNextRankingCareers: 60000, getCloseFriendOverview: 60000,
     clearRanchIllustratedNew: 40000, getRanchState: 40000, useItem: 40000, setItemsLocked: 40000, purchaseMallProduct: 40000,
+    getRestaurantPage: 60000, operateRestaurant: 60000, claimRestaurantEvents: 60000,
 };
 
 interface WorkerManagerOptions {
@@ -159,6 +160,7 @@ function createWorkerManager(options: WorkerManagerOptions) {
             stopping: false,
             disconnectedSince: 0,
             autoDeleteTriggered: false,
+            everConnected: false,
             terminalHandled: false,
             wsError: null,
             startedAt: Date.now(),
@@ -401,13 +403,16 @@ function createWorkerManager(options: WorkerManagerOptions) {
                 if (!worker.stopping && !worker.terminalHandled) onOnline?.(accountId);
                 worker.disconnectedSince = 0;
                 worker.autoDeleteTriggered = false;
+                worker.everConnected = true;
                 worker.wsError = null;
             } else if (!worker.stopping) {
                 const now = Date.now();
                 if (!worker.disconnectedSince) worker.disconnectedSince = now;
                 const offlineMs = now - worker.disconnectedSince;
                 const autoDeleteMs = getOfflineAutoDeleteMs(accountId);
-                if (!worker.autoDeleteTriggered && offlineMs >= autoDeleteMs) {
+                // 刚启动、尚未连上过的账号给 10 分钟宽限，避免服务重启连接稍慢被直接删号
+                const deleteAfterMs = worker.everConnected ? autoDeleteMs : Math.max(autoDeleteMs, 10 * 60_000);
+                if (!worker.autoDeleteTriggered && offlineMs >= deleteAfterMs) {
                     worker.autoDeleteTriggered = true;
                     const offlineMin = Math.floor(offlineMs / 60000);
                     log('系统', `账号 ${worker.name} 持续离线 ${offlineMin} 分钟，自动删除账号信息`);

@@ -223,8 +223,21 @@ const activityHandlers: Record<string, RpcHandler> = {
     deployTravelDog: (args, ctx) => require('../services/activity-center').deployTravelDog(ctx.accountId(), ...args),
 };
 
+const restaurantPageInflight = new Map<string, Promise<any>>();
+
 const restaurantHandlers: Record<string, RpcHandler> = {
-    getRestaurantPage: args => require('../services/restaurant/service').getPage(String(args[0] || 'overview')),
+    getRestaurantPage: (args, ctx) => {
+        const page = String(args[0] || 'overview');
+        const key = `${ctx.accountId()}:${page}`;
+        let pending = restaurantPageInflight.get(key);
+        if (!pending) {
+            pending = Promise.resolve()
+                .then(() => require('../services/restaurant/service').getPage(page))
+                .finally(() => { restaurantPageInflight.delete(key); });
+            restaurantPageInflight.set(key, pending);
+        }
+        return pending;
+    },
     operateRestaurant: args => require('../services/restaurant/actions').manual(String(args[0] || ''), args[1]),
     claimRestaurantEvents: () => require('../services/restaurant/automation').claimEventsManual(),
 };

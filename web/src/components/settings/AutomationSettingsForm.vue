@@ -201,10 +201,12 @@ const restaurantRecipeStudySwitches = [
   ['restaurant_auto_study', '自动派遣偷师与召回'],
   ['restaurant_auto_use_takeout', '自动使用外卖道具'],
   ['restaurant_auto_research', '自动试配并研发菜品（美食金币）'],
+  ['restaurant_auto_speed_research', '自动加速研发（消耗加速道具）'],
 ] as const
 
 const restaurantStaffBuildSwitches = [
   ['restaurant_auto_staff_claim', '自动领取兼职工资'],
+  ['restaurant_auto_trust_check', '自动应答员工信任检查'],
   ['restaurant_auto_hire', '自动雇佣空闲员工（美食金币）'],
   ['restaurant_auto_build', '自动摆功能家具与扩建升级（美食金币）'],
   ['restaurant_auto_skin', '自动装备最高分家具皮肤'],

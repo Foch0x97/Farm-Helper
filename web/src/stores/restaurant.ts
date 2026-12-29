@@ -7,7 +7,8 @@ export type RestaurantPageKey = 'overview' | 'recipes' | 'staff' | 'build' | 'st
 interface RestaurantStaticCatalog {
   dishes: Map<number, { icon: string, name: string, type: string, cuisineName: string, level: number, sell: number, exp: number, cookSec: number, candidates: number[] }>
   ingredients: Map<number, { icon: string, name: string, typeName: string }>
-  furniture: Map<number, { icon: string, name: string, type: string, score: number }>
+  furniture: Map<number, { icon: string, name: string, type: string, score: number, w?: number, h?: number }>
+  skins: Map<number, { id: number, name: string, furnitureId: number, type: string, score: number, icon: string }>
   cuisines: Map<number, { banner: string, name: string, desc: string, recommendNames: string[] }>
   currencies: Map<number, { icon: string, name: string }>
   props: Map<number, { icon: string, name: string, desc: string }>
@@ -36,6 +37,9 @@ export async function ensureRestaurantStaticCatalog(): Promise<RestaurantStaticC
       const furniture = new Map<number, any>()
       for (const row of json.furniture || [])
         furniture.set(Number(row.id), row)
+      const skins = new Map<number, any>()
+      for (const row of json.skins || [])
+        skins.set(Number(row.id), row)
       const cuisines = new Map<number, any>()
       for (const row of json.cuisines || [])
         cuisines.set(Number(row.id), row)
@@ -45,7 +49,7 @@ export async function ensureRestaurantStaticCatalog(): Promise<RestaurantStaticC
       const props = new Map<number, any>()
       for (const row of [...(json.takeout || []), ...(json.props || [])])
         props.set(Number(row.id), row)
-      staticCatalog.value = { dishes, ingredients, furniture, cuisines, currencies, props }
+      staticCatalog.value = { dishes, ingredients, furniture, skins, cuisines, currencies, props }
       return staticCatalog.value
     }
     catch {
@@ -113,6 +117,7 @@ export const useRestaurantStore = defineStore('restaurant', () => {
       const { data } = await api.get('/api/restaurant/page', {
         params: { page },
         headers: { 'x-account-id': id },
+        timeout: 65000,
         skipErrorToast: true,
       } as any)
       if (accountId.value !== id || requestSeq[page] !== seq)
@@ -152,6 +157,7 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     try {
       const { data } = await api.post('/api/restaurant/action', { action, input }, {
         headers: { 'x-account-id': id },
+        timeout: 65000,
         skipErrorToast: true,
       } as any)
       if (!data?.ok) {
@@ -181,6 +187,7 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     try {
       const { data } = await api.post('/api/restaurant/events/claim', {}, {
         headers: { 'x-account-id': id },
+        timeout: 65000,
         skipErrorToast: true,
       } as any)
       if (!data?.ok) {
@@ -205,6 +212,25 @@ export const useRestaurantStore = defineStore('restaurant', () => {
 
   function furnitureIcon(furnitureId: number): string {
     return normalizeAssetUrl(staticCatalog.value?.furniture.get(Number(furnitureId))?.icon)
+  }
+
+  function skinIcon(skinId: number, fallbackFurnitureId = 0): string {
+    const icon = staticCatalog.value?.skins.get(Number(skinId))?.icon
+    if (icon)
+      return normalizeAssetUrl(icon)
+    return fallbackFurnitureId ? furnitureIcon(fallbackFurnitureId) : ''
+  }
+
+  function skinsForFurniture(furnitureId: number) {
+    const targetId = Number(furnitureId)
+    if (!targetId || !staticCatalog.value)
+      return []
+    const out: Array<{ id: number, name: string, furnitureId: number, type: string, score: number, icon: string }> = []
+    for (const skin of staticCatalog.value.skins.values()) {
+      if (Number(skin.furnitureId) === targetId)
+        out.push(skin)
+    }
+    return out.sort((a, b) => Number(b.score || 0) - Number(a.score || 0))
   }
 
   function cuisineBanner(cuisineId: number): string {
@@ -263,6 +289,8 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     claimEvents,
     dishIcon,
     furnitureIcon,
+    skinIcon,
+    skinsForFurniture,
     cuisineBanner,
     currencyIcon,
     formatClockDuration,

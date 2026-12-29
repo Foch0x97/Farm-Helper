@@ -108,9 +108,26 @@ function isTransientDiscoveryError(error: any): boolean {
     return TRANSIENT_DISCOVERY_CODES.has(code) || /timeout|aborted|socket|other side closed/i.test(String(error?.message || ''));
 }
 
-export async function discoverWxTargets(kind: 'long' | 'short', fetchImpl: typeof fetch = fetch): Promise<Target[]> {
+function parseWxDiscoveryTargets(data: any, kind: 'long' | 'short'): Target[] {
     const domain = kind === 'long' ? 'longcloud.weixin.com' : 'shortcloud.weixin.com';
     const proto = kind === 'long' ? 'mmtlsovertcp' : 'http';
+    const item = data?.dns?.domainlist?.find((x: any) => x.name === domain);
+    const ports: number[] = item?.protocollist?.find((x: any) => x.name === proto)?.portlist || [];
+    const preferredOrder = [8080, 443, 5000, 80];
+    const orderedPorts = [
+        ...preferredOrder.filter(p => ports.includes(p)),
+        ...ports.filter(p => !preferredOrder.includes(p)),
+    ];
+    const ips = (item?.iplist || []).map((x: any) => x.ip).filter(Boolean);
+    return ips.flatMap((ip: string) => orderedPorts.map((port: number) => ({ ip, port })));
+}
+
+export async function discoverWxTargets(
+    kind: 'long' | 'short',
+    fetchImpl: typeof fetch = fetch,
+    exchange?: { short?: Target[] },
+): Promise<Target[]> {
+    if (kind === 'short' && exchange?.short?.length) return exchange.short;
     for (let attempt = 0; attempt < 2; attempt++) {
         try {
             const response = await fetchImpl(WX_DNS_DISCOVERY_URL, {
@@ -125,10 +142,10 @@ export async function discoverWxTargets(kind: 'long' | 'short', fetchImpl: typeo
                 break;
             }
             const data: any = await response.json();
-            const item = data?.dns?.domainlist?.find((x: any) => x.name === domain);
-            const ports = item?.protocollist?.find((x: any) => x.name === proto)?.portlist || [];
-            const ips = (item?.iplist || []).map((x: any) => x.ip).filter(Boolean);
-            const out = ips.flatMap((ip: string) => ports.map((port: number) => ({ ip, port })));
+            const out = parseWxDiscoveryTargets(data, kind);
+            if (kind === 'long' && exchange) {
+                exchange.short = parseWxDiscoveryTargets(data, 'short');
+            }
             if (out.length) return out;
             break;
         } catch (error) {
@@ -142,15 +159,16 @@ export async function discoverWxTargets(kind: 'long' | 'short', fetchImpl: typeo
     return [...DEFAULT_WX_TARGETS[kind]];
 }
 
-async function targets(kind: 'long' | 'short') {
-    return discoverWxTargets(kind);
+async function targets(kind: 'long' | 'short', exchange?: { short?: Target[] }) {
+    return discoverWxTargets(kind, fetch, exchange);
 }
 
 export async function getNativeWxLoginCode(loginBuffer: string, appId: string): Promise<string> {
     const { req, device, host } = manualRequest(loginBuffer, crypto.randomBytes(32));
     let session: Session | undefined;
     const failures: string[] = [];
-    for (const t of (await targets('long')).slice(0, 6)) {
+    const exchange: { short?: Target[] } = {};
+    for (const t of (await targets('long', exchange)).slice(0, 6)) {
         try {
             const c = await socket(t.ip, t.port);
             const a = ecdh(); const b = ecdh(); const hello = ch(a.pub, b.pub);
@@ -238,5 +256,5 @@ export async function getNativeWxLoginCode(loginBuffer: string, appId: string): 
         }
         throw new Error('ShortLink AppData decrypt/parse failed');
     };
-    let last: Error | undefined; for (const t of await targets('short')) try { return await early(t); } catch (e: any) { last = e; } throw last || new Error('Unable to request wx.login code');
+    let last: Error | undefined; for (const t of await targets('short', exchange)) try { return await early(t); } catch (e: any) { last = e; } throw last || new Error('Unable to request wx.login code');
 }

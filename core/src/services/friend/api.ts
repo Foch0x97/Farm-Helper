@@ -33,7 +33,11 @@ networkEvents.on('disconnected', () => { allFriendsRequests = {}; });
 async function fetchAllFriends(forceSync: boolean, priority: 'low' | 'normal'): Promise<any> {
     const isQQ: boolean = CONFIG.platform === 'qq';
     if (isQQ) {
-        await syncKnownFriendGidsFromRecentVisitors(forceSync, priority);
+        try {
+            await syncKnownFriendGidsFromRecentVisitors(forceSync, priority);
+        } catch {
+            // 访客同步偶发失败时保留已有已知好友名单，继续拉取好友列表
+        }
         const { friends, partial } = await fetchQqFriendsByKnownGids(priority, forceSync);
         if (friends.length || partial) {
             return { ...buildFriendReply(friends), partial };

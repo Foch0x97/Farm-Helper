@@ -286,8 +286,35 @@ async function execute(action: string, input: any = {}): Promise<any> {
         case 'switchLayout': return rpc('switchLayout', { layout_id: toNum(data.layoutId ?? data.layout_id) }, true);
         case 'buyLayout': return rpc('buyLayout', { layout_id: toNum(data.layoutId ?? data.layout_id), expected_costs: Array.isArray(data.expectedCosts) ? data.expectedCosts.map((row: any) => ({ id: toNum(row.id), count: toNum(row.count) })) : [] }, true);
         case 'renameLayout': return rpc('renameLayout', { layout_id: toNum(data.layoutId ?? data.layout_id), name: String(data.name || '') }, true);
-        case 'saveLayout': return rpc('saveLayout', { layout_id: toNum(data.layoutId ?? data.layout_id), change: data.change || {}, name: String(data.name || '') }, true);
-        case 'previewSaveLayout': return rpc('previewSaveLayout', { layout_id: toNum(data.layoutId ?? data.layout_id), change: data.change || {} });
+        case 'saveLayout': {
+            const layoutId = toNum(data.layoutId ?? data.layout_id) || 1;
+            const rawChange = data.change || {};
+            const change = {
+                added: Array.isArray(rawChange.added) ? rawChange.added : [],
+                updated: Array.isArray(rawChange.updated) ? rawChange.updated : [],
+                removed_instance_ids: Array.isArray(rawChange.removed_instance_ids)
+                    ? rawChange.removed_instance_ids.map(toNum).filter(Boolean)
+                    : [],
+                covers: Array.isArray(rawChange.covers) ? rawChange.covers : [],
+            };
+            if (data.skipPreview !== true) {
+                await rpc('previewSaveLayout', { layout_id: layoutId, change });
+            }
+            return rpc('saveLayout', { layout_id: layoutId, change, name: String(data.name || '') }, true);
+        }
+        case 'previewSaveLayout': {
+            const layoutId = toNum(data.layoutId ?? data.layout_id) || 1;
+            const rawChange = data.change || {};
+            const change = {
+                added: Array.isArray(rawChange.added) ? rawChange.added : [],
+                updated: Array.isArray(rawChange.updated) ? rawChange.updated : [],
+                removed_instance_ids: Array.isArray(rawChange.removed_instance_ids)
+                    ? rawChange.removed_instance_ids.map(toNum).filter(Boolean)
+                    : [],
+                covers: Array.isArray(rawChange.covers) ? rawChange.covers : [],
+            };
+            return rpc('previewSaveLayout', { layout_id: layoutId, change });
+        }
         case 'getLayoutSet': return rpc('getLayoutSet');
         case 'getLayout': return rpc('getLayout', { layout_id: toNum(data.layoutId ?? data.layout_id) });
         case 'getBuildInventory': return rpc('getBuildInventory');
@@ -397,13 +424,54 @@ async function execute(action: string, input: any = {}): Promise<any> {
             const itemId = toNum(data.itemId ?? data.item_id);
             const count = Math.max(1, toNum(data.count) || 1);
             const metadata = getItemById(itemId);
-            const target = data.hostGid || data.host_gid || data.useConfigId || data.use_config_id
-                ? { host_gid: toNum(data.hostGid ?? data.host_gid) || toNum(getUserState().gid), use_config_id: toNum(data.useConfigId ?? data.use_config_id) }
-                : undefined;
-            const request = types.UseRequest.create({ item: { id: itemId, count, uid: toNum(data.uid) }, target });
-            const body = types.UseRequest.encode(request).finish();
-            const { body: replyBody } = await sendMsgAsync('gamepb.itempb.ItemService', 'Use', body);
-            const reply = types.UseReply.decode(replyBody);
+            let uid = toNum(data.uid ?? data.itemUid);
+            if (!uid && itemId > 0) {
+                // 官方 ItemService.Use 对餐厅外卖与放置类道具要求携带背包条目 uid，未传时自动补查场景 3 背包
+                const bagReply = await rpc('bag', { global_scene_id: 3 }).catch(() => null);
+                const pool = [
+                    ...(Array.isArray(bagReply?.physical_items) ? bagReply.physical_items : []),
+                    ...(Array.isArray(bagReply?.virtual_items) ? bagReply.virtual_items : []),
+                    ...(Array.isArray(bagReply?.item_bag?.items) ? bagReply.item_bag.items : []),
+                ];
+                const matched = pool.find((entry: any) => toNum(entry?.id ?? entry?.item_id) === itemId && toNum(entry?.uid) > 0);
+                if (matched) uid = toNum(matched.uid);
+            }
+            const hostGid = toNum(data.hostGid ?? data.host_gid);
+            const useConfigId = toNum(data.useConfigId ?? data.use_config_id);
+            const hasTarget = !!(hostGid || useConfigId || data.useConfigId !== undefined || data.use_config_id !== undefined);
+            const effectiveHostGid = hostGid || toNum(getUserState().gid);
+            const itemPayload: Record<string, any> = uid > 0 ? { id: itemId, count, uid } : { id: itemId, count };
+            const targetCandidates: Array<Record<string, any> | undefined> = [];
+            if (hasTarget) {
+                targetCandidates.push({ host_gid: effectiveHostGid, use_config_id: useConfigId });
+                if (useConfigId === 0) {
+                    targetCandidates.push({ host_gid: effectiveHostGid });
+                } else if (hostGid > 0) {
+                    targetCandidates.push({ host_gid: effectiveHostGid, use_config_id: 0 });
+                    targetCandidates.push({ host_gid: effectiveHostGid });
+                }
+            } else {
+                targetCandidates.push(undefined);
+                if (effectiveHostGid > 0) {
+                    targetCandidates.push({ host_gid: effectiveHostGid, use_config_id: 0 });
+                }
+            }
+            let reply: any = null;
+            let lastError: any = null;
+            for (const target of targetCandidates) {
+                try {
+                    const request = types.UseRequest.create({ item: itemPayload, target });
+                    const body = types.UseRequest.encode(request).finish();
+                    const { body: replyBody } = await sendMsgAsync('gamepb.itempb.ItemService', 'Use', body);
+                    reply = types.UseReply.decode(replyBody);
+                    break;
+                } catch (cause: any) {
+                    lastError = cause;
+                    const errText = `${cause?.code ?? ''} ${cause?.message || cause || ''}`;
+                    if (!errText.includes('1000020')) throw cause;
+                }
+            }
+            if (!reply) throw lastError;
             return { reply, metadata };
         }
         default: throw Object.assign(new Error(`未知餐厅操作: ${action}`), { code: 'INVALID_ACTION' });
