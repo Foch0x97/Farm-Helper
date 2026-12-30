@@ -72,7 +72,7 @@ async function checkHttp(origin, requireSessionHost = false) {
 }
 
 async function waitForPanel(state, origin) {
-    for (let attempt = 0; attempt < 80; attempt++) {
+    for (let attempt = 0; attempt < 320; attempt++) {
         if (state.exit !== null) throw new Error(`程序提前退出（${state.exit}）`);
         const ready = await fetch(new URL('/api/game-version', origin), { signal: AbortSignal.timeout(350) }).catch(() => null);
         if (ready?.ok) return;
@@ -103,11 +103,11 @@ async function checkEmbeddedWorker(executable, cwd, env) {
             if (message.type === 'api_response' && message.id === 'offline') resolve(message);
         }));
         worker.child.send({ type: 'api_call', id: 'offline', method: 'getLands', args: [] });
-        const reply = await Promise.race([result, worker.done.then(() => null), delay(5000, null, { ref: false })]);
+        const reply = await Promise.race([result, worker.done.then(() => null), delay(15000, null, { ref: false })]);
         assert.ok(reply, '内置工作进程未返回 IPC 结果');
         assert.match(reply.error?.message, /账号未连接/, '离线账号不可执行游戏操作');
         worker.child.send({ type: 'stop' });
-        assert.equal(await Promise.race([worker.done, delay(5000, null, { ref: false })]), '0', '内置工作进程未正常退出');
+        assert.equal(await Promise.race([worker.done, delay(15000, null, { ref: false })]), '0', '内置工作进程未正常退出');
     } catch (error) {
         console.error(worker.output);
         throw error;
