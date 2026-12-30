@@ -1,0 +1,72 @@
+name: 同步托管 NapCat 基础镜像
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_image:
+        description: 上游双架构 NapCat 源镜像（需支持 amd64/arm64）
+        required: true
+        default: 'lmq8267/napcat:v4.18.38'
+        type: string
+      target_tag:
+        description: 推送到自托管仓库的版本标签（如 v4.18.38）
+        required: true
+        default: 'v4.18.38'
+        type: string
+      publish_latest:
+        description: 同时更新 latest 标签
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+  TARGET_REPO: napcat-docker
+
+jobs:
+  sync:
+    name: 同步多架构镜像到 Docker Hub
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: 校验参数
+        env:
+          SOURCE_IMAGE: ${{ inputs.source_image }}
+          TARGET_TAG: ${{ inputs.target_tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$DOCKERHUB_USERNAME" =~ ^[a-z0-9]+$ ]]; then
+            echo "::error::Set the DOCKERHUB_USERNAME repository variable."
+            exit 1
+          fi
+          if [[ ! "$TARGET_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][a-zA-Z0-9]+)?$ ]]; then
+            echo "::error::Invalid target_tag: $TARGET_TAG"
+            exit 1
+          fi
+          if [[ -z "$SOURCE_IMAGE" ]]; then
+            echo "::error::source_image is required"
+            exit 1
+          fi
+      - name: 登录 Docker Hub
+        uses: docker/login-action@v3
+        with:
+          registry: docker.io
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: 原样同步多架构清单
+        env:
+          SOURCE_IMAGE: ${{ inputs.source_image }}
+          TARGET_TAG: ${{ inputs.target_tag }}
+          PUBLISH_LATEST: ${{ inputs.publish_latest }}
+        run: |
+          set -euo pipefail
+          TARGET_BASE="docker.io/$DOCKERHUB_USERNAME/$TARGET_REPO"
+          TAGS=(--tag "$TARGET_BASE:$TARGET_TAG")
+          if [[ "$PUBLISH_LATEST" == "true" ]]; then
+            TAGS+=(--tag "$TARGET_BASE:latest")
+          fi
+          docker buildx imagetools create "${TAGS[@]}" "$SOURCE_IMAGE"
+          docker buildx imagetools inspect "$TARGET_BASE:$TARGET_TAG"
