@@ -66,6 +66,9 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
         if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
         try {
             const data = await ctx.provider.getInteractRecords(id);
+            if (!Array.isArray(data) || data.some((record: any) => !record || typeof record !== 'object' || Array.isArray(record))) {
+                return res.status(502).json({ ok: false, error: '加载访客记录失败' });
+            }
             res.json({ ok: true, data });
         } catch (e: any) {
             handleApiError(res, e);

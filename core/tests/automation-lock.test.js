@@ -43,3 +43,25 @@ test('automation lock allows nested calls in the same task', async () => {
 
     assert.equal(maxActive, 2);
 });
+
+test('automation lock runs priority tasks ahead of queued background tasks', async () => {
+    const order = [];
+    let releaseFirst;
+    const firstHold = new Promise(resolve => { releaseFirst = resolve; });
+
+    const p1 = runExclusiveAutomationTask('bg-1', async () => {
+        order.push('bg-1');
+        await firstHold;
+    });
+    const p2 = runExclusiveAutomationTask('bg-2', async () => {
+        order.push('bg-2');
+    });
+    const p3 = runExclusiveAutomationTask('ui-priority', async () => {
+        order.push('ui-priority');
+    }, { priority: true });
+
+    releaseFirst();
+    await Promise.all([p1, p2, p3]);
+
+    assert.deepEqual(order, ['bg-1', 'ui-priority', 'bg-2']);
+});

@@ -142,4 +142,8 @@ test('餐厅商店、详情页自动领奖开关、统一标签顺序与秒级�
   assert.match(routerSrc, /reloadForStaleChunk/)
   assert.match(routerSrc, /router\.onError/)
   assert.match(routerSrc, /vite:preloadError/)
+
+  const friendStoreSrc = read('src/stores/friend.ts')
+  assert.match(friendStoreSrc, /interactRequestSequence/)
+  assert.match(friendStoreSrc, /reqSeq !== interactRequestSequence/)
 })

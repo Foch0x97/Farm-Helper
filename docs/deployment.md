@@ -2,14 +2,16 @@
 
 [环境要求和启动命令](../README.md#开始使用) · [面板配置](settings.md) · [数据与备份](../README.md#数据与备份)
 
-> 本文适用于 v1.4.5。运行环境与扫码渠道说明见下文，功能变化见[更新日志](../CHANGELOG.md)。
+> 本文适用于 v1.4.6。运行环境与扫码渠道说明见下文，功能变化见[更新日志](../CHANGELOG.md)。
 
 ## 首次使用
 
 1. 在运行助手的机器上打开面板，以 `admin` / `admin` 进入密码设置。保存新密码后重新登录。远程或 Docker 部署可以用 `FARM_ADMIN_INITIAL_PASSWORD` 初始化。
 2. 从左侧账号菜单选择「添加账号」。QQ 支持「输入 Code 登录」以及管理员开启后的「QQ 扫码登录」（支持 Docker 伴生 NapCat 容器与外接 NapCat 网关两种接入方式）。微信选择「微信登录」，支持应用宝、手游助手与腾讯电脑管家扫码。普通用户可选平台由管理员在「用户管理」中设置。
 
-   - **Docker 伴生 NapCat 容器（推荐 Docker 用户）**：项目内置可选的 `napcat` profile 与 `qq-miniapp-openauth` 插件，在 Compose 目录执行 `docker compose --profile napcat up -d --build` 启动伴生容器后，管理员在「通用设置 → 系统设置 → QQ 扫码登录（NapCat）」开启开关并选择「Docker 伴生容器」，点击「检测连接」确认就绪后保存即可（无需填写网关地址与接口签名，容器间通过只读共享凭据卷通信，不对外暴露 6099 端口）。
+   - **Docker 伴生 NapCat 容器（推荐 Docker 用户）**：项目内置可选的 `napcat` profile 与 `qq-miniapp-openauth` 插件，默认基于项目自托管的 `linux/amd64` + `linux/arm64` 双架构基础镜像 `foch0x97/napcat-docker:v4.18.38`。在 Compose 目录执行 `docker compose --profile napcat up -d --build` 启动伴生容器后，管理员在「管理后台 → 系统设置 → QQ 扫码登录（NapCat）」开启开关并选择「Docker 伴生容器」，点击「检测连接」确认就绪后保存即可（无需填写网关地址与接口签名，容器间通过只读共享凭据卷通信，不对外暴露 6099 端口）。
+     - **自定义基础镜像**：如需切换其他兼容的 NapCat 镜像源，在根目录 `.env` 中设置 `NAPCAT_IMAGE=你的镜像名:标签`（例如 `NAPCAT_IMAGE=foch0x97/napcat-docker:v4.18.38`）后重新执行 `docker compose --profile napcat up -d --build`。
+     - **离线镜像包导入（网络受限环境）**：若宿主机无法直连拉取，可先在可联网机器下载或导出离线 `.tar` 镜像包并传至目标机器，执行 `docker load -i napcat-docker.tar` 导入后查看导入的镜像名（`docker images`），再在 `.env` 中将其写入 `NAPCAT_IMAGE=<导入的镜像名:标签>`，最后运行 `docker compose --profile napcat up -d --build` 即可离线完成构建。
    - **外接 NapCat 网关（兼容单文件/裸机/远程网关）**：管理员可在同一配置卡选择「外接 NapCat 网关」，填写 [qq-miniapp-auth](https://github.com/liyangpengs/qq-miniapp-auth) 的服务地址（默认端口 8787）与 `API_SIGNING_SECRET`。开启后，获准使用 QQ 的普通用户即可使用 QQ 扫码登录。
 3. 微信扫码时备注可留空。新增账号默认用微信昵称，编辑账号留空时保留原备注。扫码确认后看弹窗里的授权保存结果和连接状态，确认在线后再开启所需的农场、牧场和好友策略。
 4. 已保存授权的微信账号支持掉线自动重连（默认离线 3 分钟后尝试，每次掉线最多重试 3 次），容器或进程重启后也会自动刷新已保存授权恢复在线。授权失效时可能需要重新扫码。
@@ -49,7 +51,7 @@ docker compose up -d --no-build
 docker compose ps
 ```
 
-如需固定版本，在 `.env` 设置 `FARM_IMAGE=foch0x97/farm-helper:v1.4.5`。两个服务使用同一个镜像，面板会等待会话宿主就绪。
+如需固定版本，在 `.env` 设置 `FARM_IMAGE=foch0x97/farm-helper:v1.4.6`。两个服务使用同一个镜像，面板会等待会话宿主就绪。
 
 ### 从源码构建镜像
 

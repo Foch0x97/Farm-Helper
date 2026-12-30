@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [更新日志](../CHANGELOG.md) · [使用许可](../LICENSE)
 
-当前指南对应 v1.4.5，Core 与 WebUI 版本及各版变更见[更新日志](../CHANGELOG.md)。
+当前指南对应 v1.4.6，Core 与 WebUI 版本及各版变更见[更新日志](../CHANGELOG.md)。
 
 ## 从这里开始
 

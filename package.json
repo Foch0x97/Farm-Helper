@@ -1,6 +1,6 @@
 {
   "name": "farm-helper",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "license": "SEE LICENSE IN LICENSE",
   "packageManager": "pnpm@10.30.2",
   "scripts": {

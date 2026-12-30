@@ -96,6 +96,10 @@ export const useFriendStore = defineStore('friend', () => {
   const knownFriendSettingsSaving = computed(() => settingsRequest.value === 'save')
   let settingsSequence = 0
   let friendsRequestSequence = 0
+  const interactRecords = ref<any[]>([])
+  const interactLoading = ref(false)
+  const interactError = ref('')
+  let interactRequestSequence = 0
   watch(() => accountStore.currentAccountId, () => {
     settingsSequence++
     settingsRequest.value = null
@@ -105,6 +109,10 @@ export const useFriendStore = defineStore('friend', () => {
     loading.value = false
     friendsListState.value = 'unloaded'
     friendsError.value = ''
+    interactRequestSequence++
+    interactRecords.value = []
+    interactLoading.value = false
+    interactError.value = ''
   }, { flush: 'sync' })
   const friendLands = ref<Record<string, any[]>>({})
   const friendLandsLoading = ref<Record<string, boolean>>({})
@@ -113,9 +121,6 @@ export const useFriendStore = defineStore('friend', () => {
   const friendCareer = ref<Record<string, CareerHarvestSteal | null>>({})
   const blacklist = ref<BlacklistItem[]>([])
   const stealBlacklist = ref<BlacklistItem[]>([])
-  const interactRecords = ref<any[]>([])
-  const interactLoading = ref(false)
-  const interactError = ref('')
   const interactionItems = ref<FriendInteractionItemDto[]>([])
   const interactionItemsLoading = ref(false)
   const interactionItemsError = ref('')
@@ -377,16 +382,28 @@ export const useFriendStore = defineStore('friend', () => {
   }
 
   async function fetchInteractRecords(accountId: string) {
-    if (!accountId)
+    const targetId = String(accountId || '').trim()
+    if (!targetId) {
+      interactRequestSequence++
+      interactRecords.value = []
+      interactError.value = ''
+      interactLoading.value = false
       return
+    }
+    const reqSeq = ++interactRequestSequence
     interactLoading.value = true
     interactError.value = ''
     interactRecords.value = []
 
+    const isStale = () => reqSeq !== interactRequestSequence
+      || String(accountStore.currentAccountId || '').trim() !== targetId
+
     try {
       const res = await api.get('/api/interact-records', {
-        headers: { 'x-account-id': accountId },
+        headers: { 'x-account-id': targetId },
       })
+      if (isStale())
+        return
       if (res.data.ok) {
         interactRecords.value = Array.isArray(res.data.data) ? res.data.data : []
       }
@@ -395,10 +412,13 @@ export const useFriendStore = defineStore('friend', () => {
       }
     }
     catch (error: any) {
+      if (isStale())
+        return
       interactError.value = getApiErrorMessage(error, '加载访客记录失败')
     }
     finally {
-      interactLoading.value = false
+      if (!isStale())
+        interactLoading.value = false
     }
   }
 

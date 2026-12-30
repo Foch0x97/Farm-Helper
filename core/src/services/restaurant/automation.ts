@@ -28,7 +28,7 @@ const blockedSpeedResearch = new Map<number, number>();
 const studyBlocked = new Map<number, number>();
 const friendInteractBlocked = new Map<number, number>();
 const friendMoochBlocked = new Map<number, number>();
-const researchTrials = new Map<number, { guess: number[]; tried: Array<Set<number>> }>();
+const researchTrials = new Map<number, { guess: number[]; tried: Array<Set<number>>; requiredCount: number; triedCounts: Set<number> }>();
 const featureBlockedUntil = new Map<string, number>();
 
 const MAX_STUDY_PROBE_PER_CYCLE = 3;
@@ -78,6 +78,11 @@ function isStudyHostUnavailableError(error: any): boolean {
 function isResearchInProgressError(error: any): boolean {
     const text = String(error?.code || error?.message || error || '');
     return text.includes('1054218') || text.includes('当前已有菜品正在研发');
+}
+
+function isInvalidTrialCountError(error: any): boolean {
+    const text = String(error?.code || error?.message || error || '');
+    return text.includes('1054209') || text.includes('试配食材种类数错误');
 }
 
 function isInsufficientFoodCoinError(error: any): boolean {
@@ -340,23 +345,30 @@ async function autoResearch(restaurant: any, delayMs = 0): Promise<string> {
 
         const candidates = parseResearchCandidates(dish);
         if (!candidates.length) continue;
-        const k = Math.min(Math.max(1, toNum(dish.ingredient_count) || 2), candidates.length);
+        const maxCount = Math.min(4, candidates.length);
+        const revealedInit = revealedResearchIds(row);
+        const initialCount = revealedInit.length >= 1 && revealedInit.length <= maxCount
+            ? revealedInit.length
+            : Math.min(Math.max(1, toNum(dish.ingredient_count) || 2), maxCount);
         const trialProgress = row.trial_progress || {};
         let canReveal = !!trialProgress.can_reveal;
         let state = researchTrials.get(dishId);
-        if (!state || state.guess.length !== k) {
-            const revealed = revealedResearchIds(row);
+        if (!state || state.requiredCount < 1 || state.requiredCount > maxCount || state.guess.length !== state.requiredCount) {
+            const k = initialCount;
             state = {
-                guess: revealed.length >= k ? revealed.slice(0, k) : candidates.slice(0, k),
+                guess: revealedInit.length >= k ? revealedInit.slice(0, k) : candidates.slice(0, k),
                 tried: Array.from({ length: k }, () => new Set<number>()),
+                requiredCount: k,
+                triedCounts: new Set<number>(),
             };
             researchTrials.set(dishId, state);
         }
 
+        let k = state.requiredCount;
         let { guess } = state;
         let matched = false;
         let fatal = false;
-        for (let attempt = 0; attempt < 5 && !matched && !fatal; attempt++) {
+        for (let attempt = 0; attempt < 8 && !matched && !fatal; attempt++) {
             let reply: any;
             try {
                 await waitOwnDelay(delayMs);
@@ -364,6 +376,24 @@ async function autoResearch(restaurant: any, delayMs = 0): Promise<string> {
             } catch (error) {
                 if (isBusyError(error)) { noteBusy('试配'); return ''; }
                 if (isLockedError(error)) { blockedResearch.set(dishId, now + 30 * 60_000); return ''; }
+                if (isInvalidTrialCountError(error)) {
+                    // 服务端报 1054209（试配食材种类数错误）时自动在 1..maxCount 范围内探测实际所需食材数
+                    state.triedCounts.add(k);
+                    const probeOrder = [2, 3, 4, 1].filter(n => n <= maxCount && !state!.triedCounts.has(n));
+                    const nextCount = probeOrder[0];
+                    if (nextCount) {
+                        k = nextCount;
+                        state.requiredCount = nextCount;
+                        guess = candidates.slice(0, nextCount);
+                        state.guess = guess;
+                        state.tried = Array.from({ length: nextCount }, () => new Set<number>());
+                        continue;
+                    }
+                    blockedResearch.set(dishId, now + 30 * 60_000);
+                    noteError('试配', error);
+                    fatal = true;
+                    break;
+                }
                 blockedResearch.set(dishId, now + 10 * 60_000);
                 noteError('试配', error);
                 fatal = true;
@@ -384,7 +414,9 @@ async function autoResearch(restaurant: any, delayMs = 0): Promise<string> {
                         revealed = revealedResearchIds(freshRow);
                     } catch {}
                 }
-                if (revealed.length >= k) {
+                if (revealed.length >= 1 && revealed.length <= maxCount) {
+                    k = revealed.length;
+                    state.requiredCount = k;
                     guess = revealed.slice(0, k);
                     state.guess = guess;
                     state.tried = Array.from({ length: k }, () => new Set<number>());
@@ -757,14 +789,69 @@ async function autoStaffClaim(delayMs = 0): Promise<number> {
     return ids.length;
 }
 
-function chooseJob(overview: any): number {
-    const staffs = overview?.employer_state?.staffs || [];
+const STAFF_JOB_NAMES: Record<number, string> = { 1: '服务员', 2: '厨师', 3: '安保' };
+
+/**
+ * 服务端 StaffQuota.max === 0 表示该岗位（如服务员/厨师）无单岗硬上限，仅受总人数 max_staffs 限制；
+ * 只有 max > 0（如安保 max=1）才受单岗配额限制。
+ */
+function getOpenJobs(overview: any): number[] {
+    const employer = overview?.employer_state || {};
+    const staffs = Array.isArray(employer.staffs) ? employer.staffs : [];
+    const maxStaffs = toNum(employer.max_staffs);
+    if (maxStaffs > 0 && staffs.length >= maxStaffs) return [];
+    const quotas = Array.isArray(employer.quotas) ? employer.quotas : [];
+    const open: number[] = [];
     for (const job of [1, 2, 3]) {
-        const quota = (overview?.employer_state?.quotas || []).find((row: any) => toNum(row.job) === job);
-        const current = staffs.filter((row: any) => toNum(row.job) === job).length;
-        if (!quota || current < toNum(quota.max)) return job;
+        const quota = quotas.find((row: any) => toNum(row?.job) === job);
+        const current = staffs.filter((row: any) => toNum(row?.job) === job).length;
+        const max = quota ? toNum(quota.max) : 0;
+        if (!quota || max === 0 || current < max) open.push(job);
     }
-    return 1;
+    return open;
+}
+
+function scoreCandidateForJob(candidate: any, job: number): { score: number; matchedSpecialty: boolean; bestGrade: number } {
+    const workingJob = toNum(candidate?.working_job);
+    const buffs = Array.isArray(candidate?.buffs) ? candidate.buffs : [];
+    let matchedSpecialty = workingJob > 0 && workingJob === job;
+    let bestGrade = 0;
+    let effectSum = 0;
+    let roleBuffBonus = 0;
+
+    for (const buff of buffs) {
+        const grade = toNum(buff?.grade);
+        const effect = toNum(buff?.effect_value);
+        const scopeRole = toNum(buff?.scope_role);
+        if (grade > bestGrade) bestGrade = grade;
+        if (scopeRole === job) {
+            matchedSpecialty = true;
+            roleBuffBonus += 5000 + grade * 400 + effect;
+        } else if (scopeRole === 0) {
+            // 通用增益（无岗位限制）
+            effectSum += grade * 200 + effect;
+        }
+    }
+
+    const source = toNum(candidate?.target?.source) || 1;
+    // 岗位对口优先 > 特长品阶与增益数值 > 好友优先于普通 NPC（同等品阶下）
+    let score = 0;
+    if (workingJob > 0) {
+        score += workingJob === job ? 100_000 : -20_000;
+    }
+    if (matchedSpecialty) score += 50_000;
+    score += bestGrade * 10_000 + roleBuffBonus + effectSum;
+    if (source === 2) score += 1000;
+    return { score, matchedSpecialty, bestGrade };
+}
+
+function pickBestHireCost(candidate: any, balance: number): any {
+    const costs = (Array.isArray(candidate?.hire_costs) ? candidate.hire_costs : [])
+        .filter((row: any) => toNum(row?.tier_id) > 0 && toNum(row?.wage) >= 0)
+        .sort((a: any, b: any) => toNum(a.wage) - toNum(b.wage) || toNum(b.hire_sec) - toNum(a.hire_sec));
+    if (!costs.length) return null;
+    const affordable = costs.find((row: any) => toNum(row.wage) === 0 || balance < 0 || toNum(row.wage) <= balance);
+    return affordable || null;
 }
 
 async function autoHire(delayMs = 0): Promise<number> {
@@ -776,9 +863,9 @@ async function autoHire(delayMs = 0): Promise<number> {
         if (isLockedError(error)) { blockFeature('staff', '员工功能未解锁，暂停自动雇佣与领工资'); return 0; }
         throw error;
     }
-    const worker = overview?.employer_state || {};
-    const staffs = worker.staffs || [];
-    if (toNum(worker.max_staffs) > 0 && staffs.length >= toNum(worker.max_staffs)) return 0;
+    const openJobs = getOpenJobs(overview);
+    if (!openJobs.length) return 0;
+
     let reply: any;
     try {
         reply = await execute('getStaffCandidates', {});
@@ -786,20 +873,76 @@ async function autoHire(delayMs = 0): Promise<number> {
         if (isLockedError(error)) { blockFeature('staff', '员工功能未解锁，暂停自动雇佣与领工资'); return 0; }
         throw error;
     }
+    const staffs = Array.isArray(overview?.employer_state?.staffs) ? overview.employer_state.staffs : [];
+    const hiredCfgIds = new Set<number>(staffs.map((s: any) => toNum(s?.cfg_id)).filter((id: number) => id > 0));
+    const hiredFriendGids = new Set<number>(staffs.map((s: any) => toNum(s?.profile?.gid)).filter((gid: number) => gid > 0));
+    const balance = await service.getRestaurantItemBalance(1034).catch(() => -1);
+
     const candidates = Array.isArray(reply?.candidates) ? reply.candidates : [];
-    const available = candidates.filter((row: any) => toNum(row.state) === 1 && toNum(row.target?.gid) > 0 && (row.hire_costs || []).length);
-    const candidate = available.find((row: any) => toNum(row.target?.source) === 2) || available[0];
-    if (!candidate) return 0;
+    const plans: Array<{
+        candidate: any;
+        job: number;
+        tier: any;
+        score: number;
+        bestGrade: number;
+        source: number;
+        targetId: number;
+        cfgId: number;
+    }> = [];
+
+    for (const row of candidates) {
+        if (toNum(row?.state) !== 1) continue;
+        const source = toNum(row?.target?.source) || (toNum(row?.target?.gid) > 0 ? 2 : 1);
+        const targetId = source === 2 ? toNum(row?.target?.gid) : 0;
+        const cfgId = toNum(row?.cfg_id);
+        // 好友候选必须有合法 gid 且未被雇佣；NPC 候选允许 target.gid=0，必须有合法 cfg_id 且未被雇佣
+        if (source === 2) {
+            if (!targetId || hiredFriendGids.has(targetId)) continue;
+        } else if (source === 1) {
+            if (!cfgId || hiredCfgIds.has(cfgId)) continue;
+        } else {
+            continue;
+        }
+        const tier = pickBestHireCost(row, balance);
+        if (!tier) continue;
+        const workingJob = toNum(row?.working_job);
+        const candidateJobs = source === 1 && workingJob > 0
+            ? openJobs.filter(j => j === workingJob)
+            : openJobs;
+        for (const job of candidateJobs) {
+            const evalRes = scoreCandidateForJob(row, job);
+            plans.push({
+                candidate: row,
+                job,
+                tier,
+                score: evalRes.score,
+                bestGrade: evalRes.bestGrade,
+                source,
+                targetId,
+                cfgId,
+            });
+        }
+    }
+
+    if (!plans.length) return 0;
+    plans.sort((a, b) => b.score - a.score || toNum(a.tier.wage) - toNum(b.tier.wage));
+    const best = plans[0];
     const target = {
-        source: toNum(candidate.target?.source) || 1,
-        target_id: toNum(candidate.target.gid),
-        tier_id: toNum(candidate.hire_costs[0].tier_id),
-        job: chooseJob(overview),
+        source: best.source,
+        target_id: best.targetId,
+        tier_id: toNum(best.tier.tier_id),
+        job: best.job,
         ark_token: '',
-        cfg_id: toNum(candidate.cfg_id),
+        cfg_id: best.cfgId,
     };
     await waitOwnDelay(delayMs);
     await execute('hireStaff', { targets: [target] });
+    const name = String(best.candidate?.target?.name || (best.source === 2 ? `好友 ${best.targetId}` : `员工 #${best.cfgId}`));
+    log('餐厅', `自动雇佣 ${name} 担任${STAFF_JOB_NAMES[best.job] || `岗位${best.job}`}${best.bestGrade > 0 ? `（品阶 ${best.bestGrade}）` : ''}`, {
+        module: 'restaurant',
+        event: 'restaurant_staff',
+        result: 'ok',
+    });
     return 1;
 }
 

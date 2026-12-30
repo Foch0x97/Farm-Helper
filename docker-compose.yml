@@ -61,7 +61,7 @@ services:
       context: .
       dockerfile: napcat/Dockerfile
       args:
-        NAPCAT_IMAGE: ${NAPCAT_IMAGE:-mlikiowa/napcat-docker:v4.18.19}
+        NAPCAT_IMAGE: ${NAPCAT_IMAGE:-foch0x97/napcat-docker:v4.18.38}
     image: ${FARM_NAPCAT_IMAGE:-farm-helper-napcat:latest}
     container_name: farm-helper-napcat
     hostname: ${NAPCAT_DEVICE_NAME:-Farm-Helper-NapCat}
