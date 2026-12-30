@@ -60,7 +60,7 @@ docker compose up -d --no-build
 docker compose ps
 ```
 
-打开 `http://服务器IP:3007`。默认镜像为 `foch0x97/farm-helper:latest`，面板与会话宿主使用同一镜像。修改 `.env` 中的 `PORT` 可调整宿主机端口。
+打开 `http://服务器IP:3007`。默认镜像为 `foch0x97/farm-helper:latest`（也同步提供 GitHub Container Registry 官方镜像 `ghcr.io/foch0x97/farm-helper:latest`，可通过 `.env` 设置 `FARM_IMAGE` 切换），面板与会话宿主使用同一镜像。修改 `.env` 中的 `PORT` 可调整宿主机端口。
 
 如需启用内置 **Docker 伴生 NapCat 容器**支持 QQ 扫码登录（默认不启动、零额外开销），可执行：
 
@@ -89,7 +89,7 @@ pnpm dev
 | `ADMIN_PORT` | `3007` | 源码与独立文件的面板端口，通过进程环境变量或 Windows 启动器界面设置。 |
 | `ADMIN_HOST` | `0.0.0.0` | 面板监听地址（`127.0.0.1` 仅本机，`0.0.0.0` 允许局域网访问）；Windows 启动器默认仅本机，可一键切换局域网共享。 |
 | `PORT` | `3007` | Compose 宿主机映射端口。 |
-| `FARM_IMAGE` | `foch0x97/farm-helper:latest` | 两个 Compose 服务共用的镜像，可固定发布版本。 |
+| `FARM_IMAGE` | `foch0x97/farm-helper:latest` | 两个 Compose 服务共用的镜像，可固定发布版本或切换为 `ghcr.io/foch0x97/farm-helper:latest`。 |
 | `TZ` | `Asia/Shanghai` | Compose 容器时区（游戏任务与日常巡查统一采用北京时间）。 |
 | `FARM_DATA_DIR` | 见下表 | 自定义后端数据目录。 |
 | `FARM_RUNTIME_DIR` | 源码默认根目录 `runtime/` | 会话与部署运行目录，迁移时和数据一起保留。 |

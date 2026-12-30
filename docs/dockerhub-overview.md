@@ -20,8 +20,9 @@ docker compose ps
 
 | 标签 | 用途 |
 | --- | --- |
-| `foch0x97/farm-helper:latest` | Compose 默认使用，重新拉取时获取最新正式版 |
-| `foch0x97/farm-helper:{{VERSION}}` | 固定到这个版本，便于重复部署 |
+| `foch0x97/farm-helper:latest` | Docker Hub 默认镜像，重新拉取时获取最新正式版 |
+| `foch0x97/farm-helper:{{VERSION}}` | Docker Hub 固定版本标签，便于重复部署 |
+| `ghcr.io/foch0x97/farm-helper:latest` | GitHub Container Registry 官方同步镜像，可通过 `.env` 设置 `FARM_IMAGE` 切换 |
 
 如需固定版本，在 Compose 同目录的 `.env` 中加入 `FARM_IMAGE=foch0x97/farm-helper:{{VERSION}}`。两个服务共用该镜像。其他平台的独立文件在 [GitHub Releases](https://github.com/Foch0x97/Farm-Helper/releases) 下载。
 
