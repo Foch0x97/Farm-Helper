@@ -46,18 +46,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: linux-x64
-            runner: ubuntu-22.04
-            targets: node22-linux-x64
-            executables: Farm-Helper-linux-x64
-          - platform: macos
-            runner: macos-15
-            targets: node22-macos-arm64 node22-macos-x64
-            executables: Farm-Helper-macos-arm64 Farm-Helper-macos-x64
+          - { platform: linux-x64, runner: ubuntu-22.04, target: node22-linux-x64, executable: Farm-Helper-linux-x64 }
+          - { platform: macos-x64, runner: macos-15-intel, target: node22-macos-x64, executable: Farm-Helper-macos-x64 }
+          - { platform: macos-arm64, runner: macos-26, target: node22-macos-arm64, executable: Farm-Helper-macos-arm64 }
     env:
       RELEASE_PLATFORM: ${{ matrix.platform }}
-      PKG_TARGETS: ${{ matrix.targets }}
-      RELEASE_EXES: ${{ matrix.executables }}
+      PKG_TARGET: ${{ matrix.target }}
+      RELEASE_EXE: ${{ matrix.executable }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -73,27 +68,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          read -r -a targets <<< "$PKG_TARGETS"
-          read -r -a executables <<< "$RELEASE_EXES"
-          node tools/package-release.cjs "${targets[@]}"
+          node tools/package-release.cjs "$PKG_TARGET"
           if [[ "$RUNNER_OS" == "macOS" ]]; then
-            for exe in "${executables[@]}"; do
-              codesign --verify --strict "core/dist/bin/$exe"
-            done
+            codesign --verify --strict "core/dist/bin/$RELEASE_EXE"
           fi
       - name: 验证独立运行
         shell: bash
         run: |
           set -euo pipefail
-          read -r -a executables <<< "$RELEASE_EXES"
-          if [[ "$RUNNER_OS" == "macOS" ]]; then
-            arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license
-          fi
+          node tools/check-release-runtime.cjs binary "core/dist/bin/$RELEASE_EXE"
           mkdir -p release-assets
-          for exe in "${executables[@]}"; do
-            node tools/check-release-runtime.cjs binary "core/dist/bin/$exe"
-            cp "core/dist/bin/$exe" release-assets/
-          done
+          cp "core/dist/bin/$RELEASE_EXE" release-assets/
       - uses: actions/upload-artifact@v4
         with:
           name: binary-${{ matrix.platform }}

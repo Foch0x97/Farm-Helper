@@ -7,7 +7,7 @@
 - **Docker 运行镜像全面瘦身**：运行阶段仅保留后端必需生产依赖并剔除前端构建与开发依赖，镜像总体积由约 `443 MB` 缩减至约 `284 MB`（`node_modules` 由约 `231 MB` 降至约 `20.5 MB`）。
 - **大体积静态资源与代码层分离**：将内置游戏配置、活动/餐厅静态素材、核心运行组件与高频更新的后端/前端编译产物拆分为独立镜像层；首次拉取后，后续日常功能更新仅需下载数 MB 级增量代码层，大幅节省 NAS / 服务器拉取带宽与等待时间。
 - **新增 GitHub Container Registry（GHCR）官方同步镜像源**：每次发布同步推送 `foch0x97/farm-helper`（Docker Hub）与 `ghcr.io/foch0x97/farm-helper`（GHCR）双架构镜像（`linux/amd64` + `linux/arm64`），可通过 `.env` 设置 `FARM_IMAGE=ghcr.io/foch0x97/farm-helper:latest` 直接切换，并同步更新部署文档与示例配置。
-- **发布构建链路优化与常规依赖维护**：合并 macOS 双架构发布构建至单台 Apple Silicon 环境并让 Docker 多架构发布与可执行文件打包并行执行，缩短发版排队耗时；同步更新部分构建与打包链路依赖版本。
+- **发布构建链路优化与常规依赖维护**：将 Docker 多架构镜像发布与可执行文件打包改为并行执行，缩短发版等待耗时；同步更新部分构建与打包链路依赖版本。
 
 ## [v1.4.7](https://github.com/Foch0x97/Farm-Helper/releases/tag/v1.4.7) · 2026-12-30
 
