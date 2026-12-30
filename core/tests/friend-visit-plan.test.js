@@ -175,3 +175,49 @@ test('偷得多的好友优先，其次是帮助需求大的', () => {
 
     assert.deepEqual(plan.visits.map(item => item.gid), [2, 1, 3, 4]);
 });
+
+test('纯捣乱目标支持轮转偏移与冷却过滤，避免每轮永远只扫高等级前 N 位', () => {
+    const friends = [
+        friend(1, { level: 50 }),
+        friend(2, { level: 40 }),
+        friend(3, { level: 30 }),
+        friend(4, { level: 20 }),
+        friend(5, { level: 10 }),
+    ];
+
+    const round1 = buildFriendVisitPlan(baseInput({ friends, maxBadOnlyVisits: 2, badRotationOffset: 0 }));
+    const round2 = buildFriendVisitPlan(baseInput({ friends, maxBadOnlyVisits: 2, badRotationOffset: 2 }));
+    const round3 = buildFriendVisitPlan(baseInput({ friends, maxBadOnlyVisits: 2, badRotationOffset: 4 }));
+    assert.deepEqual(round1.visits.map(item => item.gid), [1, 2]);
+    assert.deepEqual(round2.visits.map(item => item.gid), [3, 4]);
+    assert.deepEqual(round3.visits.map(item => item.gid), [5, 1]);
+
+    const cooled = buildFriendVisitPlan(baseInput({
+        friends,
+        maxBadOnlyVisits: 2,
+        badAllowed: gid => gid !== 1 && gid !== 2,
+    }));
+    assert.deepEqual(cooled.visits.map(item => item.gid), [3, 4]);
+});
+
+test('stealAllowed 接收 stealNum 并支持按好友总数动态缩放农场空扫冷却', () => {
+    const { computeStealFilterCooldownMs, computeBadNoTargetCooldownMs } = require('../dist/services/friend/scheduler');
+    const seen = [];
+    const plan = buildFriendVisitPlan(baseInput({
+        friends: [friend(10, { steal: 3 }), friend(11, { steal: 7 })],
+        badEnabled: false,
+        stealAllowed: (gid, stealNum) => {
+            seen.push([gid, stealNum]);
+            return stealNum !== 3;
+        },
+    }));
+    assert.deepEqual(seen, [[10, 3], [11, 7]]);
+    assert.deepEqual(plan.visits.map(item => item.gid), [11]);
+
+    assert.equal(computeStealFilterCooldownMs(30), 5 * 60_000);
+    assert.ok(computeStealFilterCooldownMs(300) > computeStealFilterCooldownMs(100));
+    assert.equal(computeStealFilterCooldownMs(2000), 30 * 60_000);
+    assert.equal(computeBadNoTargetCooldownMs(30), 10 * 60_000);
+    assert.ok(computeBadNoTargetCooldownMs(300) > computeBadNoTargetCooldownMs(100));
+    assert.equal(computeBadNoTargetCooldownMs(2000), 60 * 60_000);
+});

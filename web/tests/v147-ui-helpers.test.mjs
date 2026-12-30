@@ -148,3 +148,10 @@ test('performance optimization: frontend stores wire SWR cache and in-flight ded
   assert.ok(ranchStoreSrc.includes('viewCache') && ranchStoreSrc.includes('VIEW_FRESH_MS'))
   assert.ok(dirSrc.includes('scopedDirectoryCache') && dirSrc.includes('SCOPED_DIR_FRESH_MS'))
 })
+
+test('RestaurantFriends displays pending tuition and confirms diamond(1004) tuition via ConfirmModal', () => {
+  const src = readFileSync(path.resolve(webRoot, 'src/views/RestaurantFriends.vue'), 'utf8')
+  assert.ok(src.includes('待缴学费'), 'should render pending tuition text')
+  assert.ok(src.includes('ConfirmModal'), 'should use ConfirmModal for diamond tuition confirmation')
+  assert.ok(src.includes('allowDiamond'), 'should pass allowDiamond only after confirmation')
+})

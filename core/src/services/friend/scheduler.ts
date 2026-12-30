@@ -18,6 +18,9 @@ const {
     getAutomation,
     isAutomationOn,
     getFriendBlacklist,
+    getStealBlacklist,
+    getPlantBlacklist,
+    getPlantBlacklistMode,
     getStealDelaySeconds,
     getAutoAcceptFriendMinLevel,
     getAutoAcceptRequireOwnLevel,
@@ -46,6 +49,7 @@ const {
 const {
     visitFriend,
     inFriendQuietHours,
+    inFriendStealQuietHours,
     cacheFriendsListFromReply,
     clearFriendsListCache,
 } = require('./visit-strategy');
@@ -75,8 +79,33 @@ let badOperationLimitReached: boolean = false;
 // PutInsects additionally reports 10004, but 10003 is the shared daily quota.
 const BAD_SHARED_LIMIT_ID: number = 10003;
 const BAD_DAILY_STATE_VERSION: number = 1;
-// 一轮最多对多少位「没可偷也没可帮」的好友做纯捣乱访问（按等级降序）
+// 一轮最多对多少位「没可偷也没可帮」的好友做纯捣乱访问（按等级降序轮转）
 const MAX_BAD_ONLY_VISITS_PER_ROUND: number = 20;
+
+// 按好友总数动态调整空进冷却：好友越多冷却越长，避免前排被过滤/无可放地块的好友每轮反复空扫
+const stealFilterCooldown = new Map<number, { stealNum: number; expiresAt: number }>();
+const badNoTargetCooldown = new Map<number, number>();
+let lastPlantFilterSignature = '';
+let badRotationOffset = 0;
+
+export function computeStealFilterCooldownMs(friendCount: number): number {
+    const total = Math.max(1, Math.trunc(Number(friendCount) || 1));
+    return Math.max(5 * 60_000, Math.min(30 * 60_000, Math.round(total * 4_000)));
+}
+
+export function computeBadNoTargetCooldownMs(friendCount: number): number {
+    const total = Math.max(1, Math.trunc(Number(friendCount) || 1));
+    return Math.max(10 * 60_000, Math.min(60 * 60_000, Math.round(total * 8_000)));
+}
+
+function resetFriendScanCooldowns(): void {
+    stealFilterCooldown.clear();
+    badNoTargetCooldown.clear();
+    lastPlantFilterSignature = '';
+    badRotationOffset = 0;
+}
+
+networkEvents.on('disconnected', resetFriendScanCooldowns);
 
 const OP_NAMES: Record<number, string> = {
     10001: '浇水',
@@ -122,6 +151,7 @@ export function checkDailyReset(): void {
             log('系统', '跨日重置，清空操作限制缓存');
         }
         operationLimits.clear();
+        resetFriendScanCooldowns();
         canGetHelpExp = true;
         badOperationLimitReached = loadBadDailyStop(today);
         if (helpAutoDisabledByLimit) {
@@ -303,7 +333,7 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
     const ignoreExpLimit: boolean = options.ignoreExpLimit || false;
 
     const effectiveHelpEnabled = runHelp && (onlyHelp || (!onlySteal && !onlyBad && helpEnabled));
-    const effectiveStealEnabled: boolean = runRegular && (onlySteal || (!onlyHelp && !onlyBad && stealEnabled));
+    const effectiveStealEnabled: boolean = runRegular && (onlySteal || (!onlyHelp && !onlyBad && stealEnabled)) && !inFriendStealQuietHours();
     const effectiveBadEnabled: boolean = runRegular && (onlyBad || (!onlyHelp && !onlySteal && badEnabled));
     const effectiveCloseHelpHarvest: boolean = runRegular && !onlySteal && !onlyBad && closeHelpHarvestEnabled;
     const effectiveCloseHelpPlant: boolean = runRegular && !onlySteal && !onlyBad && closeHelpPlantEnabled;
@@ -382,6 +412,17 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
         const policy = require('../../models/friend-management');
         const management = accountId ? policy.getFriendManagement(accountId) : null;
         const clockMinutes = require('../../utils/utils').getSystemClockMinutes();
+        const planNow = Date.now();
+        const stealBlacklistSet = new Set<number>(
+            typeof getStealBlacklist === 'function' ? (getStealBlacklist() || []).map((id: any) => toNum(id)) : [],
+        );
+        const plantBlacklistNow = typeof getPlantBlacklist === 'function' ? (getPlantBlacklist(accountId) || []) : [];
+        const plantBlacklistModeNow = typeof getPlantBlacklistMode === 'function' ? getPlantBlacklistMode(accountId) : 'blacklist';
+        const plantFilterSig = `${plantBlacklistModeNow}:${plantBlacklistNow.join(',')}`;
+        if (plantFilterSig !== lastPlantFilterSignature) {
+            stealFilterCooldown.clear();
+            lastPlantFilterSignature = plantFilterSig;
+        }
 
         // 一次算清每位好友这轮要做哪几件事，然后每位好友只进一次农场把三件事一起做完。
         const plan: any = buildFriendVisitPlan({
@@ -389,10 +430,26 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
             myGid: state.gid,
             blacklist,
             stealEnabled: effectiveStealEnabled,
-            stealAllowed: (gid: number) => !management || !policy.isStealBlocked(management, String(gid), clockMinutes),
+            stealAllowed: (gid: number, stealNum = 0) => {
+                if (stealBlacklistSet.has(gid)) return false;
+                if (management && policy.isStealBlocked(management, String(gid), clockMinutes)) return false;
+                const entry = stealFilterCooldown.get(gid);
+                if (entry) {
+                    if (entry.expiresAt > planNow && entry.stealNum === stealNum) return false;
+                    stealFilterCooldown.delete(gid);
+                }
+                return true;
+            },
             helpEnabled: effectiveHelpEnabled,
             protectDogOnly,
             badEnabled: effectiveBadEnabled && !isBadOperationLimitReached(),
+            badAllowed: (gid: number) => {
+                const until = badNoTargetCooldown.get(gid) || 0;
+                if (until > planNow) return false;
+                if (until > 0) badNoTargetCooldown.delete(gid);
+                return true;
+            },
+            badRotationOffset,
             helpAllowedForAll,
             protectDogBypassEnabled,
             getDogState: getFriendDogState,
@@ -400,6 +457,9 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
             maxBadOnlyVisits: MAX_BAD_ONLY_VISITS_PER_ROUND,
             closeFriendHelp,
         });
+        if (plan.badOnlyCount > 0) {
+            badRotationOffset += plan.badOnlyCount;
+        }
 
         const totalActions: any = {
             steal: 0, farming: 0, putBug: 0, putWeed: 0,
@@ -468,7 +528,7 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
                     const allowCloseHelpPlant = !!target.wantCloseHelpPlant && isAutomationOn('friend_close_help_plant');
                     if (!allowSteal && !allowHelp && !allowBad && !allowCloseHelpHarvest && !allowCloseHelpPlant) return;
                     if (allowSteal) attemptedStealVisit = true;
-                    await visitFriend(target, totalActions, state.gid, state.accountId, {
+                    const visitRes = await visitFriend(target, totalActions, state.gid, state.accountId, {
                         allowSteal,
                         allowHelp,
                         allowBad,
@@ -476,6 +536,15 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
                         allowCloseHelpHarvest,
                         allowCloseHelpPlant,
                     });
+                    if (visitRes?.stealSkippedByFilter && target.stealNum > 0) {
+                        stealFilterCooldown.set(target.gid, {
+                            stealNum: target.stealNum,
+                            expiresAt: Date.now() + computeStealFilterCooldownMs(friends.length),
+                        });
+                    }
+                    if (visitRes?.badNoTarget) {
+                        badNoTargetCooldown.set(target.gid, Date.now() + computeBadNoTargetCooldownMs(friends.length));
+                    }
                 }, { detached: true });
             } catch (e: any) {
                 if (isGatewayYieldError(e) || String(e.message).includes('stage=pending')) throw e;

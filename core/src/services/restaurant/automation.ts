@@ -23,9 +23,13 @@ let busyUntil = 0;
 let lastBusyLogAt = 0;
 let lastOwnActionAt = 0;
 let lastStudyActionAt = 0;
+let friendInteractCursorGid = 0;
+let studyCursorGid = 0;
 const blockedResearch = new Map<number, number>();
 const blockedSpeedResearch = new Map<number, number>();
 const studyBlocked = new Map<number, number>();
+const studyTuitionBlocked = new Map<number, number>();
+const studyEmptyAtLevel = new Map<number, { level: number; expiresAt: number }>();
 const friendInteractBlocked = new Map<number, number>();
 const friendMoochBlocked = new Map<number, number>();
 const flowerFriendBlocked = new Map<number, number>();
@@ -76,6 +80,11 @@ function isStudyHostUnavailableError(error: any): boolean {
     const text = String(error?.code || error?.message || error || '');
     return text.includes('1054106') || text.includes('1054108')
         || text.includes('接待位已满') || text.includes('连续两次');
+}
+
+function isStudyTuitionPendingError(error: any): boolean {
+    const text = String(error?.code || error?.message || error || '');
+    return text.includes('1054111') || /待缴学费|未结清学费|先缴纳学费/.test(text);
 }
 
 function isResearchInProgressError(error: any): boolean {
@@ -198,9 +207,13 @@ function resetSchedule(): void {
     lastBusyLogAt = 0;
     lastOwnActionAt = 0;
     lastStudyActionAt = 0;
+    friendInteractCursorGid = 0;
+    studyCursorGid = 0;
     blockedResearch.clear();
     blockedSpeedResearch.clear();
     studyBlocked.clear();
+    studyTuitionBlocked.clear();
+    studyEmptyAtLevel.clear();
     friendInteractBlocked.clear();
     friendMoochBlocked.clear();
     flowerFriendBlocked.clear();
@@ -493,6 +506,125 @@ function compareStudyCandidate(a: any, b: any, fastStudy = false): number {
         || (toNum(a?.preview?.plan_study_sec) - toNum(b?.preview?.plan_study_sec));
 }
 
+function computeStudyEmptyCooldownMs(friendCount: number): number {
+    const total = Math.max(1, Math.trunc(Number(friendCount) || 1));
+    const fullSweepMs = Math.ceil(total / MAX_STUDY_PROBE_PER_CYCLE) * 15_000;
+    return Math.max(30 * 60_000, Math.min(120 * 60_000, Math.ceil(fullSweepMs * 1.5)));
+}
+
+/**
+ * 按好友菜系与餐厅等级剪枝：若该菜系在对方当前等级下可解锁的所有菜谱咱们均已满熟练度，
+ * 无需进入对方餐厅查候选（对方升级后自动重新放行）。
+ */
+function hasUnmasteredDishForCuisineLevel(cuisineId: number, friendLevel: number, myProficiencyByDish: Map<number, number>): boolean {
+    if (cuisineId <= 0 || friendLevel <= 0 || !myProficiencyByDish || myProficiencyByDish.size === 0) return true;
+    const allDishes: any[] = Array.isArray(cfg.dishes) ? cfg.dishes : [];
+    const matching = allDishes.filter((d: any) => {
+        if (toNum(d?.cuisine_id) !== cuisineId) return false;
+        const cap = toNum(d?.proficiency_cap);
+        if (cap <= 0) return false;
+        const reqLevel = cfg.parseRestaurantCondition(d?.cond).restaurantLevel || 0;
+        return reqLevel <= friendLevel;
+    });
+    if (!matching.length) return true;
+    return matching.some((d: any) => (myProficiencyByDish.get(toNum(d.dish_id)) || 0) < toNum(d.proficiency_cap));
+}
+
+async function settleStudyTuition(record: any, isRecallFirst = false): Promise<{ settled: boolean; label: string }> {
+    const dispatchId = toNum(record?.dispatch_id);
+    if (!dispatchId) return { settled: false, label: '' };
+    const now = Date.now();
+    if ((studyTuitionBlocked.get(dispatchId) || 0) > now) return { settled: false, label: '' };
+
+    const tuitionId = toNum(record?.tuition?.id);
+    const tuitionCount = toNum(record?.tuition?.count);
+
+    // 严禁自动消耗钻石（1004）结清偷师学费
+    if (tuitionId === 1004 && tuitionCount > 0) {
+        studyTuitionBlocked.set(dispatchId, now + 6 * 60 * 60_000);
+        log('餐厅', `偷师待缴学费需消耗钻石 ×${tuitionCount}，已拦截自动扣钻，请前往「餐厅 → 好友与偷师」手动确认`, {
+            module: 'restaurant',
+            event: 'restaurant_study',
+            result: 'warn',
+        });
+        return { settled: false, label: '' };
+    }
+
+    if (isRecallFirst) {
+        try {
+            await execute('recallStudy', { dispatchId });
+            if (tuitionCount <= 0) return { settled: true, label: '完成偷师' };
+        } catch (error) {
+            if (isBusyError(error)) { noteBusy('召回偷师'); return { settled: false, label: '' }; }
+            if (!isStudyTuitionPendingError(error)) {
+                studyTuitionBlocked.set(dispatchId, now + 30 * 60_000);
+                noteError('召回偷师', error);
+                return { settled: false, label: '' };
+            }
+        }
+    }
+
+    if (tuitionId === 1034 && tuitionCount > 0) {
+        const balance = await service.getRestaurantItemBalance(1034);
+        if (balance < tuitionCount) {
+            studyTuitionBlocked.set(dispatchId, now + 30 * 60_000);
+            log('餐厅', `美食金币不足（需 ${tuitionCount}，当前 ${balance}），暂缓自动结清偷师学费（30 分钟后重试）`, {
+                module: 'restaurant',
+                event: 'restaurant_study',
+                result: 'warn',
+            });
+            return { settled: false, label: '' };
+        }
+    }
+
+    try {
+        await execute('payStudyTuition', { dispatchId, tuitionItemId: tuitionId });
+        studyTuitionBlocked.delete(dispatchId);
+        return { settled: true, label: '完成偷师' };
+    } catch (error: any) {
+        if (isBusyError(error)) { noteBusy('结清偷师学费'); return { settled: false, label: '' }; }
+        if (error?.code === 'STUDY_TUITION_DIAMOND_BLOCKED') {
+            studyTuitionBlocked.set(dispatchId, now + 6 * 60 * 60_000);
+            log('餐厅', '偷师待缴学费需消耗钻石，已拦截自动扣钻，请手动确认支付', {
+                module: 'restaurant',
+                event: 'restaurant_study',
+                result: 'warn',
+            });
+            return { settled: false, label: '' };
+        }
+        if (isInsufficientFoodCoinError(error)) {
+            studyTuitionBlocked.set(dispatchId, now + 30 * 60_000);
+            log('餐厅', '美食金币不足，暂缓自动结清偷师学费（30 分钟后重试）', {
+                module: 'restaurant',
+                event: 'restaurant_study',
+                result: 'warn',
+            });
+            return { settled: false, label: '' };
+        }
+        if (!isRecallFirst) {
+            // 若服务端要求先 recall 再结算，做一次降级尝试
+            try {
+                await execute('recallStudy', { dispatchId });
+                studyTuitionBlocked.delete(dispatchId);
+                return { settled: true, label: '完成偷师' };
+            } catch (recallErr) {
+                if (isStudyTuitionPendingError(recallErr)) {
+                    studyTuitionBlocked.set(dispatchId, now + 30 * 60_000);
+                    log('餐厅', '偷师存在待缴学费阻塞（1054111），已暂停自动重试 30 分钟', {
+                        module: 'restaurant',
+                        event: 'restaurant_study',
+                        result: 'warn',
+                    });
+                    return { settled: false, label: '' };
+                }
+            }
+        }
+        studyTuitionBlocked.set(dispatchId, now + 30 * 60_000);
+        noteError('结清偷师学费', error);
+        return { settled: false, label: '' };
+    }
+}
+
 async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_SLICE_MS, fastStudy = false): Promise<{ label: string; resumeAt?: number }> {
     const effectiveDelayMs = fastStudy ? 0 : studyDelayMs;
     const dispatchReply = await execute('getStudyDispatches');
@@ -500,7 +632,7 @@ async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_S
     const activeRecord = records.find((row: any) => toNum(row.state) === 1);
     if (activeRecord) {
         if (fastStudy) {
-            // 极速偷师：若当前进行中的偷师已达到满熟练度且允许召回，立刻召回并缴费结算，提前腾出下一轮学艺槽
+            // 极速偷师：若当前进行中的偷师已达到满熟练度且允许召回，立刻召回并按预算保护结算，提前腾出下一轮学艺槽
             const nowSec = getServerTimeSec();
             const recallReadyAt = toNum(activeRecord.recall_ready_at);
             const pending = toNum(activeRecord.pending_proficiency);
@@ -511,14 +643,15 @@ async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_S
                 const progress = service.recipeList(recipeOverview).find((p: any) => toNum(p?.dish_id) === toNum(activeRecord.dish_id));
                 const currentProf = toNum(progress?.proficiency);
                 if (currentProf + pending >= cap) {
-                    try { await execute('recallStudy', { dispatchId: activeRecord.dispatch_id }); } catch {}
-                    try { await execute('payStudyTuition', { dispatchId: activeRecord.dispatch_id }); } catch {}
-                    log('餐厅', `极速偷师：${dishCfg?.name || activeRecord.dish_id} 熟练度已满（${currentProf}+${pending}/${cap}），自动提前结业`, {
-                        module: 'restaurant',
-                        event: 'restaurant_study',
-                        result: 'ok',
-                    });
-                    return { label: '极速结业' };
+                    const res = await settleStudyTuition(activeRecord, true);
+                    if (res.settled) {
+                        log('餐厅', `极速偷师：${dishCfg?.name || activeRecord.dish_id} 熟练度已满（${currentProf}+${pending}/${cap}），自动提前结业`, {
+                            module: 'restaurant',
+                            event: 'restaurant_study',
+                            result: 'ok',
+                        });
+                        return { label: '极速结业' };
+                    }
                 }
             }
         }
@@ -526,14 +659,16 @@ async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_S
     }
     const done = records.find((row: any) => toNum(row.state) === 2);
     if (done) {
+        const dispatchId = toNum(done.dispatch_id);
+        if ((studyTuitionBlocked.get(dispatchId) || 0) > Date.now()) return { label: '' };
         const waitMs = studyDelayRemainingMs(effectiveDelayMs);
         if (waitMs > MAX_IN_LOCK_DELAY_MS) return { label: '', resumeAt: Date.now() + waitMs };
         if (waitMs > 0) await sleep(waitMs);
         lastStudyActionAt = Date.now();
-        try { await execute('payStudyTuition', { dispatchId: done.dispatch_id }); } catch {}
-        try { await execute('recallStudy', { dispatchId: done.dispatch_id }); } catch {}
-        return { label: '完成偷师' };
+        const res = await settleStudyTuition(done, false);
+        return { label: res.settled ? res.label : '' };
     }
+    if (isFeatureBlocked('study_tuition')) return { label: '' };
     const now = Date.now();
     // 服务端不允许连续两次在同一好友处偷师（1054108），按最近一次派驻记录提前跳过上次店主
     const lastStudyHostGid = toNum(
@@ -542,12 +677,36 @@ async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_S
                 - (toNum(a?.end_at_ms) || toNum(a?.start_at_ms) || toNum(a?.dispatch_id)))[0]?.host_gid,
     );
     const friends = await service.getFriendsPlain();
+    if (!friends.length) return { label: '' };
+
+    // 读取自身菜谱熟练度，用于按好友菜系与餐厅等级剪枝，跳过已全学满的好友
+    const myProficiencyByDish = new Map<number, number>();
+    const myRecipeOverview = await service.getRecipeRaw().catch(() => null);
+    for (const row of service.recipeList(myRecipeOverview)) {
+        const did = toNum(row?.dish_id);
+        if (did > 0) myProficiencyByDish.set(did, toNum(row?.proficiency));
+    }
+
+    let startIndex = 0;
+    if (studyCursorGid > 0) {
+        const idx = friends.findIndex((item: any) => toNum(item?.gid) === studyCursorGid);
+        if (idx >= 0) startIndex = (idx + 1) % friends.length;
+    }
+    const emptyCooldownMs = computeStudyEmptyCooldownMs(friends.length);
     let probed = 0;
-    for (const friend of friends) {
+    for (let step = 0; step < friends.length; step++) {
         if (busyUntil > Date.now()) break;
+        const friend = friends[(startIndex + step) % friends.length];
         if (!friend?.restaurant?.study?.can_study) continue;
         const hostGid = toNum(friend.gid);
         if (!hostGid || (lastStudyHostGid > 0 && hostGid === lastStudyHostGid) || (studyBlocked.get(hostGid) || 0) > now) continue;
+        const friendBrief = friend?.restaurant?.restaurant || {};
+        const friendLevel = toNum(friendBrief.level);
+        const friendCuisineId = toNum(friendBrief.cuisine_id);
+        const emptyMark = studyEmptyAtLevel.get(hostGid);
+        if (emptyMark && emptyMark.expiresAt > now && (friendLevel <= 0 || friendLevel <= emptyMark.level)) continue;
+        if (!hasUnmasteredDishForCuisineLevel(friendCuisineId, friendLevel, myProficiencyByDish)) continue;
+
         if (probed >= MAX_STUDY_PROBE_PER_CYCLE || Date.now() >= sliceDeadline) {
             return { label: '', resumeAt: Math.max(Date.now() + 10_000, lastStudyActionAt + effectiveDelayMs) };
         }
@@ -558,6 +717,7 @@ async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_S
         if (waitMs > 0) await sleep(waitMs);
         lastStudyActionAt = Date.now();
         probed++;
+        studyCursorGid = hostGid;
         try {
             const dispatched = await withFriendRestaurant(hostGid, 0, async () => {
                 const reply = await rpc('getStudyCandidates', { host_gid: hostGid, host_type: 0 });
@@ -570,9 +730,10 @@ async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_S
                 return candidate;
             });
             if (!dispatched) {
-                studyBlocked.set(hostGid, Date.now() + 15 * 60_000);
+                studyEmptyAtLevel.set(hostGid, { level: friendLevel, expiresAt: Date.now() + emptyCooldownMs });
                 continue;
             }
+            studyEmptyAtLevel.delete(hostGid);
             const dish = cfg.getRestaurantDish(toNum(dispatched.dish_id));
             log('餐厅', `${fastStudy ? '极速偷师' : '开始偷师'} ${dish?.name || dispatched.dish_id}（${friend.name || hostGid}）`, { module: 'restaurant', event: 'restaurant_study', result: 'ok' });
             return { label: dish?.name || String(dispatched.dish_id) };
@@ -583,6 +744,10 @@ async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_S
             }
             if (isStudyAlreadyDispatchedError(error)) {
                 // 账号级已派驻中，换其他好友同样会被拒，本轮直接结束
+                return { label: '' };
+            }
+            if (isStudyTuitionPendingError(error)) {
+                blockFeature('study_tuition', '存在待缴学费的偷师记录（1054111），暂缓自动派遣偷师', 30);
                 return { label: '' };
             }
             if (isStudyHostUnavailableError(error)) {
@@ -724,16 +889,40 @@ async function autoCleanSocial(restaurant: any, delayMs = 0): Promise<number> {
     return total;
 }
 
+/**
+ * 按好友总人数动态计算餐厅好友互动冷却时长：
+ * 每批处理 3 位好友、接力间隔约 15 秒，确保完整扫完一遍大好友列表前，列表前排好友不会提前解冻导致重复扫同一批人。
+ */
+function computeFriendInteractCooldownMs(friendCount: number, touched: boolean): number {
+    const total = Math.max(1, Math.trunc(Number(friendCount) || 1));
+    const fullSweepMs = Math.ceil(total / MAX_FRIEND_INTERACT_PER_CYCLE) * 15_000;
+    if (touched) {
+        return Math.max(20 * 60_000, Math.min(90 * 60_000, Math.ceil(fullSweepMs * 1.5)));
+    }
+    return Math.max(45 * 60_000, Math.min(120 * 60_000, Math.ceil(fullSweepMs * 2)));
+}
+
 async function autoFriendInteract(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_SLICE_MS): Promise<{ label: string; resumeAt?: number }> {
     if (isFeatureBlocked('friends')) return { label: '' };
     const friends = await service.getFriendsPlain();
+    if (!friends.length) return { label: '' };
     const now = Date.now();
+    const touchedCooldownMs = computeFriendInteractCooldownMs(friends.length, true);
+    const emptyCooldownMs = computeFriendInteractCooldownMs(friends.length, false);
+    const moochCooldownMs = Math.max(30 * 60_000, touchedCooldownMs);
+    let startIndex = 0;
+    if (friendInteractCursorGid > 0) {
+        const cursorIndex = friends.findIndex((item: any) => toNum(item?.gid) === friendInteractCursorGid);
+        if (cursorIndex >= 0) startIndex = (cursorIndex + 1) % friends.length;
+    }
     let mooch = 0;
     let clean = 0;
     let visited = 0;
     let resumeAt: number | undefined;
-    for (const friend of friends) {
+    const touchedNames: string[] = [];
+    for (let step = 0; step < friends.length; step++) {
         if (busyUntil > Date.now()) break;
+        const friend = friends[(startIndex + step) % friends.length];
         const social = friend?.restaurant?.social;
         const gid = toNum(friend?.gid);
         if (!social || !gid) continue;
@@ -755,6 +944,7 @@ async function autoFriendInteract(studyDelayMs = 0, sliceDeadline = Date.now() +
         if (waitMs > 0) await sleep(waitMs);
         lastStudyActionAt = Date.now();
         visited++;
+        friendInteractCursorGid = gid;
         try {
             await withFriendRestaurant(gid, 0, async () => {
                 let touched = false;
@@ -763,13 +953,13 @@ async function autoFriendInteract(studyDelayMs = 0, sliceDeadline = Date.now() +
                         await rpc('moochDish', { host_gid: gid }, true);
                         mooch++;
                         touched = true;
-                        friendMoochBlocked.set(gid, Date.now() + 30 * 60_000);
+                        friendMoochBlocked.set(gid, Date.now() + moochCooldownMs);
                         await sleep(200);
                     } catch (moochErr) {
                         if (isMoochClosedError(moochErr)) {
                             blockFeature('mooch', '当前阶段暂不开放好友蹭饭，暂停自动蹭饭', 30);
                         } else if (isMoochEmptyError(moochErr)) {
-                            friendMoochBlocked.set(gid, Date.now() + 30 * 60_000);
+                            friendMoochBlocked.set(gid, Date.now() + moochCooldownMs);
                         } else {
                             throw moochErr;
                         }
@@ -780,15 +970,26 @@ async function autoFriendInteract(studyDelayMs = 0, sliceDeadline = Date.now() +
                     const trashes = view?.restaurant?.social?.trashes || [];
                     const trashIds = trashes.map((t: any) => toNum(t?.trash_id)).filter(Boolean);
                     if (trashIds.length > 0) {
-                        await rpc('cleanTrash', { host_gid: gid, trash_ids: trashIds }, true);
-                        clean++;
-                        touched = true;
-                        await sleep(200);
+                        const cleanReply = await rpc('cleanTrash', { host_gid: gid, trash_ids: trashIds }, true);
+                        const cleanedCount = cleanReply && cleanReply.cleaned_count !== undefined
+                            ? toNum(cleanReply.cleaned_count)
+                            : trashIds.length;
+                        if (cleanedCount > 0) {
+                            clean++;
+                            touched = true;
+                            await sleep(200);
+                        }
                     }
-                    // 无论是否清到垃圾都记录冷却，杜绝无垃圾时每轮反复空扫同一批好友
-                    friendInteractBlocked.set(gid, Date.now() + (touched ? 15 : 30) * 60_000);
+                    // 无论是否清到垃圾都记录按人数动态缩放的冷却，实际清 0 时采用更长冷却杜绝反复空扫
+                    friendInteractBlocked.set(gid, Date.now() + (touched ? touchedCooldownMs : emptyCooldownMs));
                 } else if (touched) {
-                    friendInteractBlocked.set(gid, Date.now() + 15 * 60_000);
+                    friendInteractBlocked.set(gid, Date.now() + touchedCooldownMs);
+                }
+                if (touched) {
+                    const label = String(friend?.remark || friend?.name || '').trim()
+                        || require('../friend/profile-cache').getFriendDisplayName(gid)
+                        || String(gid);
+                    if (label) touchedNames.push(label);
                 }
             });
         } catch (error) {
@@ -801,7 +1002,7 @@ async function autoFriendInteract(studyDelayMs = 0, sliceDeadline = Date.now() +
                 blockFeature('friends', '餐厅好友互动暂不可用，暂停好友餐厅互动');
                 break;
             }
-            friendInteractBlocked.set(gid, Date.now() + 30 * 60_000);
+            friendInteractBlocked.set(gid, Date.now() + emptyCooldownMs);
             noteError('好友餐厅互动', error);
         }
         // 若配置的延迟超过锁内短停阈值，每完成 1 位好友立刻退出释放场景锁
@@ -815,7 +1016,8 @@ async function autoFriendInteract(studyDelayMs = 0, sliceDeadline = Date.now() +
     if (mooch) parts.push(`蹭饭 ${mooch}`);
     if (clean) parts.push(`帮清垃圾 ${clean}`);
     const text = parts.join('、');
-    log('餐厅', `好友餐厅互动：${text}`, { module: 'restaurant', event: 'restaurant_friend_interact', result: 'ok' });
+    const nameHint = touchedNames.length ? `（${touchedNames.slice(0, 3).join('、')}）` : '';
+    log('餐厅', `好友餐厅互动：${text}${nameHint}`, { module: 'restaurant', event: 'restaurant_friend_interact', result: 'ok' });
     return { label: text, resumeAt };
 }
 
@@ -1139,16 +1341,21 @@ async function autoSkin(delayMs = 0): Promise<number> {
 
 async function autoBuild(restaurant: any, delayMs = 0): Promise<number> {
     if (isFeatureBlocked('build')) return 0;
-    try {
-        await waitOwnDelay(delayMs);
-        const placed = await execute('autoPlaceTables');
-        if (toNum(placed?.placedCount) > 0) {
-            log('餐厅', `自动摆放空闲功能家具 ×${toNum(placed.placedCount)}`, { module: 'restaurant', event: 'restaurant_build', result: 'ok' });
-            return toNum(placed.placedCount);
+    if (!isFeatureBlocked('place_tables')) {
+        try {
+            await waitOwnDelay(delayMs);
+            const placed = await execute('autoPlaceTables');
+            if (toNum(placed?.placedCount) > 0) {
+                log('餐厅', `自动摆放空闲功能家具 ×${toNum(placed.placedCount)}`, { module: 'restaurant', event: 'restaurant_build', result: 'ok' });
+                return toNum(placed.placedCount);
+            }
+            // 无空闲家具或无合法摆放格时冷却 60 分钟，避免每轮巡查反复试探 10 次 PreviewSaveLayout
+            featureBlockedUntil.set('place_tables', Date.now() + 60 * 60_000);
+        } catch (error) {
+            if (isLockedError(error)) { blockFeature('build', '装修功能未解锁，暂停自动装修与换肤'); return 0; }
+            if (isBusyError(error)) throw error;
+            featureBlockedUntil.set('place_tables', Date.now() + 30 * 60_000);
         }
-    } catch (error) {
-        if (isLockedError(error)) { blockFeature('build', '装修功能未解锁，暂停自动装修与换肤'); return 0; }
-        if (isBusyError(error)) throw error;
     }
     const level = toNum(restaurant?.profile?.level);
     const decorLevel = toNum(restaurant?.score?.decor_level);
@@ -1163,6 +1370,7 @@ async function autoBuild(restaurant: any, delayMs = 0): Promise<number> {
                 try {
                     await waitOwnDelay(delayMs);
                     await execute('expandLayout', cells);
+                    featureBlockedUntil.delete('place_tables');
                     log('餐厅', `自动扩建餐厅 ×${size}`, { module: 'restaurant', event: 'restaurant_build', result: 'ok' });
                     return 1;
                 } catch (error) {
@@ -1544,5 +1752,8 @@ module.exports = {
     claimEventsManual,
     getCheckIntervalMs,
     compareStudyCandidate,
+    computeFriendInteractCooldownMs,
+    computeStudyEmptyCooldownMs,
+    hasUnmasteredDishForCuisineLevel,
     SWITCH_KEYS,
 };

@@ -71,7 +71,7 @@ const ROUTES: Record<string, [string, string, string, string]> = {
     bagTabs: ['itempb.ItemService', 'GetBagTab', 'GetBagTabRequest', 'GetBagTabReply'],
 };
 
-async function rpc(route: string, input: any = {}, writing = false): Promise<any> {
+async function rpc(route: string, input: any = {}, writing = false, options: { expectedErrorCodes?: number[] } = {}): Promise<any> {
     const entry = ROUTES[route];
     if (!entry) throw new Error(`未知餐厅接口: ${route}`);
     const [service, method, reqType, resType] = entry;
@@ -84,6 +84,9 @@ async function rpc(route: string, input: any = {}, writing = false): Promise<any
     const reply = await network.sendMsgAsync(fullService, method, body, {
         beforeSend: () => context?.check(fullService, method) || null,
         onSent: () => { if (writing) context?.onSent(fullService, method); },
+        ...(Array.isArray(options?.expectedErrorCodes) && options.expectedErrorCodes.length
+            ? { expectedErrorCodes: options.expectedErrorCodes }
+            : {}),
     });
     return res.decode(reply.body);
 }

@@ -23,10 +23,13 @@ interface FriendVisitPlanInput {
     myGid: number;
     blacklist: Set<number> | null;
     stealEnabled: boolean;
-    stealAllowed?: (gid: number) => boolean;
+    stealAllowed?: (gid: number, stealNum?: number) => boolean;
     helpEnabled: boolean;
     protectDogOnly?: boolean;
     badEnabled: boolean;
+    badAllowed?: (gid: number) => boolean;
+    /** 纯捣乱列表轮转起始偏移，避免每轮永远只扫等级最高的前 N 位。 */
+    badRotationOffset?: number;
     /** 经验没满，或本次显式忽略经验上限：此时对所有好友都可以帮。 */
     helpAllowedForAll: boolean;
     /** 「护主犬无视经验上限」开关。 */
@@ -117,7 +120,7 @@ function buildFriendVisitPlan(input: FriendVisitPlanInput): FriendVisitPlan {
         const insectNum: number = plant ? toInt(plant.insect_num) : 0;
         const helpNum: number = dryNum + weedNum + insectNum;
 
-        const wantSteal: boolean = !!input.stealEnabled && stealNum > 0 && (input.stealAllowed?.(gid) ?? true);
+        const wantSteal: boolean = !!input.stealEnabled && stealNum > 0 && (input.stealAllowed?.(gid, stealNum) ?? true);
         let wantHelp: boolean = !!input.helpEnabled && helpNum > 0;
         if (wantHelp && input.protectDogOnly) {
             wantHelp = getDogState(gid) === 'protect';
@@ -159,18 +162,26 @@ function buildFriendVisitPlan(input: FriendVisitPlanInput): FriendVisitPlan {
         }
         // 既没可偷也没可帮的好友才是捣乱对象：和旧逻辑一致，不在偷/帮的访问里顺手放草放虫，
         // 免得每日捣乱额度被花在错误的好友身上。
-        if (badAllowed && stealNum === 0 && helpNum === 0) {
+        if (badAllowed && stealNum === 0 && helpNum === 0 && (input.badAllowed?.(gid) ?? true)) {
             badOnly.push(target);
         }
     }
 
     // 偷得多的先走，其次是帮助需求大的，最后按等级
     primary.sort((a, b) => (b.stealNum - a.stealNum) || (b.helpNum - a.helpNum) || (b.level - a.level));
-    // 捣乱优先挑等级高的好友
-    badOnly.sort((a, b) => b.level - a.level);
+    // 捣乱按等级降序排列并按轮转偏移切片，避免每轮永远死扫前 20 位高等级好友
+    badOnly.sort((a, b) => (b.level - a.level) || (b.gid - a.gid));
 
-    const badTargets: FriendVisitTarget[] = badOnly.slice(0, maxBadOnlyVisits);
-    for (const target of badTargets) target.wantBad = true;
+    const badTargets: FriendVisitTarget[] = [];
+    if (badOnly.length > 0 && maxBadOnlyVisits > 0) {
+        const count = Math.min(maxBadOnlyVisits, badOnly.length);
+        const start = ((toInt(input.badRotationOffset) % badOnly.length) + badOnly.length) % badOnly.length;
+        for (let i = 0; i < count; i++) {
+            const target = badOnly[(start + i) % badOnly.length];
+            target.wantBad = true;
+            badTargets.push(target);
+        }
+    }
 
     return {
         visits: [...primary, ...badTargets],

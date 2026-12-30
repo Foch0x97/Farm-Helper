@@ -934,6 +934,8 @@ interface VisitResult {
     entered: boolean;
     status?: 'helped' | 'skipped_exp_limit' | 'protect_dog_bypass' | 'no_action' | 'enter_failed';
     protectDogBypass?: boolean;
+    stealSkippedByFilter?: boolean;
+    badNoTarget?: boolean;
 }
 
 /** 单次访问要做哪几件事；默认全做，保持老调用方的行为不变。 */
@@ -1106,6 +1108,11 @@ export async function visitFriend(
                 stealAllowedNow = false;
             }
         }
+        let stealSkippedByFilter = false;
+        let badNoTarget = false;
+        if (stealAllowedNow && status.stealable.length === 0 && toNum(friend?.stealNum) > 0) {
+            stealSkippedByFilter = true;
+        }
         if (stealAllowedNow && status.stealable.length > 0) {
             const targetLands: number[] = status.stealable;
 
@@ -1173,6 +1180,9 @@ export async function visitFriend(
 
         // 3. 捣乱操作 (放虫/放草)
         if (badEnabled && !schedulerRef().isBadOperationLimitReached()) {
+            if (status.canPutWeed.length === 0 && status.canPutBug.length === 0) {
+                badNoTarget = true;
+            }
             if (status.canPutWeed.length > 0) {
                 const remaining: number = schedulerRef().getRemainingBadOperationTimes();
                 const toProcess: number[] = status.canPutWeed.slice(0, remaining);
@@ -1196,7 +1206,7 @@ export async function visitFriend(
             });
         }
 
-        return { acted: actions.length > 0, entered: true };
+        return { acted: actions.length > 0, entered: true, stealSkippedByFilter, badNoTarget };
     } catch (error) {
         if (handleFriendAccessError(gid, name, error, true).handled) return { acted: false, entered: true };
         throw error;

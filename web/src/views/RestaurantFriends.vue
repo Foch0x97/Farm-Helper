@@ -3,6 +3,7 @@ import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import ConfirmModal from '@/components/ConfirmModal.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import RestaurantGate from '@/components/restaurant/RestaurantGate.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -223,15 +224,46 @@ async function cleanTrash(friend: any) {
     toast.error(res.error || '打扫失败')
 }
 
-async function payTuition(record: any) {
+const pendingDiamondTuitionRecord = ref<any | null>(null)
+
+function tuitionCurrencyLabel(itemId: number): string {
+  if (itemId === 1004)
+    return '钻石'
+  if (itemId === 1034)
+    return '美食金币'
+  if (itemId === 1036)
+    return '厨神券'
+  return `道具 #${itemId}`
+}
+
+async function submitPayTuition(record: any, allowDiamond = false) {
   const id = String(currentAccountId.value || '')
   if (!id)
     return
-  const res = await restaurantStore.runAction(id, 'payStudyTuition', { dispatchId: Number(record.dispatch_id) }, ['study', 'overview'])
+  const res = await restaurantStore.runAction(id, 'payStudyTuition', {
+    dispatchId: Number(record.dispatch_id),
+    tuitionItemId: Number(record?.tuition?.id || 0),
+    allowDiamond,
+  }, ['study', 'overview'])
   if (res.ok)
     toast.success('已支付学费并结算熟练度')
   else
     toast.error(res.error || '支付学费失败')
+}
+
+async function payTuition(record: any) {
+  if (Number(record?.tuition?.id || 0) === 1004 && Number(record?.tuition?.count || 0) > 0) {
+    pendingDiamondTuitionRecord.value = record
+    return
+  }
+  await submitPayTuition(record, false)
+}
+
+async function confirmDiamondTuition() {
+  const rec = pendingDiamondTuitionRecord.value
+  pendingDiamondTuitionRecord.value = null
+  if (rec)
+    await submitPayTuition(rec, true)
 }
 
 async function recallStudy(record: any) {
@@ -404,6 +436,9 @@ async function evictLearner(learner: any) {
                   </template>
                   <template v-else>
                     · 待结熟练度 {{ rec.pending_proficiency || 0 }}
+                    <template v-if="Number(rec.tuition?.id || 0) > 0 && Number(rec.tuition?.count || 0) > 0">
+                      · 待缴学费 {{ tuitionCurrencyLabel(Number(rec.tuition.id)) }} ×{{ Number(rec.tuition.count).toLocaleString('zh-CN') }}
+                    </template>
                   </template>
                 </p>
                 <div v-if="Number(rec.proficiencyCap || 0) > 0" class="rst-study-bar mt-1.5">
@@ -503,6 +538,15 @@ async function evictLearner(learner: any) {
         </div>
       </div>
     </BaseModal>
+    <ConfirmModal
+      :show="!!pendingDiamondTuitionRecord"
+      title="确认消耗钻石结清偷师学费"
+      :message="`该偷师记录待缴学费需消耗钻石 ×${Number(pendingDiamondTuitionRecord?.tuition?.count || 0).toLocaleString('zh-CN')}，确认支付并结算熟练度吗？`"
+      confirm-text="确认支付"
+      :loading="busy"
+      @cancel="pendingDiamondTuitionRecord = null"
+      @confirm="confirmDiamondTuition"
+    />
   </div>
 </template>
 

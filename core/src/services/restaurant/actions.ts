@@ -204,7 +204,12 @@ async function autoPlaceTables(): Promise<{ placedCount: number; message?: strin
                     skin: furniture.skin ? { skin_id: toNum(furniture.skin.skin_id) } : undefined,
                 };
                 try {
-                    await rpc('previewSaveLayout', { layout_id: layoutId, change: { added: [...added, candidate] } });
+                    await rpc(
+                        'previewSaveLayout',
+                        { layout_id: layoutId, change: { added: [...added, candidate] } },
+                        false,
+                        { expectedErrorCodes: [1054405, 1054406, 1054407, 1054408] },
+                    );
                     chosen = candidate;
                     markOccupied(pos.x, pos.y, w, h);
                 } catch (error: any) {
@@ -416,7 +421,26 @@ async function execute(action: string, input: any = {}): Promise<any> {
             return withFriendRestaurant(hostGid, hostType, () => rpc('dispatchStudy', { host_gid: hostGid, dish_id: toNum(data.dishId ?? data.dish_id), host_type: hostType }, true));
         }
         case 'recallStudy': return rpc('recallStudy', { dispatch_id: toNum(data.dispatchId ?? data.dispatch_id) }, true);
-        case 'payStudyTuition': return rpc('payStudyTuition', { dispatch_id: toNum(data.dispatchId ?? data.dispatch_id) }, true);
+        case 'payStudyTuition': {
+            const dispatchId = toNum(data.dispatchId ?? data.dispatch_id);
+            const allowDiamond = data.allowDiamond === true;
+            let tuitionItemId = toNum(data.tuitionItemId ?? data.tuition_item_id);
+            if (!allowDiamond && !tuitionItemId && dispatchId > 0) {
+                try {
+                    const dispatches = await rpc('getStudyDispatches');
+                    const matched = (Array.isArray(dispatches?.records) ? dispatches.records : [])
+                        .find((row: any) => toNum(row?.dispatch_id) === dispatchId);
+                    tuitionItemId = toNum(matched?.tuition?.id);
+                } catch {}
+            }
+            if (!allowDiamond && tuitionItemId === 1004) {
+                throw Object.assign(
+                    new Error('该偷师待缴学费需消耗钻石，未确认的操作已拦截；请在好友偷师页手动确认支付'),
+                    { code: 'STUDY_TUITION_DIAMOND_BLOCKED' },
+                );
+            }
+            return rpc('payStudyTuition', { dispatch_id: dispatchId }, true);
+        }
         case 'getStudyDispatches': return rpc('getStudyDispatches');
         case 'getHostLearners': return rpc('getHostLearners');
         case 'previewEvictLearner': return rpc('previewEvictLearner', { learner_gid: toNum(data.learnerGid ?? data.learner_gid), dispatch_id: toNum(data.dispatchId ?? data.dispatch_id) });
