@@ -12,6 +12,7 @@ import { useAccountStore } from '@/stores/account'
 import { useRestaurantStore } from '@/stores/restaurant'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import { formatClaimToast, formatPurchaseToast } from '@/utils/reward-toast'
 
 const route = useRoute()
 const router = useRouter()
@@ -52,16 +53,16 @@ const currentTab = computed(() => tabs.value.find(t => String(t.slotType) === ac
 const products = computed<any[]>(() => currentTab.value?.products || [])
 const currencies = computed(() => data.value?.currencies || { foodCoin: 0, chefTicket: 0, diamond: 0, clockSeconds: 0 })
 
-async function refresh(silent = false) {
+async function refresh(silent = false, force = false) {
   const id = String(currentAccountId.value || '')
   if (!id || !isOnline.value)
     return
-  await restaurantStore.loadPage(id, 'mall', { silent })
+  await restaurantStore.loadPage(id, 'mall', { silent, force })
 }
 
 watch([currentAccountId, isOnline], ([id, online]) => {
   if (id && online)
-    void refresh(false)
+    void refresh(false, false)
 }, { immediate: true })
 
 function canBuy(item: any) {
@@ -115,10 +116,20 @@ async function purchase(item: any) {
   buyingId.value = Number(item.goodsId)
   try {
     const res = await restaurantStore.runAction(id, 'buyMallGoods', { goodsId: Number(item.goodsId), count: 1 }, ['mall', 'overview'])
-    if (res.ok)
-      toast.success(`${item.isFree ? '已领取' : '已购买'}「${item.name}」`)
-    else
+    if (res.ok) {
+      const gained = Array.isArray(res.data?.rewards) && res.data.rewards.length ? res.data.rewards : (item?.rewards || [])
+      if (item.isFree) {
+        toast.success(formatClaimToast(gained, { fallback: `已领取「${item.name}」` }))
+      }
+      else {
+        const priceCount = item.discountPrice ?? item.price?.count ?? 0
+        const cost = priceCount > 0 ? { id: item.price?.id, name: item.price?.name, count: priceCount } : null
+        toast.success(formatPurchaseToast(gained, { cost, fallback: `已购买「${item.name}」` }))
+      }
+    }
+    else {
       toast.error(res.error || '购买失败')
+    }
   }
   finally {
     buyingId.value = 0
@@ -136,7 +147,7 @@ async function purchase(item: any) {
         </span>
       </NTab>
       <template #suffix>
-        <RefreshButton :loading="loading" title="刷新餐厅商店" @click="refresh(false)" />
+        <RefreshButton :loading="loading" title="刷新餐厅商店" @click="refresh(false, true)" />
       </template>
     </PageTabs>
 

@@ -39,13 +39,20 @@ export const useRanchStore = defineStore('ranch', () => {
   let owner = ''
   // 记录最近一次读取的页面参数，操作确认后按原视图刷新。
   let lastQuery: { accountId: string, view: RanchView, shopId?: number, hostGid?: string } | null = null
+  const viewCache = new Map<string, { data: any, fetchedAt: number }>()
+  const VIEW_FRESH_MS = 10_000
   const current = (id: string, version: number) => id === owner && version === generation
     && String(localStorage.getItem('current_account_id') || '') === id
+
+  function cacheKeyOf(accountId: string, view: RanchView, shopId?: number, hostGid?: string) {
+    return `${accountId}:${view}:${shopId ?? ''}:${hostGid ?? ''}`
+  }
 
   function reset(accountId = '') {
     generation++
     owner = accountId
     lastQuery = null
+    viewCache.clear()
     state.value = null
     loading.value = false
     busy.value = false
@@ -53,20 +60,34 @@ export const useRanchStore = defineStore('ranch', () => {
     notice.value = ''
   }
 
-  async function load(accountId: string, view: RanchView, shopId?: number, hostGid?: string) {
+  async function load(accountId: string, view: RanchView, shopId?: number, hostGid?: string, options?: { force?: boolean }) {
     if (owner !== accountId)
       reset(accountId)
-    const version = ++generation
+    const force = options?.force === true
+    const key = cacheKeyOf(accountId, view, shopId, hostGid)
+    const cached = viewCache.get(key)
     lastQuery = { accountId, view, shopId, hostGid }
-    loading.value = true
+    if (cached) {
+      state.value = cached.data
+      receivedAt.value = cached.fetchedAt
+      if (!force && Date.now() - cached.fetchedAt < VIEW_FRESH_MS) {
+        error.value = ''
+        loading.value = false
+        return
+      }
+    }
+    const version = ++generation
+    loading.value = !cached || force
     error.value = ''
     try {
       const response = await api.get('/api/ranch', { params: { view, shopId, hostGid }, headers: { 'x-account-id': accountId }, timeout: 45000, skipErrorToast: true } as any)
       if (!response.data?.ok)
         throw new Error(response.data?.error || '牧场数据读取失败')
       if (current(accountId, version)) {
+        const now = Date.now()
         state.value = response.data.data
-        receivedAt.value = Date.now()
+        receivedAt.value = now
+        viewCache.set(key, { data: response.data.data, fetchedAt: now })
       }
     }
     catch (cause) {
@@ -81,8 +102,10 @@ export const useRanchStore = defineStore('ranch', () => {
 
   async function reload(accountId: string, overrides?: { hostGid?: string }) {
     const query = lastQuery
-    if (query && query.accountId === accountId)
-      await load(query.accountId, query.view, query.shopId, overrides?.hostGid ?? query.hostGid)
+    if (query && query.accountId === accountId) {
+      viewCache.clear()
+      await load(query.accountId, query.view, query.shopId, overrides?.hostGid ?? query.hostGid, { force: true })
+    }
   }
 
   async function quote(accountId: string, action: string, input: Record<string, unknown>): Promise<RanchQuote | null> {
@@ -124,6 +147,7 @@ export const useRanchStore = defineStore('ranch', () => {
       if (!current(accountId, version))
         return null
       const result: RanchOperationResult = response.data.data
+      viewCache.clear()
       if (result.snapshot) {
         state.value = { ...state.value, ...result.snapshot }
         receivedAt.value = Date.now()

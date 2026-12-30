@@ -122,6 +122,7 @@ const userAccountWrites = new Set([
     '/steal-blacklist/toggle',
     '/plant-blacklist',
     '/plant-blacklist/batch',
+    '/plant-blacklist/mode',
     '/settings/save', '/automation', '/farm/operate', '/farm/fertilize', '/farm/fertilize-all', '/farm/interaction-items/use-batch',
     '/fertilizer/buy', '/fertilizer/check-and-buy', '/bag/use', '/bag/sell', '/bag/lock', '/seeds/purchase',
     '/pets/deploy', '/pets/withdraw', '/pets/activate', '/pets/food/use', '/pets/auto-feed/run',

@@ -5,6 +5,20 @@ const { sendMsgAsync } = require('../../utils/network');
 const { types } = require('../../utils/proto');
 const { toLong, toNum, log, sleep } = require('../../utils/utils');
 const { getItemById, getItemImageById } = require('../../config/gameConfig');
+const cfg = require('../../config/restaurantConfig');
+
+function mapTaskRewards(items: any[]): Array<{ id: number; name: string; count: number }> {
+    const merged = new Map<number, { id: number; name: string; count: number }>();
+    for (const item of Array.isArray(items) ? items : []) {
+        const id = toNum(item?.id ?? item?.item_id);
+        const count = toNum(item?.count);
+        if (!id || count <= 0) continue;
+        const prev = merged.get(id);
+        if (prev) prev.count += count;
+        else merged.set(id, { id, name: String(cfg.getRestaurantItemName(id, getItemById(id)?.name)), count });
+    }
+    return Array.from(merged.values());
+}
 
 async function getTaskInfoRaw(): Promise<any> {
     const body = types.TaskInfoRequest.encode(types.TaskInfoRequest.create({ global_scene_id: 3 })).finish();
@@ -59,9 +73,9 @@ async function claimOne(
         usedShare = false;
         result = await sendClaimTask(taskId, false);
     }
-    const items = Array.isArray(result?.items) ? result.items : [];
-    const rewardNames = items
-        .map((item: any) => `${getItemById(toNum(item.id))?.name || toNum(item.id)}×${toNum(item.count)}`)
+    const rewards = mapTaskRewards(Array.isArray(result?.items) ? result.items : []);
+    const rewardNames = rewards
+        .map((item) => `${item.name} ×${item.count.toLocaleString('zh-CN')}`)
         .join('、');
     const multipleText = usedShare
         ? `（分享${toNum(meta.shareMultiple) > 1 ? ` ${toNum(meta.shareMultiple)} 倍` : '翻倍'}）`
@@ -73,13 +87,16 @@ async function claimOne(
         taskId,
         shared: usedShare,
     });
-    if (items.length) {
+    if (rewards.length) {
         recordAccountReceipt(
             `餐厅 · 任务奖励（${meta.desc || `#${taskId}`}）`,
-            items.map((item: any) => ({ id: toNum(item.id), count: String(toNum(item.count)) })),
+            rewards.map((item) => ({ id: item.id, count: String(item.count) })),
         );
     }
-    return result;
+    const plain = typeof result?.$type?.toObject === 'function'
+        ? result.$type.toObject(result, { longs: Number, enums: Number, defaults: true, arrays: true, objects: true })
+        : (result || {});
+    return { ...plain, rewards };
 }
 
 function taskList(info: any): any[] {
@@ -90,8 +107,9 @@ function taskList(info: any): any[] {
     ];
 }
 
-async function claimAll(): Promise<number> {
+async function claimAllDetailed(): Promise<{ claimed: number; rewards: Array<{ id: number; name: string; count: number }> }> {
     let total = 0;
+    const rawRewards: Array<{ id: number; name: string; count: number }> = [];
     const attempted = new Set<number>();
     for (let pass = 0; pass < 5; pass++) {
         const reply = await getTaskInfoRaw();
@@ -113,7 +131,8 @@ async function claimAll(): Promise<number> {
             attempted.add(id);
             try {
                 const shareMultiple = toNum(task.share_multiple);
-                await claimOne(id, shareMultiple > 1, { desc: task.desc || String(id), shareMultiple });
+                const res = await claimOne(id, shareMultiple > 1, { desc: task.desc || String(id), shareMultiple });
+                if (Array.isArray(res?.rewards)) rawRewards.push(...res.rewards);
                 total++;
                 claimedThisPass++;
                 await sleep(250);
@@ -128,7 +147,12 @@ async function claimAll(): Promise<number> {
         }
         if (!claimedThisPass) break;
     }
-    return total;
+    return { claimed: total, rewards: mapTaskRewards(rawRewards) };
 }
 
-module.exports = { getTaskInfoRaw, getTasksData, claimOne, claimAll, taskList };
+async function claimAll(): Promise<number> {
+    const res = await claimAllDetailed();
+    return res.claimed;
+}
+
+module.exports = { getTaskInfoRaw, getTasksData, claimOne, claimAll, claimAllDetailed, taskList };

@@ -306,7 +306,8 @@ export function mountYybScanRoutes(app: Application, ctx: AdminContext, service:
     });
     app.get('/api/yyb-scan/config', (req, res) => {
         try {
-            const id = String(req.query.accountId || '');
+            const rawId = String(req.query.accountId || '').trim();
+            const id = rawId || ((req as any).panelUser ? String(req.headers['x-account-id'] || '').trim() : '');
             if (id && !canManageScan(req, id)) return res.status(403).json({ ok: false, error: '无权访问此账号' });
             const state = id ? ctx.provider.getYybScan(id) : undefined;
             const data = state?.available ? { ...state } : { ...vault.defaults(), available: false, phase: 'stopped', attempts: 0 };
@@ -317,7 +318,8 @@ export function mountYybScanRoutes(app: Application, ctx: AdminContext, service:
     app.post('/api/yyb-scan/config', (req, res) => {
         try {
             const config = normalizeScanConfig(req.body);
-            const id = String(req.body?.accountId || '');
+            const rawId = String(req.body?.accountId || '').trim();
+            const id = rawId || ((req as any).panelUser ? String(req.headers['x-account-id'] || '').trim() : '');
             if (!canManageScan(req, id)) return res.status(403).json({ ok: false, error: '无权修改此账号的重连设置' });
             if (id) {
                 if (!ctx.provider.getYybScan(id)?.available) return res.status(400).json({ ok: false, error: '请先扫码保存授权' });

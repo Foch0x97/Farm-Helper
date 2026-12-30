@@ -209,7 +209,8 @@ function queueFarmRewardClaims(): void {
                     nextFarmRewardCheckAt = Date.now() + 30_000;
                     break;
                 }
-                logWarn('任务', `${step.label}奖励暂未确认，请查看图鉴状态`, { module: 'task', event: '自动领取图鉴和藏品奖励', result: 'error' });
+                const detail = error instanceof Error ? error.message : String(error || '');
+                logWarn('任务', `${step.label}奖励暂未确认${detail ? `（${detail}）` : ''}，请查看图鉴状态`, { module: 'task', event: '自动领取图鉴和藏品奖励', result: 'error' });
             }
         }
     }), { detached: true });
@@ -241,7 +242,7 @@ function queueSolarAutomation(): void {
  const canRun = () => loginReady && businessLoopsReady && !automationIsPaused() && generation === runtimeGeneration && isGatewayHealthyForBusiness(getGatewayLoad());
  if (solarQueued || Date.now() < nextSolarCheckAt || !(getAutomation().solar_auto_claim || getAutomation().solar_auto_answer) || !canRun()) return;
  solarQueued = true; nextSolarCheckAt = Date.now() + 5 * 60_000;
- void runExclusiveAutomationTask('solar_calendar', () => require('../services/solar-calendar-auto').runSolarAutomation(getAutomation,canRun), {detached:true})
+ void runExclusiveAutomationTask('solar_calendar', () => runWithRequestClass('farm', () => require('../services/solar-calendar-auto').runSolarAutomation(getAutomation,canRun)), {detached:true})
  .catch(() => logWarn('任务','节令自动任务未确认，请在任务中心和日历核对',{module:'task',event:'节令自动任务'})).finally(()=>{solarQueued=false;});
 }
 function startDailyRoutineTimer(runImmediately: boolean = true): void {
@@ -424,7 +425,7 @@ function startMysteryShopTimer(options: { forceReset?: boolean; afterSave?: bool
         runExclusiveAutomationTask('mystery_shop', runMysteryShopTick).catch(() => null);
     });
     workerScheduler.setIntervalTask('mystery_shop_interval', AUTO_BUY_CHECK_INTERVAL_MS, () => {
-        runExclusiveAutomationTask('mystery_shop', runMysteryShopTick).catch(() => null);
+        runExclusiveAutomationTask('mystery_shop', () => runWithRequestClass('farm', runMysteryShopTick)).catch(() => null);
     });
 }
 
@@ -493,11 +494,11 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             const nextAuto = getAutomation();
             if (['farm_auto_illustrated', 'farm_auto_collection_rewards'].some(key => prevAuto[key] !== true && nextAuto[key] === true)) {
                 nextFarmRewardCheckAt = 0;
-                queueFarmRewardClaims();
+                workerScheduler.setTimeoutTask('farm_reward_after_save', 1500, queueFarmRewardClaims);
             }
             if (['solar_auto_claim', 'solar_auto_answer'].some(key => prevAuto[key] !== true && nextAuto[key] === true)) {
                 nextSolarCheckAt = 0;
-                queueSolarAutomation();
+                workerScheduler.setTimeoutTask('solar_auto_after_save', 3000, queueSolarAutomation);
             }
             if (prevAuto.daily_report !== nextAuto.daily_report
                 || prevAuto.daily_report_hour !== nextAuto.daily_report_hour

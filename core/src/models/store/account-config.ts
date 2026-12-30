@@ -103,6 +103,7 @@ function getConfigSnapshot(accountId?: unknown): AccountConfig & { ui: typeof gl
         stealBlacklist: [...(cfg.stealBlacklist || [])],
         ranchFriendBlacklist: [...(cfg.ranchFriendBlacklist || [])],
         plantBlacklist: [...(cfg.plantBlacklist || [])],
+        plantBlacklistMode: cfg.plantBlacklistMode === 'whitelist' ? 'whitelist' : 'blacklist',
         stealDelaySeconds: Math.max(0, Math.min(300, Number(cfg.stealDelaySeconds) || 0)),
         plantOrderRandom: !!cfg.plantOrderRandom,
         plantDelaySeconds: Math.max(0, Math.min(60, Number(cfg.plantDelaySeconds) || 0)),
@@ -379,6 +380,19 @@ function setPlantBlacklist(accountId: unknown, list: unknown[]): number[] {
     return [...next.plantBlacklist];
 }
 
+function getPlantBlacklistMode(accountId?: unknown): 'blacklist' | 'whitelist' {
+    return getAccountConfigSnapshot(accountId).plantBlacklistMode === 'whitelist' ? 'whitelist' : 'blacklist';
+}
+
+function setPlantBlacklistMode(accountId: unknown, mode: unknown): 'blacklist' | 'whitelist' {
+    const normalized = mode === 'whitelist' ? 'whitelist' : 'blacklist';
+    const current = getAccountConfigSnapshot(accountId);
+    const next = normalizeAccountConfig(current, sharedState.accountFallbackConfig);
+    next.plantBlacklistMode = normalized;
+    setAccountConfigSnapshot(accountId, next);
+    return normalized;
+}
+
 function getDefaultAccountConfig(): AccountConfig {
     return cloneAccountConfig(sharedState.DEFAULT_ACCOUNT_CONFIG);
 }
@@ -431,5 +445,7 @@ module.exports = {
     getAutoAcceptHarvestStealSteal,
     getPlantBlacklist,
     setPlantBlacklist,
+    getPlantBlacklistMode,
+    setPlantBlacklistMode,
     getDefaultAccountConfig,
 };

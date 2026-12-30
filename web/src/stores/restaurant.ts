@@ -71,17 +71,23 @@ export function normalizeAssetUrl(path?: string | null): string {
 export const useRestaurantStore = defineStore('restaurant', () => {
   const accountId = ref('')
   const pages = reactive<Partial<Record<RestaurantPageKey, any>>>({})
+  const pageFetchedAt = reactive<Partial<Record<RestaurantPageKey, number>>>({})
   const loadingPages = reactive<Partial<Record<RestaurantPageKey, boolean>>>({})
   const errors = reactive<Partial<Record<RestaurantPageKey, string>>>({})
   const errorCodes = reactive<Partial<Record<RestaurantPageKey, string>>>({})
   const busy = ref(false)
   const requestSeq: Partial<Record<RestaurantPageKey, number>> = {}
+  const inFlight = new Map<string, Promise<any>>()
+  const DEFAULT_PAGE_FRESH_MS = 12_000
 
   const catalog = computed(() => staticCatalog.value)
 
   function clear() {
+    inFlight.clear()
     for (const key of Object.keys(pages) as RestaurantPageKey[])
       delete pages[key]
+    for (const key of Object.keys(pageFetchedAt) as RestaurantPageKey[])
+      delete pageFetchedAt[key]
     for (const key of Object.keys(loadingPages) as RestaurantPageKey[])
       delete loadingPages[key]
     for (const key of Object.keys(errors) as RestaurantPageKey[])
@@ -98,7 +104,11 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     }
   }
 
-  async function loadPage(targetAccountId: string, page: RestaurantPageKey, options?: { silent?: boolean }) {
+  async function loadPage(
+    targetAccountId: string,
+    page: RestaurantPageKey,
+    options?: { silent?: boolean, force?: boolean, maxAgeMs?: number },
+  ) {
     const id = String(targetAccountId || '').trim()
     syncAccount(id)
     void ensureRestaurantStaticCatalog()
@@ -107,41 +117,61 @@ export const useRestaurantStore = defineStore('restaurant', () => {
       errorCodes[page] = ''
       return null
     }
+    const force = options?.force === true
+    const maxAgeMs = options?.maxAgeMs ?? DEFAULT_PAGE_FRESH_MS
+    const hasCached = pages[page] !== undefined
+    const age = Date.now() - (pageFetchedAt[page] || 0)
+    if (!force && hasCached && age < maxAgeMs) {
+      return pages[page]
+    }
+    const flightKey = `${id}:${page}`
+    if (!force && inFlight.has(flightKey)) {
+      return inFlight.get(flightKey)!
+    }
+
     const seq = (requestSeq[page] || 0) + 1
     requestSeq[page] = seq
-    if (!options?.silent)
+    if (!options?.silent && (!hasCached || force))
       loadingPages[page] = true
     errors[page] = ''
     errorCodes[page] = ''
-    try {
-      const { data } = await api.get('/api/restaurant/page', {
-        params: { page },
-        headers: { 'x-account-id': id },
-        timeout: 65000,
-        skipErrorToast: true,
-      } as any)
-      if (accountId.value !== id || requestSeq[page] !== seq)
-        return null
-      if (!data?.ok) {
-        const msg = getApiErrorMessage(data, '餐厅数据读取失败')
-        errors[page] = msg
-        errorCodes[page] = String(data?.code || '')
+    let reqPromise: Promise<any> | undefined
+    reqPromise = (async () => {
+      try {
+        const { data } = await api.get('/api/restaurant/page', {
+          params: force ? { page, force: '1' } : { page },
+          headers: { 'x-account-id': id },
+          timeout: 65000,
+          skipErrorToast: true,
+        } as any)
+        if (accountId.value !== id || requestSeq[page] !== seq)
+          return null
+        if (!data?.ok) {
+          const msg = getApiErrorMessage(data, '餐厅数据读取失败')
+          errors[page] = msg
+          errorCodes[page] = String(data?.code || '')
+          return null
+        }
+        pages[page] = data.data
+        pageFetchedAt[page] = Date.now()
+        return data.data
+      }
+      catch (cause: any) {
+        if (accountId.value !== id || requestSeq[page] !== seq)
+          return null
+        errors[page] = getApiErrorMessage(cause, '餐厅数据读取失败')
+        errorCodes[page] = String(cause?.response?.data?.code || cause?.code || '')
         return null
       }
-      pages[page] = data.data
-      return data.data
-    }
-    catch (cause: any) {
-      if (accountId.value !== id || requestSeq[page] !== seq)
-        return null
-      errors[page] = getApiErrorMessage(cause, '餐厅数据读取失败')
-      errorCodes[page] = String(cause?.response?.data?.code || cause?.code || '')
-      return null
-    }
-    finally {
-      if (accountId.value === id && requestSeq[page] === seq)
-        loadingPages[page] = false
-    }
+      finally {
+        if (accountId.value === id && requestSeq[page] === seq)
+          loadingPages[page] = false
+        if (inFlight.get(flightKey) === reqPromise)
+          inFlight.delete(flightKey)
+      }
+    })()
+    inFlight.set(flightKey, reqPromise)
+    return reqPromise!
   }
 
   async function runAction(
@@ -164,7 +194,9 @@ export const useRestaurantStore = defineStore('restaurant', () => {
         return { ok: false, error: getApiErrorMessage(data, '操作失败') }
       }
       if (refreshPages.length) {
-        await Promise.all(refreshPages.map(p => loadPage(id, p, { silent: true })))
+        for (const p of refreshPages)
+          delete pageFetchedAt[p]
+        await Promise.all(refreshPages.map(p => loadPage(id, p, { silent: true, force: true })))
       }
       return { ok: true, data: data.data }
     }
@@ -179,10 +211,10 @@ export const useRestaurantStore = defineStore('restaurant', () => {
   async function claimEvents(
     targetAccountId: string,
     refreshPages: RestaurantPageKey[] = ['events', 'overview'],
-  ): Promise<{ ok: boolean, claimed: number, error?: string }> {
+  ): Promise<{ ok: boolean, claimed: number, rewards: any[], error?: string }> {
     const id = String(targetAccountId || '').trim()
     if (!id)
-      return { ok: false, claimed: 0, error: '请先选择账号' }
+      return { ok: false, claimed: 0, rewards: [], error: '请先选择账号' }
     busy.value = true
     try {
       const { data } = await api.post('/api/restaurant/events/claim', {}, {
@@ -191,15 +223,20 @@ export const useRestaurantStore = defineStore('restaurant', () => {
         skipErrorToast: true,
       } as any)
       if (!data?.ok) {
-        return { ok: false, claimed: 0, error: getApiErrorMessage(data, '活动领奖失败') }
+        return { ok: false, claimed: 0, rewards: [], error: getApiErrorMessage(data, '活动领奖失败') }
       }
       if (refreshPages.length) {
-        await Promise.all(refreshPages.map(p => loadPage(id, p, { silent: true })))
+        for (const p of refreshPages)
+          delete pageFetchedAt[p]
+        await Promise.all(refreshPages.map(p => loadPage(id, p, { silent: true, force: true })))
       }
-      return { ok: true, claimed: Number(data?.data?.claimed || 0) }
+      const payload = data?.data
+      const claimed = typeof payload === 'number' ? payload : Number(payload?.claimed || 0)
+      const rewards = Array.isArray(payload?.rewards) ? payload.rewards : []
+      return { ok: true, claimed, rewards }
     }
     catch (cause: any) {
-      return { ok: false, claimed: 0, error: getApiErrorMessage(cause, '活动领奖失败') }
+      return { ok: false, claimed: 0, rewards: [], error: getApiErrorMessage(cause, '活动领奖失败') }
     }
     finally {
       busy.value = false

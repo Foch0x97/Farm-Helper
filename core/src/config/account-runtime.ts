@@ -28,7 +28,19 @@ export function normalizeAccountRuntime(input: unknown): AccountRuntimeOverrides
 
 /** 只覆盖 Worker 内可独立使用的参数，共享网关和服务监听配置不接受账号覆盖。 */
 export function resolveAccountRuntime(system: SystemConfig, input: unknown): SystemConfig {
+    const { isLegacyDefaultClientVersion } = require('./config');
     const own = normalizeAccountRuntime(input);
-    const clientVersion = own.clientVersion || own.deviceInfo?.clientVersion || system.clientVersion;
-    return { ...system, ...own, clientVersion, deviceInfo: { ...system.deviceInfo, ...own.deviceInfo, clientVersion } };
+    // 若用户/旧账号保存的是历史默认版本号（如 1.18.1.20_20261210），升级后自动跟随系统最新默认版本。
+    const ownClientVersion = own.clientVersion && !isLegacyDefaultClientVersion(own.clientVersion, 'qq') ? own.clientVersion : '';
+    const ownDeviceClientVersion = own.deviceInfo?.clientVersion && !isLegacyDefaultClientVersion(own.deviceInfo.clientVersion, 'qq') ? own.deviceInfo.clientVersion : '';
+    const ownWxClientVersion = own.wxClientVersion && !isLegacyDefaultClientVersion(own.wxClientVersion, 'wx') ? own.wxClientVersion : '';
+    const clientVersion = ownClientVersion || ownDeviceClientVersion || system.clientVersion;
+    const wxClientVersion = ownWxClientVersion || system.wxClientVersion;
+    return {
+        ...system,
+        ...own,
+        clientVersion,
+        wxClientVersion,
+        deviceInfo: { ...system.deviceInfo, ...own.deviceInfo, clientVersion },
+    };
 }

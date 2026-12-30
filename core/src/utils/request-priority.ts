@@ -63,9 +63,23 @@ const CLASS_STARVATION_MS = 4000;
  * 后台业务请求的最小发送间隔。
  * 后台请求在途上限为 1 时仍可能以 20+/s 的速度连续发送短请求，
  * 服务端会把它当成异常流量（实测峰值接近 10/s 就会出现不回包/掉线）。
- * 这里只节流 farm / friend / background，前台和心跳不受影响。
  */
 const BACKGROUND_PACING_MS = 200;
+
+/**
+ * 全局非关键请求（foreground + farm + friend + background）的共享令牌桶参数。
+ * 单次打开普通页面（1~3 条 RPC）可直接消耗突发令牌 0ms 发出；
+ * 无论前台快切重页面，还是前台与后台自动巡查叠加并发，整条连接的持续业务速率
+ * 都严格封顶在 ~8 req/s，低于服务端 ~10/s 的静默丢包/1020002 限流阈值。
+ * 心跳与 ACE（critical）始终豁免。
+ */
+const FOREGROUND_BURST_CAPACITY = 3;
+const FOREGROUND_REFILL_MS = 125;
+
+interface ForegroundPacerState {
+    tokens: number;
+    lastRefillMono: number;
+}
 
 /** 队列压力日志里用的班次标记。 */
 const REQUEST_CLASS_MARKER: Readonly<Record<RequestClass, string>> = {
@@ -255,6 +269,33 @@ function backgroundPacingWaitMs(requestClass: any, lastSentMono: number, nowMono
     return nowMono >= readyAt ? 0 : Math.max(1, Math.ceil(readyAt - nowMono));
 }
 
+function createForegroundPacerState(): ForegroundPacerState {
+    return { tokens: FOREGROUND_BURST_CAPACITY, lastRefillMono: 0 };
+}
+
+function refillForegroundTokens(state: ForegroundPacerState, nowMono: number): number {
+    if (!state.lastRefillMono || nowMono <= state.lastRefillMono) {
+        return Math.min(FOREGROUND_BURST_CAPACITY, Math.max(0, state.tokens));
+    }
+    const gained = (nowMono - state.lastRefillMono) / FOREGROUND_REFILL_MS;
+    return Math.min(FOREGROUND_BURST_CAPACITY, Math.max(0, state.tokens) + gained);
+}
+
+/** 距离下一条非关键业务请求允许发送还需等待的毫秒数；critical 始终 0ms 豁免。 */
+function foregroundPacingWaitMs(requestClass: any, state: ForegroundPacerState | null | undefined, nowMono: number): number {
+    const cls = normalizeRequestClass(requestClass);
+    if (!cls || cls === 'critical' || !state) return 0;
+    const available = refillForegroundTokens(state, nowMono);
+    if (available >= 1) return 0;
+    return Math.max(1, Math.ceil((1 - available) * FOREGROUND_REFILL_MS));
+}
+
+function consumeForegroundToken(state: ForegroundPacerState, nowMono: number): void {
+    const available = refillForegroundTokens(state, nowMono);
+    state.tokens = Math.max(0, available - 1);
+    state.lastRefillMono = nowMono;
+}
+
 function describeRequestClassMarker(request: DispatchCandidate | null | undefined): string {
     if (request && request.criticalLane === 'heartbeat') return '!H:';
     if (request && request.criticalLane === 'ace') return '!A:';
@@ -271,8 +312,13 @@ module.exports = {
     MAX_QUEUED_BY_CLASS,
     CLASS_STARVATION_MS,
     BACKGROUND_PACING_MS,
+    FOREGROUND_BURST_CAPACITY,
+    FOREGROUND_REFILL_MS,
     isBackgroundPacedClass,
     backgroundPacingWaitMs,
+    createForegroundPacerState,
+    foregroundPacingWaitMs,
+    consumeForegroundToken,
     isRequestClass,
     isCriticalLane,
     normalizeRequestClass,

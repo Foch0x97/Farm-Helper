@@ -1,7 +1,7 @@
 export {};
 
 const { getAutomation } = require('../../models/store');
-const { toNum, log, getServerTimeSec, getSystemClockMinutes } = require('../../utils/utils');
+const { toNum, log, getServerTimeSec, getSystemClockMinutes, getSystemDateKey } = require('../../utils/utils');
 const {
     RESTAURANT_OWN_SWITCH_KEYS,
     RESTAURANT_FRIEND_SWITCH_KEYS,
@@ -28,6 +28,9 @@ const blockedSpeedResearch = new Map<number, number>();
 const studyBlocked = new Map<number, number>();
 const friendInteractBlocked = new Map<number, number>();
 const friendMoochBlocked = new Map<number, number>();
+const flowerFriendBlocked = new Map<number, number>();
+const flowerBlockedDate = new Map<number, string>();
+const FLOWER_ITEM_IDS = [6021, 6022, 6023];
 const researchTrials = new Map<number, { guess: number[]; tried: Array<Set<number>>; requiredCount: number; triedCounts: Set<number> }>();
 const featureBlockedUntil = new Map<string, number>();
 
@@ -200,6 +203,8 @@ function resetSchedule(): void {
     studyBlocked.clear();
     friendInteractBlocked.clear();
     friendMoochBlocked.clear();
+    flowerFriendBlocked.clear();
+    flowerBlockedDate.clear();
     researchTrials.clear();
     featureBlockedUntil.clear();
     if (typeof mall.resetShareGiftState === 'function') mall.resetShareGiftState();
@@ -472,13 +477,56 @@ async function autoResearch(restaurant: any, delayMs = 0): Promise<string> {
     return '';
 }
 
-async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_SLICE_MS): Promise<{ label: string; resumeAt?: number }> {
+function isMainDish(dishId: number): boolean {
+    const type = String(cfg.getRestaurantDish(dishId)?.dish_type || '').trim();
+    return type === '主餐' || type === '主菜' || type === 'main';
+}
+
+function compareStudyCandidate(a: any, b: any, fastStudy = false): number {
+    const gapA = toNum(a?.proficiency_cap) - toNum(a?.total_proficiency);
+    const gapB = toNum(b?.proficiency_cap) - toNum(b?.total_proficiency);
+    if (!fastStudy) return gapB - gapA;
+    // 极速偷师优先主餐，再按剩余熟练度缺口最小、学艺耗时最短排序，加快核心主菜毕业。
+    const mainRank = Number(isMainDish(toNum(b?.dish_id))) - Number(isMainDish(toNum(a?.dish_id)));
+    return mainRank
+        || (gapA - gapB)
+        || (toNum(a?.preview?.plan_study_sec) - toNum(b?.preview?.plan_study_sec));
+}
+
+async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_SLICE_MS, fastStudy = false): Promise<{ label: string; resumeAt?: number }> {
+    const effectiveDelayMs = fastStudy ? 0 : studyDelayMs;
     const dispatchReply = await execute('getStudyDispatches');
     const records = Array.isArray(dispatchReply?.records) ? dispatchReply.records : [];
-    if (records.some((row: any) => toNum(row.state) === 1)) return { label: '' };
+    const activeRecord = records.find((row: any) => toNum(row.state) === 1);
+    if (activeRecord) {
+        if (fastStudy) {
+            // 极速偷师：若当前进行中的偷师已达到满熟练度且允许召回，立刻召回并缴费结算，提前腾出下一轮学艺槽
+            const nowSec = getServerTimeSec();
+            const recallReadyAt = toNum(activeRecord.recall_ready_at);
+            const pending = toNum(activeRecord.pending_proficiency);
+            const dishCfg = cfg.getRestaurantDish(toNum(activeRecord.dish_id));
+            const cap = toNum(dishCfg?.proficiency_cap);
+            if (cap > 0 && pending > 0 && (recallReadyAt <= 0 || nowSec >= recallReadyAt)) {
+                const recipeOverview = await service.getRecipeRaw().catch(() => null);
+                const progress = service.recipeList(recipeOverview).find((p: any) => toNum(p?.dish_id) === toNum(activeRecord.dish_id));
+                const currentProf = toNum(progress?.proficiency);
+                if (currentProf + pending >= cap) {
+                    try { await execute('recallStudy', { dispatchId: activeRecord.dispatch_id }); } catch {}
+                    try { await execute('payStudyTuition', { dispatchId: activeRecord.dispatch_id }); } catch {}
+                    log('餐厅', `极速偷师：${dishCfg?.name || activeRecord.dish_id} 熟练度已满（${currentProf}+${pending}/${cap}），自动提前结业`, {
+                        module: 'restaurant',
+                        event: 'restaurant_study',
+                        result: 'ok',
+                    });
+                    return { label: '极速结业' };
+                }
+            }
+        }
+        return { label: '' };
+    }
     const done = records.find((row: any) => toNum(row.state) === 2);
     if (done) {
-        const waitMs = studyDelayRemainingMs(studyDelayMs);
+        const waitMs = studyDelayRemainingMs(effectiveDelayMs);
         if (waitMs > MAX_IN_LOCK_DELAY_MS) return { label: '', resumeAt: Date.now() + waitMs };
         if (waitMs > 0) await sleep(waitMs);
         lastStudyActionAt = Date.now();
@@ -501,9 +549,9 @@ async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_S
         const hostGid = toNum(friend.gid);
         if (!hostGid || (lastStudyHostGid > 0 && hostGid === lastStudyHostGid) || (studyBlocked.get(hostGid) || 0) > now) continue;
         if (probed >= MAX_STUDY_PROBE_PER_CYCLE || Date.now() >= sliceDeadline) {
-            return { label: '', resumeAt: Math.max(Date.now() + 10_000, lastStudyActionAt + studyDelayMs) };
+            return { label: '', resumeAt: Math.max(Date.now() + 10_000, lastStudyActionAt + effectiveDelayMs) };
         }
-        const waitMs = studyDelayRemainingMs(studyDelayMs);
+        const waitMs = studyDelayRemainingMs(effectiveDelayMs);
         if (waitMs > MAX_IN_LOCK_DELAY_MS) {
             return { label: '', resumeAt: Date.now() + waitMs };
         }
@@ -515,7 +563,7 @@ async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_S
                 const reply = await rpc('getStudyCandidates', { host_gid: hostGid, host_type: 0 });
                 const candidates = (Array.isArray(reply?.candidates) ? reply.candidates : [])
                     .filter((row: any) => toNum(row.dish_id) > 0 && toNum(row.total_proficiency) < toNum(row.proficiency_cap))
-                    .sort((a: any, b: any) => (toNum(b.proficiency_cap) - toNum(b.total_proficiency)) - (toNum(a.proficiency_cap) - toNum(a.total_proficiency)));
+                    .sort((a: any, b: any) => compareStudyCandidate(a, b, fastStudy));
                 const candidate = candidates[0];
                 if (!candidate) return null;
                 await rpc('dispatchStudy', { host_gid: hostGid, dish_id: toNum(candidate.dish_id), host_type: 0 }, true);
@@ -526,7 +574,7 @@ async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_S
                 continue;
             }
             const dish = cfg.getRestaurantDish(toNum(dispatched.dish_id));
-            log('餐厅', `开始偷师 ${dish?.name || dispatched.dish_id}（${friend.name || hostGid}）`, { module: 'restaurant', event: 'restaurant_study', result: 'ok' });
+            log('餐厅', `${fastStudy ? '极速偷师' : '开始偷师'} ${dish?.name || dispatched.dish_id}（${friend.name || hostGid}）`, { module: 'restaurant', event: 'restaurant_study', result: 'ok' });
             return { label: dish?.name || String(dispatched.dish_id) };
         } catch (error) {
             if (isBusyError(error)) {
@@ -550,6 +598,106 @@ async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_S
         }
     }
     return { label: '' };
+}
+
+function isFlowerLimitError(error: any): boolean {
+    const text = String(error?.code || error?.message || error || '');
+    return /上限|已满|最多|今日|亲密度|次数不足|1000018/.test(text);
+}
+
+async function autoSendFlower(auto: any, studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_SLICE_MS): Promise<{ count: number; resumeAt?: number }> {
+    if (isFeatureBlocked('flower')) return { count: 0 };
+    const rawTargets = Array.isArray(auto?.restaurant_flower_friend_gids) ? auto.restaurant_flower_friend_gids : [];
+    const targets = rawTargets.map(toNum).filter((gid: number) => gid > 0);
+    if (!targets.length) return { count: 0 };
+
+    const today = getSystemDateKey();
+    const now = Date.now();
+    const pendingTargets = targets.filter((gid: number) =>
+        flowerBlockedDate.get(gid) !== today && (flowerFriendBlocked.get(gid) || 0) <= now,
+    );
+    if (!pendingTargets.length) return { count: 0 };
+
+    const usable = await service.getUsableItems();
+    const flowers = FLOWER_ITEM_IDS
+        .map(id => usable.find((item: any) => toNum(item?.itemId) === id && toNum(item?.count) > 0))
+        .filter(Boolean)
+        .map((item: any) => ({ ...item, count: toNum(item.count) }));
+    if (!flowers.length) {
+        blockFeature('flower', '餐厅仓库暂无可用鲜花道具（大麦/满堂红/彩蝶迎宾），暂停自动送花', 30);
+        return { count: 0 };
+    }
+
+    let sent = 0;
+    let visited = 0;
+    let resumeAt: number | undefined;
+    for (const hostGid of pendingTargets) {
+        if (busyUntil > Date.now()) break;
+        const flower = flowers.find((item: any) => item.count > 0);
+        if (!flower) break;
+        if (visited >= MAX_FRIEND_INTERACT_PER_CYCLE || Date.now() >= sliceDeadline) {
+            resumeAt = Math.max(Date.now() + 10_000, lastStudyActionAt + studyDelayMs);
+            break;
+        }
+        const waitMs = studyDelayRemainingMs(studyDelayMs);
+        if (waitMs > MAX_IN_LOCK_DELAY_MS) {
+            resumeAt = Date.now() + waitMs;
+            break;
+        }
+        if (waitMs > 0) await sleep(waitMs);
+        lastStudyActionAt = Date.now();
+        visited++;
+        try {
+            await withFriendRestaurant(hostGid, 0, async () => {
+                await execute('useItem', {
+                    itemId: flower.itemId,
+                    uid: flower.uid,
+                    count: 1,
+                    hostGid,
+                    useConfigId: flower.useId || 0,
+                });
+            });
+            flower.count -= 1;
+            sent++;
+            flowerFriendBlocked.set(hostGid, Date.now() + 10 * 60_000);
+            const friendLabel = require('../friend/profile-cache').getFriendDisplayName(hostGid) || `好友 ${hostGid}`;
+            log('餐厅', `自动送花：向「${friendLabel}」摆放 ${flower.name} ×1`, {
+                module: 'restaurant',
+                event: 'restaurant_send_flower',
+                result: 'ok',
+                hostGid,
+                itemId: flower.itemId,
+            });
+        } catch (error) {
+            if (isBusyError(error)) { noteBusy('自动送花'); break; }
+            if (isFlowerLimitError(error)) {
+                flowerBlockedDate.set(hostGid, today);
+                const friendLabel = require('../friend/profile-cache').getFriendDisplayName(hostGid) || `好友 ${hostGid}`;
+                log('餐厅', `自动送花：好友「${friendLabel}」今日亲密度或摆放已达上限，当日跳过避免浪费鲜花`, {
+                    module: 'restaurant',
+                    event: 'restaurant_send_flower',
+                    result: 'skip',
+                    hostGid,
+                });
+                continue;
+            }
+            if (isNonMutualFriendError(error)) {
+                flowerFriendBlocked.set(hostGid, Date.now() + 6 * 60 * 60_000);
+                continue;
+            }
+            if (isNotOpenError(error) || isLockedError(error)) {
+                blockFeature('flower', '好友餐厅送花暂不可用，暂停自动送花', 30);
+                break;
+            }
+            flowerFriendBlocked.set(hostGid, Date.now() + 30 * 60_000);
+            noteError('自动送花', error);
+        }
+        if (studyDelayMs > MAX_IN_LOCK_DELAY_MS) {
+            resumeAt = lastStudyActionAt + studyDelayMs;
+            break;
+        }
+    }
+    return { count: sent, resumeAt };
 }
 
 async function autoCleanSocial(restaurant: any, delayMs = 0): Promise<number> {
@@ -1059,36 +1207,67 @@ async function autoBuild(restaurant: any, delayMs = 0): Promise<number> {
     return 0;
 }
 
-async function claimGrowthFunds(): Promise<number> {
+function collectOperateAwards(reply: any, subKey: 'task_claim' | 'task_tier_claim' | 'growth_fund_claim' | 'invite_gift_claim_all'): Array<{ id: number; name: string; count: number }> {
+    const actionsMod = require('./actions');
+    const normalize = typeof actionsMod.normalizeRestaurantRewards === 'function'
+        ? actionsMod.normalizeRestaurantRewards
+        : (() => []);
+    return normalize([
+        ...(Array.isArray(reply?.[subKey]?.awards) ? reply[subKey].awards : []),
+        ...(Array.isArray(reply?.rewards) ? reply.rewards : []),
+        ...(Array.isArray(reply?.items) ? reply.items : []),
+    ]);
+}
+
+function formatRewardBrief(rewards: Array<{ id: number; name: string; count: number }>): string {
+    return rewards.map((item) => `${item.name} ×${item.count.toLocaleString('zh-CN')}`).join('、');
+}
+
+async function claimGrowthFunds(): Promise<{ claimed: number; rewards: Array<{ id: number; name: string; count: number }> }> {
     const reply = await rpcActivity('List', 'ActivityListRequest', 'ActivityListReply', { game_scene_id: 3 });
-    const groups = service.flattenActivityGroups(reply?.activities || []);
+    const funds = service.growthFundsFromReply(reply);
     let total = 0;
-    for (const group of groups) {
-        const fund = group?.growth_fund;
-        const id = toNum(group?.activity?.activity_id);
-        if (!fund || !id) continue;
+    const rawRewards: Array<{ id: number; name: string; count: number }> = [];
+    for (const fund of funds) {
+        const id = toNum(fund?.id);
+        if (!id) continue;
+        const claimedIds = new Set<number>();
         for (const tier of fund.tiers || []) {
-            const state = toNum(tier?.state);
-            if (!(tier?.claimable === true || state === 2)) continue;
+            const tierId = toNum(tier?.tierId);
+            if (!tierId || claimedIds.has(tierId) || tier?.claimable !== true) continue;
+            claimedIds.add(tierId);
             try {
-                await rpcActivity('Operate', 'OperateRequest', 'OperateReply', {
+                const opReply = await rpcActivity('Operate', 'OperateRequest', 'OperateReply', {
                     id,
                     cmd: 76,
-                    growth_fund_claim: { tier_id: toNum(tier.tier_id) },
+                    growth_fund_claim: { tier_id: tierId },
                 });
+                const rewards = collectOperateAwards(opReply, 'growth_fund_claim');
+                if (rewards.length) rawRewards.push(...rewards);
                 total++;
             } catch (error) {
                 noteError('成长基金领奖', error);
             }
         }
     }
-    return total;
+    const actionsMod = require('./actions');
+    const merged = typeof actionsMod.normalizeRestaurantRewards === 'function' ? actionsMod.normalizeRestaurantRewards(rawRewards) : rawRewards;
+    if (total > 0) {
+        const text = formatRewardBrief(merged);
+        log('餐厅', `领取爆单计划奖励 ×${total}${text ? ` → ${text}` : ''}`, { module: 'restaurant', event: 'restaurant_event', result: 'ok' });
+        if (merged.length) {
+            const { recordAccountReceipt } = require('../account-ledger');
+            recordAccountReceipt('餐厅 · 领取爆单计划奖励', merged.map((item: any) => ({ id: item.id, count: String(item.count) })));
+        }
+    }
+    return { claimed: total, rewards: merged };
 }
 
-async function claimInviteGifts(): Promise<number> {
+async function claimInviteGifts(): Promise<{ claimed: number; rewards: Array<{ id: number; name: string; count: number }> }> {
     const reply = await rpcActivity('List', 'ActivityListRequest', 'ActivityListReply', { game_scene_id: 3 });
     const groups = service.flattenActivityGroups(reply?.activities || []);
     let total = 0;
+    const rawRewards: Array<{ id: number; name: string; count: number }> = [];
     for (const group of groups) {
         const gift = group?.invite_gift;
         const id = toNum(group?.activity?.activity_id);
@@ -1099,25 +1278,36 @@ async function claimInviteGifts(): Promise<number> {
             .filter(Boolean);
         if (!tierIds.length) continue;
         try {
-            await rpcActivity('Operate', 'OperateRequest', 'OperateReply', {
+            const opReply = await rpcActivity('Operate', 'OperateRequest', 'OperateReply', {
                 id,
                 cmd: 110,
                 invite_gift_claim_all: { tier_ids: tierIds },
             });
+            const rewards = collectOperateAwards(opReply, 'invite_gift_claim_all');
+            if (rewards.length) rawRewards.push(...rewards);
             total += tierIds.length;
         } catch (error) {
             noteError('餐厅相聚领奖', error);
         }
     }
-    return total;
+    const actionsMod = require('./actions');
+    const merged = typeof actionsMod.normalizeRestaurantRewards === 'function' ? actionsMod.normalizeRestaurantRewards(rawRewards) : rawRewards;
+    if (total > 0) {
+        const text = formatRewardBrief(merged);
+        log('餐厅', `领取餐厅相聚奖励 ×${total}${text ? ` → ${text}` : ''}`, { module: 'restaurant', event: 'restaurant_event', result: 'ok' });
+        if (merged.length) {
+            const { recordAccountReceipt } = require('../account-ledger');
+            recordAccountReceipt('餐厅 · 领取餐厅相聚奖励', merged.map((item: any) => ({ id: item.id, count: String(item.count) })));
+        }
+    }
+    return { claimed: total, rewards: merged };
 }
 
-async function claimEventsManual(): Promise<number> {
-    return inScene(() => claimEvents());
-}
-
-async function claimEvents(): Promise<number> {
+async function claimEventsDetailed(): Promise<{ claimed: number; rewards: Array<{ id: number; name: string; count: number }> }> {
     let total = 0;
+    let taskAndTierClaimed = 0;
+    const taskAndTierRewards: Array<{ id: number; name: string; count: number }> = [];
+    const allRewards: Array<{ id: number; name: string; count: number }> = [];
     const attempted = new Set<string>();
     for (let pass = 0; pass < 5; pass++) {
         const events = await service.getActivityTaskEvents();
@@ -1130,8 +1320,14 @@ async function claimEvents(): Promise<number> {
                 if (attempted.has(key)) continue;
                 attempted.add(key);
                 try {
-                    await executeActivity('Operate', { id: event.id, cmd: 82, task_claim: { task_id: task.taskId } });
+                    const opReply = await executeActivity('Operate', { id: event.id, cmd: 82, task_claim: { task_id: task.taskId } });
+                    const rewards = collectOperateAwards(opReply, 'task_claim');
+                    if (rewards.length) {
+                        taskAndTierRewards.push(...rewards);
+                        allRewards.push(...rewards);
+                    }
                     total++;
+                    taskAndTierClaimed++;
                     claimed++;
                 } catch (error) {
                     noteError('活动任务领奖', error);
@@ -1143,8 +1339,14 @@ async function claimEvents(): Promise<number> {
                 if (attempted.has(key)) continue;
                 attempted.add(key);
                 try {
-                    await executeActivity('Operate', { id: event.id, cmd: 83, task_tier_claim: { tier_id: tier.tierId } });
+                    const opReply = await executeActivity('Operate', { id: event.id, cmd: 83, task_tier_claim: { tier_id: tier.tierId } });
+                    const rewards = collectOperateAwards(opReply, 'task_tier_claim');
+                    if (rewards.length) {
+                        taskAndTierRewards.push(...rewards);
+                        allRewards.push(...rewards);
+                    }
                     total++;
+                    taskAndTierClaimed++;
                     claimed++;
                 } catch (error) {
                     noteError('活动档位领奖', error);
@@ -1154,9 +1356,50 @@ async function claimEvents(): Promise<number> {
         if (!claimed) break;
         await sleep(300);
     }
-    try { total += await claimGrowthFunds(); } catch (error) { noteError('成长基金领奖', error); }
-    try { total += await claimInviteGifts(); } catch (error) { noteError('餐厅相聚领奖', error); }
-    return total;
+    const actionsMod = require('./actions');
+    const normalize = typeof actionsMod.normalizeRestaurantRewards === 'function'
+        ? actionsMod.normalizeRestaurantRewards
+        : ((list: any[]) => list);
+    if (taskAndTierClaimed > 0) {
+        const mergedTaskRewards = normalize(taskAndTierRewards);
+        const text = formatRewardBrief(mergedTaskRewards);
+        log('餐厅', `领取餐厅活动任务与档位 ×${taskAndTierClaimed}${text ? ` → ${text}` : ''}`, { module: 'restaurant', event: 'restaurant_event', result: 'ok' });
+        if (mergedTaskRewards.length) {
+            const { recordAccountReceipt } = require('../account-ledger');
+            recordAccountReceipt('餐厅 · 领取餐厅活动任务与档位', mergedTaskRewards.map((item: any) => ({ id: item.id, count: String(item.count) })));
+        }
+    }
+    try {
+        const gf = await claimGrowthFunds();
+        total += gf.claimed;
+        if (gf.rewards.length) allRewards.push(...gf.rewards);
+    } catch (error) {
+        noteError('成长基金领奖', error);
+    }
+    try {
+        const ig = await claimInviteGifts();
+        total += ig.claimed;
+        if (ig.rewards.length) allRewards.push(...ig.rewards);
+    } catch (error) {
+        noteError('餐厅相聚领奖', error);
+    }
+    return { claimed: total, rewards: normalize(allRewards) };
+}
+
+async function claimEventsManual(): Promise<{ claimed: number; rewards: Array<{ id: number; name: string; count: number }> }> {
+    try {
+        return await claimEventsDetailed();
+    } finally {
+        const center = require('../activity-center');
+        if (center && typeof center.invalidateSceneActivityCache === 'function') {
+            center.invalidateSceneActivityCache(3);
+        }
+    }
+}
+
+async function claimEvents(): Promise<number> {
+    const res = await claimEventsDetailed();
+    return res.claimed;
 }
 
 async function run(): Promise<void> {
@@ -1240,10 +1483,22 @@ async function run(): Promise<void> {
                 } else {
                     if (enabled('restaurant_auto_study')) {
                         try {
-                            const res = await autoStudy(studyDelayMs, sliceDeadline);
+                            const res = await autoStudy(studyDelayMs, sliceDeadline, enabled('restaurant_fast_study'));
                             if (res.label) actions.push(`偷师${res.label}`);
                             if (res.resumeAt) friendResumeAt = friendResumeAt ? Math.min(friendResumeAt, res.resumeAt) : res.resumeAt;
                         } catch (error) { noteError('偷师', error); }
+                    }
+                    if (busyUntil <= Date.now() && !quietNonSpending && enabled('restaurant_auto_send_flower')) {
+                        if (Date.now() >= sliceDeadline) {
+                            const nextAt = Math.max(Date.now() + 5000, lastStudyActionAt + studyDelayMs);
+                            friendResumeAt = friendResumeAt ? Math.min(friendResumeAt, nextAt) : nextAt;
+                        } else {
+                            try {
+                                const res = await autoSendFlower(auto, studyDelayMs, sliceDeadline);
+                                if (res.count) actions.push(`送花${res.count}`);
+                                if (res.resumeAt) friendResumeAt = friendResumeAt ? Math.min(friendResumeAt, res.resumeAt) : res.resumeAt;
+                            } catch (error) { noteError('自动送花', error); }
+                        }
                     }
                     if (busyUntil <= Date.now() && enabled('restaurant_auto_friend_interact')) {
                         if (Date.now() >= sliceDeadline) {
@@ -1263,7 +1518,10 @@ async function run(): Promise<void> {
                 }
             }
 
-            if (actions.length) log('餐厅', `自动处理：${actions.join('，')}`, { module: 'restaurant', event: 'restaurant_auto', result: 'ok' });
+            if (actions.length) {
+                if (typeof service.invalidateRestaurantCache === 'function') service.invalidateRestaurantCache();
+                log('餐厅', `自动处理：${actions.join('，')}`, { module: 'restaurant', event: 'restaurant_auto', result: 'ok' });
+            }
         });
     } catch (error: any) {
         if (error?.code === 'RESTAURANT_LOCKED') {
@@ -1285,5 +1543,6 @@ module.exports = {
     claimEvents,
     claimEventsManual,
     getCheckIntervalMs,
+    compareStudyCandidate,
     SWITCH_KEYS,
 };

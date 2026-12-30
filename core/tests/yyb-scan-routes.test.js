@@ -168,7 +168,7 @@ test('scan endpoints require auth; settings persist and only explicit scan compl
     const h = await harness(t);
     assert.equal((await h.call('/api/yyb-scan/tasks', 'POST', undefined, false)).status, 401);
     await h.call('/api/yyb-scan/config', 'POST', { enabled: false, reconnectDelayMin: 2, reconnectMaxAttempts: 4 });
-    assert.deepEqual(new ScanStore(h.directory).defaults(), { enabled: false, reconnectDelayMin: 2, reconnectMaxAttempts: 4 });
+    assert.deepEqual(new ScanStore(h.directory).defaults(), { enabled: false, autoReclaimOnKick: true, reconnectDelayMin: 2, reconnectMaxAttempts: 4 });
     const url = await h.task();
     const image = await h.call(url + '/qr'); assert.equal(await image.text(), 'synthetic-qr');
     const result = await (await h.call(url + '/complete', 'POST', { enabled: true, reconnectDelayMin: 3, reconnectMaxAttempts: 3, remark: '   ' })).json();

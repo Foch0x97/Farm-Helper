@@ -1047,3 +1047,87 @@ test('餐厅自动雇佣识别 max=0 空位、兼容 NPC(gid=0) 与好友并按�
         delete require.cache[require.resolve('../dist/services/restaurant/automation')];
     }
 });
+
+test('爆单计划解码支持 groups 分组轨道档位与条件进度，且不误判未解锁进阶已领免费档为可领', async () => {
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+    const rstService = require('../dist/services/restaurant/service');
+
+    const encoded = types.ActivityListReply.encode({
+        activities: [{
+            activity: { activity_id: 222, group_id: 200, name: '爆单计划' },
+            growth_fund: {
+                unlocked: false,
+                level: 6,
+                score: 320,
+                groups: [{
+                    group_id: 1,
+                    unlocked: false,
+                    level: 6,
+                    has_claimable_reward: true,
+                    tiers: [
+                        {
+                            tier_id: 1,
+                            group_id: 1,
+                            state: 2,
+                            free_claimed: true,
+                            premium_claimed: false,
+                            reached: true,
+                            claimable: false,
+                            conditions: [{ type: 'level', current_value: 6, target_value: 2, reached: true }],
+                            free_rewards: [{ id: 1034, count: 500 }],
+                            reward: [{ id: 1036, count: 20 }],
+                        },
+                        {
+                            tier_id: 2,
+                            group_id: 1,
+                            state: 2,
+                            free_claimed: false,
+                            premium_claimed: false,
+                            reached: true,
+                            claimable: true,
+                            conditions: [{ type: 'level', current_value: 6, target_value: 5, reached: true }],
+                            free_rewards: [{ id: 1034, count: 1000 }],
+                            reward: [{ id: 1036, count: 50 }],
+                        },
+                    ],
+                }],
+            },
+        }],
+    }).finish();
+    const decoded = types.ActivityListReply.decode(encoded);
+    const funds = rstService.growthFundsFromReply(decoded);
+    assert.equal(funds.length, 1);
+    assert.equal(funds[0].level, 6);
+    assert.equal(funds[0].score, 320);
+    assert.equal(funds[0].tiers.length, 2);
+    assert.equal(funds[0].tiers[0].claimable, false);
+    assert.equal(funds[0].tiers[0].freeClaimed, true);
+    assert.equal(funds[0].tiers[0].conditions[0].target, 2);
+    assert.equal(funds[0].tiers[1].claimable, true);
+});
+
+test('餐厅极速偷师优先选择主餐，再按熟练度缺口与时长排序', () => {
+    const cfg = require('../dist/config/restaurantConfig');
+    const rstAuto = require('../dist/services/restaurant/automation');
+    const mainDishes = cfg.dishes.filter(d => d.dish_type === '主餐');
+    const sideDish = cfg.dishes.find(d => d.dish_type === '配餐');
+    assert.ok(mainDishes.length >= 2 && sideDish, '应包含主餐与配餐配置');
+
+    const candidates = [
+        // 配餐缺口最小（1），极速模式下仍应排在主餐后面
+        { dish_id: sideDish.dish_id, total_proficiency: 9, proficiency_cap: 10, preview: { plan_study_sec: 60 } },
+        // 主餐 A 缺口 8
+        { dish_id: mainDishes[0].dish_id, total_proficiency: 2, proficiency_cap: 10, preview: { plan_study_sec: 120 } },
+        // 主餐 B 缺口 3（极速模式应居首）
+        { dish_id: mainDishes[1].dish_id, total_proficiency: 7, proficiency_cap: 10, preview: { plan_study_sec: 180 } },
+    ];
+    const fastSorted = [...candidates].sort((a, b) => rstAuto.compareStudyCandidate(a, b, true));
+    assert.equal(fastSorted[0].dish_id, mainDishes[1].dish_id);
+    assert.equal(fastSorted[1].dish_id, mainDishes[0].dish_id);
+    assert.equal(fastSorted[2].dish_id, sideDish.dish_id);
+
+    // 普通模式保持高缺口优先
+    const normalSorted = [...candidates].sort((a, b) => rstAuto.compareStudyCandidate(a, b, false));
+    assert.equal(normalSorted[0].dish_id, mainDishes[0].dish_id);
+});

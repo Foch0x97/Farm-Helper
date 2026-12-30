@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { NButton } from 'naive-ui/es/button'
 import { NInputNumber } from 'naive-ui/es/input-number'
+import { NSelect } from 'naive-ui/es/select'
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
-import api from '@/api'
+import api, { getApiErrorMessage } from '@/api'
 import FarmCalculators from '@/components/FarmCalculators.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import { useAccountStore } from '@/stores/account'
@@ -23,7 +24,7 @@ const settingStore = useSettingStore()
 const toast = useToastStore()
 const statusStore = useStatusStore()
 const { currentAccountId } = storeToRefs(accountStore)
-const { blacklist } = storeToRefs(plantBlacklistStore)
+const { blacklist, mode: blacklistMode } = storeToRefs(plantBlacklistStore)
 const { settings } = storeToRefs(settingStore)
 const { status } = storeToRefs(statusStore)
 
@@ -33,6 +34,12 @@ const catalogSeeds = ref<any[]>([])
 const sortKey = ref('exp')
 const imageErrors = ref<Record<string | number, boolean>>({})
 const batchLoading = ref(false)
+const modeSaving = ref(false)
+const quickAddSeedIds = ref<number[]>([])
+const selectedBlacklistIds = ref<number[]>([])
+
+const isWhitelistMode = computed(() => blacklistMode.value === 'whitelist')
+const listModeLabel = computed(() => isWhitelistMode.value ? '白名单' : '黑名单')
 
 type AnalysisTab = 'strategy' | 'blacklist' | 'seeds' | 'fruits' | 'items' | 'calculators'
 type ConfigSection = 'seeds' | 'fruits' | 'items'
@@ -242,18 +249,131 @@ async function loadAnalytics() {
   }
 }
 
+const allSeedPool = computed(() => {
+  const map = new Map<number, { seedId: number, name: string, level?: number, image?: string }>()
+  for (const item of catalogSeeds.value) {
+    const id = Number(item?.seedId)
+    if (id > 0)
+      map.set(id, { seedId: id, name: String(item.name || `种子 #${id}`), level: item.requiredLevel, image: item.image || '' })
+  }
+  for (const item of list.value) {
+    const id = Number(item?.seedId)
+    if (id > 0) {
+      const prev = map.get(id)
+      map.set(id, {
+        seedId: id,
+        name: String(item.name || prev?.name || `种子 #${id}`),
+        level: item.level ?? prev?.level,
+        image: item.image || prev?.image || '',
+      })
+    }
+  }
+  return [...map.values()].sort((a, b) => Number(a.level ?? 999) - Number(b.level ?? 999) || a.seedId - b.seedId)
+})
+
+const quickAddOptions = computed(() =>
+  allSeedPool.value
+    .filter(item => !blacklist.value.includes(item.seedId))
+    .map(item => ({
+      value: item.seedId,
+      label: `${item.name}（ID:${item.seedId}${item.level != null ? ` · Lv.${item.level}` : ''}）`,
+    })),
+)
+
+async function handleSwitchListMode(nextMode: 'blacklist' | 'whitelist') {
+  if (modeSaving.value || blacklistMode.value === nextMode)
+    return
+  modeSaving.value = true
+  try {
+    await plantBlacklistStore.setMode(nextMode)
+    toast.success(nextMode === 'whitelist' ? '已切换为白名单模式（仅偷取名单内作物）' : '已切换为黑名单模式（跳过名单内作物）')
+  }
+  catch (cause) {
+    toast.error(getApiErrorMessage(cause, '切换模式失败'))
+  }
+  finally {
+    modeSaving.value = false
+  }
+}
+
+async function handleQuickAddSeeds() {
+  if (batchLoading.value || !quickAddSeedIds.value.length)
+    return
+  batchLoading.value = true
+  try {
+    const count = quickAddSeedIds.value.length
+    await plantBlacklistStore.addAllToBlacklist([...quickAddSeedIds.value])
+    quickAddSeedIds.value = []
+    toast.success(`已将 ${count} 种作物加入偷菜${listModeLabel.value}`)
+  }
+  catch (cause) {
+    toast.error(getApiErrorMessage(cause, '加入名单失败'))
+  }
+  finally {
+    batchLoading.value = false
+  }
+}
+
 async function handleAddAllToBlacklist() {
   if (batchLoading.value)
     return
   batchLoading.value = true
   try {
-    const allSeedIds = list.value.map((item: any) => item.seedId)
+    const allSeedIds = allSeedPool.value.length
+      ? allSeedPool.value.map(item => item.seedId)
+      : list.value.map((item: any) => item.seedId)
     await plantBlacklistStore.addAllToBlacklist(allSeedIds)
-    toast.success(`已将 ${allSeedIds.length} 种作物加入偷菜黑名单`)
+    toast.success(`已将 ${allSeedIds.length} 种作物加入偷菜${listModeLabel.value}`)
+  }
+  catch (cause) {
+    toast.error(getApiErrorMessage(cause, '批量加入失败'))
   }
   finally {
     batchLoading.value = false
   }
+}
+
+async function handleRemoveSelectedFromBlacklist() {
+  if (batchLoading.value || !selectedBlacklistIds.value.length)
+    return
+  batchLoading.value = true
+  try {
+    const ids = [...selectedBlacklistIds.value]
+    await plantBlacklistStore.removeBatchFromBlacklist(ids)
+    selectedBlacklistIds.value = []
+    toast.success(`已将 ${ids.length} 种作物移出偷菜${listModeLabel.value}`)
+  }
+  catch (cause) {
+    toast.error(getApiErrorMessage(cause, '批量移出失败'))
+  }
+  finally {
+    batchLoading.value = false
+  }
+}
+
+async function handleRemoveOneFromBlacklist(seedId: number) {
+  try {
+    await plantBlacklistStore.removeFromBlacklist(seedId)
+    selectedBlacklistIds.value = selectedBlacklistIds.value.filter(id => id !== seedId)
+    toast.success(`已将「${getSeedNameById(seedId)}」移出偷菜${listModeLabel.value}`)
+  }
+  catch (cause) {
+    toast.error(getApiErrorMessage(cause, '移出名单失败'))
+  }
+}
+
+function toggleSelectBlacklistId(seedId: number) {
+  if (selectedBlacklistIds.value.includes(seedId))
+    selectedBlacklistIds.value = selectedBlacklistIds.value.filter(id => id !== seedId)
+  else
+    selectedBlacklistIds.value = [...selectedBlacklistIds.value, seedId]
+}
+
+function toggleSelectAllBlacklist() {
+  if (selectedBlacklistIds.value.length === blacklist.value.length)
+    selectedBlacklistIds.value = []
+  else
+    selectedBlacklistIds.value = [...blacklist.value]
 }
 
 async function handleClearBlacklist() {
@@ -262,7 +382,11 @@ async function handleClearBlacklist() {
   batchLoading.value = true
   try {
     await plantBlacklistStore.clearBlacklist()
-    toast.success('已清空偷菜黑名单')
+    selectedBlacklistIds.value = []
+    toast.success(`已清空偷菜${listModeLabel.value}`)
+  }
+  catch (cause) {
+    toast.error(getApiErrorMessage(cause, '清空名单失败'))
   }
   finally {
     batchLoading.value = false
@@ -295,7 +419,13 @@ watch([currentAccountId, sortKey], () => {
   loadAnalytics()
   if (currentAccountId.value) {
     settingStore.fetchSettings(currentAccountId.value)
+    plantBlacklistStore.fetchBlacklist()
   }
+})
+
+watch(blacklist, (ids) => {
+  const valid = new Set(ids)
+  selectedBlacklistIds.value = selectedBlacklistIds.value.filter(id => valid.has(id))
 })
 
 function formatLv(level: any) {
@@ -304,9 +434,14 @@ function formatLv(level: any) {
   return String(level)
 }
 
+function getSeedMetaById(seedId: number) {
+  return list.value.find((i: any) => Number(i.seedId) === seedId)
+    || catalogSeeds.value.find((i: any) => Number(i.seedId) === seedId)
+    || null
+}
+
 function getSeedNameById(seedId: number) {
-  const item = list.value.find((i: any) => i.seedId === seedId)
-  return item?.name || `蔬菜ID:${seedId}`
+  return getSeedMetaById(seedId)?.name || `蔬菜ID:${seedId}`
 }
 </script>
 
@@ -318,8 +453,14 @@ function getSeedNameById(seedId: number) {
       </NTab>
       <NTab name="blacklist">
         <span class="inline-flex items-center gap-2">
-          <span class="i-carbon-rule-cancelled" />黑名单
-          <span v-if="blacklist.length" class="rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-700 dark:bg-red-900/50 dark:text-red-300">
+          <span :class="isWhitelistMode ? 'i-carbon-checkmark-outline' : 'i-carbon-rule-cancelled'" />{{ listModeLabel }}
+          <span
+            v-if="blacklist.length"
+            class="rounded-full px-2 py-0.5 text-xs"
+            :class="isWhitelistMode
+              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
+              : 'bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300'"
+          >
             {{ blacklist.length }}
           </span>
         </span>
@@ -523,91 +664,169 @@ function getSeedNameById(seedId: number) {
       </div>
 
       <div v-if="activeTab === 'blacklist'" class="farm-card overflow-hidden rounded-2xl p-4 sm:p-5">
-        <div class="mb-4 flex flex-col items-stretch gap-3 border-b border-[var(--ui-border)] pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <div class="mb-4 flex flex-col items-stretch gap-3 border-b border-[var(--ui-border)] pb-4 lg:flex-row lg:items-center lg:justify-between">
           <div class="min-w-0 flex items-center gap-3">
             <span class="h-9 w-9 grid shrink-0 place-items-center border border-[var(--glass-border)] rounded-xl bg-[var(--ui-surface-soft)]">
               <img src="/nav-icons/op-steal.svg" alt="" width="20" height="20" class="h-5 w-5 object-contain" aria-hidden="true">
             </span>
             <div class="min-w-0">
-              <h3 class="text-[15px] text-[var(--ui-ink)] font-semibold">
-                偷菜黑名单
-              </h3>
-              <p class="mt-0.5 text-xs text-[var(--ui-muted)]">
-                加入黑名单的蔬菜在自动偷菜时会被跳过，但不会影响自己种植
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="text-[15px] text-[var(--ui-ink)] font-semibold">
+                  偷菜{{ listModeLabel }}
+                </h3>
+                <div v-liquid-pill="'999px'" class="segmented-pill" role="tablist" aria-label="偷菜名单模式">
+                  <button
+                    type="button"
+                    role="tab"
+                    :aria-selected="!isWhitelistMode"
+                    :class="{ 'is-active': !isWhitelistMode }"
+                    :disabled="modeSaving"
+                    @click="handleSwitchListMode('blacklist')"
+                  >
+                    <span>黑名单模式</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    :aria-selected="isWhitelistMode"
+                    :class="{ 'is-active': isWhitelistMode }"
+                    :disabled="modeSaving"
+                    @click="handleSwitchListMode('whitelist')"
+                  >
+                    <span>白名单模式</span>
+                  </button>
+                </div>
+              </div>
+              <p class="mt-1 text-xs text-[var(--ui-muted)]">
+                <template v-if="isWhitelistMode">
+                  白名单模式：自动偷菜时仅偷取下方名单内的作物，游戏新增作物不会误偷（名单为空时不偷菜），不影响自己种植。
+                </template>
+                <template v-else>
+                  黑名单模式：加入下方名单的作物在自动偷菜时会被跳过，其余作物正常偷取，不影响自己种植。
+                </template>
               </p>
             </div>
           </div>
-          <div class="w-full flex flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <div class="w-full flex flex-wrap items-center gap-2 lg:w-auto">
             <NButton
-              class="w-full sm:w-auto"
+              v-if="selectedBlacklistIds.length > 0"
               size="small"
               type="warning"
               secondary
-              :disabled="batchLoading || list.length === 0"
+              :disabled="batchLoading"
+              :loading="batchLoading"
+              @click="handleRemoveSelectedFromBlacklist"
+            >
+              批量移出 ({{ selectedBlacklistIds.length }})
+            </NButton>
+            <NButton
+              size="small"
+              type="warning"
+              secondary
+              :disabled="batchLoading || (allSeedPool.length === 0 && list.length === 0)"
               :loading="batchLoading"
               @click="handleAddAllToBlacklist"
             >
               <template #icon>
                 <span class="i-carbon-add" />
               </template>
-              一键全部加入黑名单
+              一键全部加入
             </NButton>
             <NButton
               v-if="blacklist.length > 0"
-              class="w-full sm:w-auto"
               size="small"
               type="error"
               secondary
               :disabled="batchLoading"
               @click="handleClearBlacklist"
             >
-              <span class="i-carbon-trash-can" />
-              清空黑名单
+              <span class="i-carbon-trash-can mr-1" />
+              清空{{ listModeLabel }}
             </NButton>
           </div>
         </div>
 
+        <div class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div class="min-w-0 flex-1">
+            <NSelect
+              v-model:value="quickAddSeedIds"
+              multiple
+              filterable
+              clearable
+              :options="quickAddOptions"
+              :placeholder="`直接搜索作物名称或 ID 加入偷菜${listModeLabel}…`"
+            />
+          </div>
+          <NButton
+            type="primary"
+            size="medium"
+            :disabled="batchLoading || quickAddSeedIds.length === 0"
+            :loading="batchLoading"
+            @click="handleQuickAddSeeds"
+          >
+            加入{{ listModeLabel }}{{ quickAddSeedIds.length ? ` (${quickAddSeedIds.length})` : '' }}
+          </NButton>
+        </div>
+
         <div>
           <div v-if="blacklist.length === 0" class="py-8 text-center text-gray-500 dark:text-gray-400">
-            暂无黑名单蔬菜
+            {{ isWhitelistMode ? '当前白名单为空，请在上方搜索添加需要偷取的作物，或在「种子」页批量勾选加入' : '暂无黑名单作物，可在上方搜索添加或在「种子」页直接切换' }}
           </div>
-          <div v-else class="space-y-3">
-            <div
-              v-for="seedId in blacklist"
-              :key="seedId"
-              class="flex flex-col items-stretch gap-3 rounded-lg bg-gray-50 px-3 py-3 sm:flex-row sm:items-center sm:justify-between dark:bg-gray-700/50 sm:px-4"
-            >
-              <div class="min-w-0 flex items-center gap-3">
-                <div class="relative h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border border-gray-200 rounded-lg bg-gray-100 dark:border-gray-600 dark:bg-gray-700">
-                  <img
-                    v-if="list.find(i => i.seedId === seedId)?.image"
-                    :src="list.find(i => i.seedId === seedId)?.image"
-                    alt=""
-                    class="h-8 w-8 object-contain"
-                    loading="lazy"
-                  >
-                  <span v-else class="i-carbon-sprout text-xl text-gray-400" />
-                </div>
-                <div class="min-w-0">
-                  <div class="truncate text-sm text-gray-900 font-medium dark:text-white">
-                    {{ getSeedNameById(seedId) }}
-                  </div>
-                  <div class="text-xs text-gray-400">
-                    ID: {{ seedId }}
-                  </div>
-                </div>
-              </div>
-              <NButton
-                class="w-full sm:w-auto"
-                type="error"
-                secondary
-                size="small"
-                @click="plantBlacklistStore.removeFromBlacklist(seedId)"
-              >
-                移出黑名单
-              </NButton>
+          <template v-else>
+            <div class="mb-2 flex items-center justify-between text-xs text-[var(--ui-muted)]">
+              <label class="inline-flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  :checked="selectedBlacklistIds.length > 0 && selectedBlacklistIds.length === blacklist.length"
+                  @change="toggleSelectAllBlacklist"
+                >
+                <span>全选当前 {{ blacklist.length }} 种作物</span>
+              </label>
+              <span v-if="selectedBlacklistIds.length">已选 {{ selectedBlacklistIds.length }} 项</span>
             </div>
-          </div>
+            <div class="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+              <div
+                v-for="seedId in blacklist"
+                :key="seedId"
+                class="flex items-center justify-between gap-3 border border-[var(--ui-border)] rounded-xl bg-[var(--ui-surface-soft)] px-3 py-2.5"
+              >
+                <div class="min-w-0 flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    :checked="selectedBlacklistIds.includes(seedId)"
+                    :aria-label="`选择 ${getSeedNameById(seedId)}`"
+                    @change="toggleSelectBlacklistId(seedId)"
+                  >
+                  <div class="relative h-9 w-9 flex shrink-0 items-center justify-center overflow-hidden border border-[var(--ui-border)] rounded-lg bg-[var(--ui-bg-soft)]">
+                    <img
+                      v-if="getSeedMetaById(seedId)?.image"
+                      :src="getSeedMetaById(seedId)?.image"
+                      alt=""
+                      class="h-7 w-7 object-contain"
+                      loading="lazy"
+                    >
+                    <span v-else class="i-carbon-sprout text-lg text-gray-400" />
+                  </div>
+                  <div class="min-w-0">
+                    <div class="truncate text-sm text-[var(--ui-ink)] font-medium">
+                      {{ getSeedNameById(seedId) }}
+                    </div>
+                    <div class="text-xs text-[var(--ui-muted)]">
+                      ID: {{ seedId }}
+                    </div>
+                  </div>
+                </div>
+                <NButton
+                  type="error"
+                  secondary
+                  size="small"
+                  @click="handleRemoveOneFromBlacklist(seedId)"
+                >
+                  移出{{ listModeLabel }}
+                </NButton>
+              </div>
+            </div>
+          </template>
         </div>
       </div>
 

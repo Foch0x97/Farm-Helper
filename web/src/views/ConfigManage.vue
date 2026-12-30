@@ -3,12 +3,14 @@ import { useMediaQuery } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
 import { NInput } from 'naive-ui/es/input'
 import { NPagination } from 'naive-ui/es/pagination'
+import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
-import ConfirmModal from '@/components/ConfirmModal.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import OverflowTooltip from '@/components/ui/OverflowTooltip.vue'
 import { vLazySrc } from '@/directives/lazy-src'
+import { useAccountStore } from '@/stores/account'
+import { usePlantBlacklistStore } from '@/stores/plant-blacklist'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{
@@ -16,6 +18,13 @@ const props = defineProps<{
 }>()
 
 const toast = useToastStore()
+const accountStore = useAccountStore()
+const plantBlacklistStore = usePlantBlacklistStore()
+const { currentAccountId } = storeToRefs(accountStore)
+const { blacklist, mode: blacklistMode } = storeToRefs(plantBlacklistStore)
+
+const isWhitelistMode = computed(() => blacklistMode.value === 'whitelist')
+const listModeLabel = computed(() => isWhitelistMode.value ? '白名单' : '黑名单')
 
 const activeTab = computed(() => props.section)
 
@@ -31,6 +40,10 @@ const pageSize = computed(() => isDesktop.value ? 50 : 30)
 const seedList = ref<any[]>([])
 const seedSort = ref('name')
 const seedSeasonFilter = ref('')
+const seedBlacklistFilter = ref<'all' | 'listed' | 'unlisted'>('all')
+const selectedSeedIds = ref<number[]>([])
+const togglingSeedIds = ref<Record<number, boolean>>({})
+const batchBlacklistLoading = ref(false)
 
 const seedSortOptions = [
   { value: 'name', label: '名称' },
@@ -39,6 +52,12 @@ const seedSortOptions = [
   { value: 'requiredLevel', label: '等级' },
   { value: 'growTime', label: '生长时间' },
 ]
+
+const seedBlacklistFilterOptions = computed(() => [
+  { value: 'all', label: '全部名单状态' },
+  { value: 'listed', label: `已加入${listModeLabel.value}` },
+  { value: 'unlisted', label: `未加入${listModeLabel.value}` },
+])
 
 const filteredSeeds = computed(() => {
   let list = seedList.value
@@ -53,6 +72,12 @@ const filteredSeeds = computed(() => {
   if (seedSeasonFilter.value) {
     const seasons = Number(seedSeasonFilter.value)
     list = list.filter((s: any) => s.seasons === seasons)
+  }
+  if (seedBlacklistFilter.value === 'listed') {
+    list = list.filter((s: any) => plantBlacklistStore.isBlacklisted(Number(s.seedId)))
+  }
+  else if (seedBlacklistFilter.value === 'unlisted') {
+    list = list.filter((s: any) => !plantBlacklistStore.isBlacklisted(Number(s.seedId)))
   }
   const sortKey = seedSort.value
   return [...list].sort((a: any, b: any) => {
@@ -226,6 +251,7 @@ watch([
   searchKeyword,
   seedSort,
   seedSeasonFilter,
+  seedBlacklistFilter,
   fruitSort,
   fruitRarityFilter,
   itemSort,
@@ -286,6 +312,8 @@ function loadCurrentTab() {
 function resetFilters() {
   searchKeyword.value = ''
   seedSeasonFilter.value = ''
+  seedBlacklistFilter.value = 'all'
+  selectedSeedIds.value = []
   fruitRarityFilter.value = ''
   itemTypeFilter.value = ''
   itemRarityFilter.value = ''
@@ -293,6 +321,14 @@ function resetFilters() {
 
 onMounted(() => {
   loadCurrentTab()
+  if (currentAccountId.value)
+    void plantBlacklistStore.fetchBlacklist()
+})
+
+watch(currentAccountId, (id) => {
+  selectedSeedIds.value = []
+  if (id)
+    void plantBlacklistStore.fetchBlacklist()
 })
 
 watch(() => props.section, () => {
@@ -300,43 +336,87 @@ watch(() => props.section, () => {
   loadCurrentTab()
 })
 
-// ============ 操作确认 ============
-const confirmVisible = ref(false)
-const confirmTitle = ref('')
-const confirmMessage = ref('')
-let confirmAction: (() => Promise<void>) | null = null
+// ============ 偷菜名单（实时同步 store，支持单条切换与批量勾选） ============
+const allPageSeedsSelected = computed(() =>
+  paginatedSeeds.value.length > 0
+  && paginatedSeeds.value.every((s: any) => selectedSeedIds.value.includes(Number(s.seedId))),
+)
 
-function showConfirm(title: string, message: string, action: () => Promise<void>) {
-  confirmTitle.value = title
-  confirmMessage.value = message
-  confirmAction = action
-  confirmVisible.value = true
+function toggleSelectSeed(seedId: number) {
+  const id = Number(seedId)
+  if (selectedSeedIds.value.includes(id))
+    selectedSeedIds.value = selectedSeedIds.value.filter(v => v !== id)
+  else
+    selectedSeedIds.value = [...selectedSeedIds.value, id]
 }
 
-async function executeConfirm() {
-  if (confirmAction)
-    await confirmAction()
-  confirmVisible.value = false
+function toggleSelectPageSeeds() {
+  const pageIds = paginatedSeeds.value.map((s: any) => Number(s.seedId)).filter(Boolean)
+  if (allPageSeedsSelected.value) {
+    const pageSet = new Set(pageIds)
+    selectedSeedIds.value = selectedSeedIds.value.filter(id => !pageSet.has(id))
+  }
+  else {
+    selectedSeedIds.value = [...new Set([...selectedSeedIds.value, ...pageIds])]
+  }
 }
 
-// ============ 黑名单 ============
 async function handleToggleBlacklist(seedId: number) {
-  const seed = seedList.value.find((s: any) => s.seedId === seedId)
-  const name = seed?.name || `种子${seedId}`
-  showConfirm('加入黑名单', `确定要将「${name}」加入偷菜黑名单吗？加入后自动偷菜时会跳过该作物。`, async () => {
-    try {
-      const { data } = await api.post('/api/plant-blacklist', { seedId })
-      if (data?.ok) {
-        toast.success(data.message || '操作成功')
-      }
-      else {
-        toast.error(getApiErrorMessage(data, '操作失败'))
-      }
-    }
-    catch (e: any) {
-      toast.error(getApiErrorMessage(e, '请求失败'))
-    }
-  })
+  const id = Number(seedId)
+  if (!currentAccountId.value) {
+    toast.warning('请先在左侧选择账号后再操作偷菜名单')
+    return
+  }
+  if (togglingSeedIds.value[id])
+    return
+  const seed = seedList.value.find((s: any) => Number(s.seedId) === id)
+  const name = seed?.name || `种子${id}`
+  togglingSeedIds.value = { ...togglingSeedIds.value, [id]: true }
+  try {
+    const action = await plantBlacklistStore.toggleBlacklist(id)
+    toast.success(
+      action === 'added'
+        ? `已将「${name}」加入偷菜${listModeLabel.value}`
+        : `已将「${name}」移出偷菜${listModeLabel.value}`,
+    )
+  }
+  catch (e: any) {
+    toast.error(getApiErrorMessage(e, '操作失败'))
+  }
+  finally {
+    const next = { ...togglingSeedIds.value }
+    delete next[id]
+    togglingSeedIds.value = next
+  }
+}
+
+async function handleBatchBlacklist(action: 'add' | 'remove') {
+  if (!currentAccountId.value) {
+    toast.warning('请先在左侧选择账号后再操作偷菜名单')
+    return
+  }
+  if (batchBlacklistLoading.value || !selectedSeedIds.value.length)
+    return
+  batchBlacklistLoading.value = true
+  try {
+    const ids = [...selectedSeedIds.value]
+    if (action === 'add')
+      await plantBlacklistStore.addAllToBlacklist(ids)
+    else
+      await plantBlacklistStore.removeBatchFromBlacklist(ids)
+    selectedSeedIds.value = []
+    toast.success(
+      action === 'add'
+        ? `已批量将 ${ids.length} 种作物加入偷菜${listModeLabel.value}`
+        : `已批量将 ${ids.length} 种作物移出偷菜${listModeLabel.value}`,
+    )
+  }
+  catch (e: any) {
+    toast.error(getApiErrorMessage(e, '批量操作失败'))
+  }
+  finally {
+    batchBlacklistLoading.value = false
+  }
 }
 
 // ============ 工具函数 ============
@@ -392,13 +472,19 @@ function itemDescription(item: any): string {
             { value: '1', label: '单季' },
             { value: '2', label: '双季' },
           ]"
+          class="w-36"
+        />
+        <BaseSelect
+          v-show="activeTab === 'seeds'"
+          v-model="seedBlacklistFilter"
+          :options="seedBlacklistFilterOptions"
           class="w-40"
         />
         <BaseSelect
           v-show="activeTab === 'seeds'"
           v-model="seedSort"
           :options="seedSortOptions"
-          class="w-40"
+          class="w-36"
         />
         <!-- 果实筛选 -->
         <BaseSelect
@@ -444,6 +530,35 @@ function itemDescription(item: any): string {
 
       <!-- ============ 种子列表 ============ -->
       <div v-else-if="activeTab === 'seeds'" class="p-4">
+        <div
+          v-if="selectedSeedIds.length > 0"
+          class="mb-3 flex flex-wrap items-center justify-between gap-2 border border-[var(--ui-border)] rounded-xl bg-[var(--ui-surface-soft)] px-3 py-2 text-xs"
+        >
+          <span class="text-[var(--ui-ink)] font-medium">已勾选 {{ selectedSeedIds.length }} 种作物</span>
+          <div class="flex flex-wrap items-center gap-2">
+            <NButton
+              size="small"
+              type="warning"
+              secondary
+              :loading="batchBlacklistLoading"
+              @click="handleBatchBlacklist('add')"
+            >
+              批量加入{{ listModeLabel }}
+            </NButton>
+            <NButton
+              size="small"
+              type="error"
+              secondary
+              :loading="batchBlacklistLoading"
+              @click="handleBatchBlacklist('remove')"
+            >
+              批量移出{{ listModeLabel }}
+            </NButton>
+            <NButton size="small" quaternary @click="selectedSeedIds = []">
+              取消选择
+            </NButton>
+          </div>
+        </div>
         <div v-if="filteredSeeds.length === 0" class="py-16 text-center text-gray-400">
           {{ searchKeyword ? '没有匹配的种子' : '暂无种子数据' }}
         </div>
@@ -452,6 +567,14 @@ function itemDescription(item: any): string {
             <table class="catalog-table w-full whitespace-nowrap text-left text-sm">
               <thead class="border-b bg-gray-50 text-xs text-gray-500 uppercase dark:border-gray-700 dark:bg-gray-700/50 dark:text-gray-400">
                 <tr>
+                  <th class="w-10 px-3 py-3 text-center">
+                    <input
+                      type="checkbox"
+                      :checked="allPageSeedsSelected"
+                      aria-label="全选当前页种子"
+                      @change="toggleSelectPageSeeds"
+                    >
+                  </th>
                   <th class="sticky left-0 z-2 px-4 py-3 font-medium">
                     种子
                   </th>
@@ -476,6 +599,9 @@ function itemDescription(item: any): string {
                   <th class="px-4 py-3 font-medium">
                     价格
                   </th>
+                  <th class="px-4 py-3 font-medium">
+                    {{ listModeLabel }}状态
+                  </th>
                   <th class="sticky right-0 z-10 bg-gray-50 px-4 py-3 text-center shadow-[-1px_0_0_0_rgba(0,0,0,0.05)] font-medium dark:bg-gray-800">
                     操作
                   </th>
@@ -483,6 +609,14 @@ function itemDescription(item: any): string {
               </thead>
               <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                 <tr v-for="item in paginatedSeeds" :key="item.seedId" class="group transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                  <td class="px-3 py-2 text-center">
+                    <input
+                      type="checkbox"
+                      :checked="selectedSeedIds.includes(Number(item.seedId))"
+                      :aria-label="`勾选 ${item.name}`"
+                      @change="toggleSelectSeed(item.seedId)"
+                    >
+                  </td>
                   <td class="sticky left-0 z-1 px-4 py-2">
                     <div class="flex items-center gap-3">
                       <div class="relative h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border border-gray-200 rounded-lg bg-gray-100 dark:border-gray-600 dark:bg-gray-700">
@@ -528,18 +662,34 @@ function itemDescription(item: any): string {
                   <td class="px-4 py-2 text-amber-600 font-medium dark:text-amber-400">
                     {{ formatPrice(item.price, item.priceId) }}
                   </td>
+                  <td class="px-4 py-2">
+                    <span
+                      class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
+                      :class="blacklist.includes(Number(item.seedId))
+                        ? (isWhitelistMode
+                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                          : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300')
+                        : 'bg-gray-100 text-gray-500 dark:bg-gray-700/60 dark:text-gray-400'"
+                    >
+                      <span
+                        class="h-1.5 w-1.5 rounded-full"
+                        :class="blacklist.includes(Number(item.seedId))
+                          ? (isWhitelistMode ? 'bg-emerald-500' : 'bg-red-500')
+                          : 'bg-gray-400'"
+                      />
+                      {{ blacklist.includes(Number(item.seedId)) ? `已加入${listModeLabel}` : '未加入' }}
+                    </span>
+                  </td>
                   <td class="sticky right-0 bg-white px-4 py-2 text-center shadow-[-1px_0_0_0_rgba(0,0,0,0.05)] dark:bg-gray-800 dark:group-hover:bg-gray-700/50">
                     <div class="flex items-center justify-center gap-1">
                       <NButton
-                        quaternary
-                        circle
+                        secondary
                         size="small"
-                        type="warning"
-                        title="加入/移出黑名单"
-                        aria-label="加入或移出黑名单"
+                        :type="blacklist.includes(Number(item.seedId)) ? 'error' : (isWhitelistMode ? 'primary' : 'warning')"
+                        :loading="!!togglingSeedIds[Number(item.seedId)]"
                         @click="handleToggleBlacklist(item.seedId)"
                       >
-                        🚫
+                        {{ blacklist.includes(Number(item.seedId)) ? `移出${listModeLabel}` : `加入${listModeLabel}` }}
                       </NButton>
                     </div>
                   </td>
@@ -550,8 +700,25 @@ function itemDescription(item: any): string {
         </div>
         <!-- 移动端卡片 -->
         <div v-else class="space-y-3">
+          <div class="flex items-center justify-between text-xs text-[var(--ui-muted)]">
+            <label class="inline-flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                :checked="allPageSeedsSelected"
+                @change="toggleSelectPageSeeds"
+              >
+              <span>全选本页 ({{ paginatedSeeds.length }})</span>
+            </label>
+            <span v-if="blacklist.length">当前{{ listModeLabel }} {{ blacklist.length }} 种</span>
+          </div>
           <div v-for="item in paginatedSeeds" :key="item.seedId" class="border border-gray-200 rounded-xl bg-white p-3 dark:border-gray-700 dark:bg-gray-800">
             <div class="flex items-center gap-3">
+              <input
+                type="checkbox"
+                :checked="selectedSeedIds.includes(Number(item.seedId))"
+                :aria-label="`勾选 ${item.name}`"
+                @change="toggleSelectSeed(item.seedId)"
+              >
               <div class="relative h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden border border-gray-200 rounded-lg bg-gray-100 dark:border-gray-600 dark:bg-gray-700">
                 <img
                   v-if="item.image && !imageErrors[item.seedId]"
@@ -564,14 +731,24 @@ function itemDescription(item: any): string {
                 >
                 <div v-else class="i-carbon-sprout text-xl text-gray-400" />
               </div>
-              <div class="flex-1">
-                <div class="flex items-center gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-1.5">
                   <span class="text-gray-900 font-bold dark:text-gray-100">{{ item.name }}</span>
                   <span
                     class="rounded-full px-1.5 py-0.5 text-xs"
-                    :class="item.seasons === 2 ? 'bg-purple-100 text-purple-600' : 'bg-green-100 text-green-600'"
+                    :class="item.seasons === 2 ? 'bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400' : 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400'"
                   >
                     {{ item.seasons === 2 ? '双季' : '单季' }}
+                  </span>
+                  <span
+                    class="rounded-full px-2 py-0.5 text-xs font-medium"
+                    :class="blacklist.includes(Number(item.seedId))
+                      ? (isWhitelistMode
+                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                        : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300')
+                      : 'bg-gray-100 text-gray-500 dark:bg-gray-700/60 dark:text-gray-400'"
+                  >
+                    {{ blacklist.includes(Number(item.seedId)) ? `已加入${listModeLabel}` : '未加入' }}
                   </span>
                 </div>
                 <div class="mt-1 flex flex-wrap gap-3 text-xs text-gray-500">
@@ -584,15 +761,14 @@ function itemDescription(item: any): string {
             </div>
             <div class="mt-3 flex justify-end border-t border-gray-100 pt-2 dark:border-gray-700">
               <NButton
-                quaternary
+                secondary
                 size="small"
-                type="warning"
-                title="加入/移出黑名单"
-                aria-label="加入或移出黑名单"
+                :type="blacklist.includes(Number(item.seedId)) ? 'error' : (isWhitelistMode ? 'primary' : 'warning')"
+                :loading="!!togglingSeedIds[Number(item.seedId)]"
                 @click="handleToggleBlacklist(item.seedId)"
               >
-                <span class="i-carbon-rule-cancelled mr-1" />
-                黑名单
+                <span :class="blacklist.includes(Number(item.seedId)) ? 'i-carbon-close-outline mr-1' : 'i-carbon-rule-cancelled mr-1'" />
+                {{ blacklist.includes(Number(item.seedId)) ? `移出${listModeLabel}` : `加入${listModeLabel}` }}
               </NButton>
             </div>
           </div>
@@ -852,14 +1028,6 @@ function itemDescription(item: any): string {
         <NPagination v-model:page="currentPage" :page-count="totalPages" :page-slot="5" />
       </div>
     </div>
-
-    <ConfirmModal
-      :show="confirmVisible"
-      :title="confirmTitle"
-      :message="confirmMessage"
-      @confirm="executeConfirm"
-      @cancel="confirmVisible = false"
-    />
   </div>
 </template>
 

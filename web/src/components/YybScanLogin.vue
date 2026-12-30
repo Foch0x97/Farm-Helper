@@ -19,7 +19,7 @@ const accountId = ref(props.accountId || '')
 const channels = [{ id: 'gameassist', name: '手游助手', description: '腾讯手游助手微信授权', disabled: false }, { id: 'yyb', name: '应用宝', description: '应用宝微信授权', disabled: false }, { id: 'pcmgr', name: '腾讯电脑管家', description: '腾讯电脑管家微信授权', disabled: false }] as const
 const channel = ref<'yyb' | 'pcmgr' | 'gameassist'>('pcmgr')
 const channelDescription = computed(() => channels.find(item => item.id === channel.value)?.description)
-const config = reactive({ enabled: true, reconnectDelayMin: 3, reconnectMaxAttempts: 3 })
+const config = reactive({ enabled: true, autoReclaimOnKick: true, reconnectDelayMin: 3, reconnectMaxAttempts: 3 })
 const state = ref<any>(null)
 const qr = ref('')
 const status = ref('正在获取二维码…')
@@ -54,7 +54,12 @@ async function loadConfig(initial = false) {
     return
   state.value = response.data.data
   if (initial) {
-    Object.assign(config, { enabled: state.value.enabled, reconnectDelayMin: state.value.reconnectDelayMin, reconnectMaxAttempts: state.value.reconnectMaxAttempts })
+    Object.assign(config, {
+      enabled: state.value.enabled,
+      autoReclaimOnKick: state.value.autoReclaimOnKick ?? true,
+      reconnectDelayMin: state.value.reconnectDelayMin,
+      reconnectMaxAttempts: state.value.reconnectMaxAttempts,
+    })
     if (channels.some(item => item.id === state.value.authorizationChannel))
       channel.value = state.value.authorizationChannel
   }
@@ -319,6 +324,7 @@ onBeforeUnmount(() => {
       </summary>
       <div class="space-y-3">
         <BaseSwitch v-model="config.enabled" label="开启掉线自动重连" />
+        <BaseSwitch v-model="config.autoReclaimOnKick" label="被异地登录顶下线时自动抢回" />
         <div class="grid grid-cols-2 gap-3">
           <div class="min-w-0 space-y-2">
             <p id="wechat-reconnect-delay-label" class="text-sm">

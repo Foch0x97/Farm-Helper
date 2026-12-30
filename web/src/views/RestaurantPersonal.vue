@@ -16,6 +16,7 @@ import { useAccountStore } from '@/stores/account'
 import { useRestaurantStore } from '@/stores/restaurant'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import { formatClaimToast } from '@/utils/reward-toast'
 
 const route = useRoute()
 const router = useRouter()
@@ -49,21 +50,30 @@ const loading = computed(() => Boolean(
   || (activeTab.value === 'items' && restaurantStore.loadingPages.items),
 ))
 
-async function loadActive(silent = false) {
+async function loadActive(silent = false, force = false) {
   const id = String(currentAccountId.value || '')
   if (!id || !isOnline.value)
     return
-  const tasks: Promise<any>[] = [restaurantStore.loadPage(id, 'overview', { silent })]
-  if (activeTab.value === 'tasks')
-    tasks.push(restaurantStore.loadPage(id, 'tasks', { silent }))
-  else if (activeTab.value === 'items')
-    tasks.push(restaurantStore.loadPage(id, 'items', { silent }))
+  const tasks: Promise<any>[] = []
+  if (activeTab.value === 'slots') {
+    tasks.push(restaurantStore.loadPage(id, 'overview', { silent, force }))
+  }
+  else if (activeTab.value === 'tasks') {
+    tasks.push(restaurantStore.loadPage(id, 'tasks', { silent, force }))
+    if (!overview.value)
+      tasks.push(restaurantStore.loadPage(id, 'overview', { silent: true }))
+  }
+  else if (activeTab.value === 'items') {
+    tasks.push(restaurantStore.loadPage(id, 'items', { silent, force }))
+    if (!overview.value)
+      tasks.push(restaurantStore.loadPage(id, 'overview', { silent: true }))
+  }
   await Promise.all(tasks)
 }
 
 watch([currentAccountId, isOnline, activeTab], ([id, online]) => {
   if (id && online)
-    void loadActive(false)
+    void loadActive(false, false)
 }, { immediate: true })
 
 const profile = computed(() => overview.value?.profile || null)
@@ -303,10 +313,17 @@ async function claimAllTasks() {
   if (!id)
     return
   const res = await restaurantStore.runAction(id, 'claimTasks', {}, ['tasks', 'overview'])
-  if (res.ok)
-    toast.success('已完成可领任务领取')
-  else
+  if (res.ok) {
+    const rewards = Array.isArray(res.data?.rewards) ? res.data.rewards : []
+    const claimed = Number(res.data?.claimed ?? (typeof res.data === 'number' ? res.data : 0))
+    if (rewards.length)
+      toast.success(formatClaimToast(rewards))
+    else
+      toast.success(claimed > 0 ? `已领取 ${claimed} 项任务` : '当前暂无可领任务')
+  }
+  else {
     toast.error(res.error || '任务领取失败')
+  }
 }
 
 async function claimOneTask(task: any) {
@@ -321,10 +338,13 @@ async function claimOneTask(task: any) {
     desc: String(task.desc || ''),
     shareMultiple,
   }, ['tasks', 'overview'])
-  if (res.ok)
-    toast.success(`已领取「${task.desc || `任务 #${task.id}`}」`)
-  else
+  if (res.ok) {
+    const items = Array.isArray(res.data?.rewards) && res.data.rewards.length ? res.data.rewards : (task?.rewards || [])
+    toast.success(formatClaimToast(items, { fallback: '领取成功' }))
+  }
+  else {
     toast.error(res.error || '领取失败')
+  }
 }
 
 async function claimDailyGift() {
@@ -332,10 +352,17 @@ async function claimDailyGift() {
   if (!id)
     return
   const res = await restaurantStore.runAction(id, 'claimDailyGift', {}, ['tasks', 'overview'])
-  if (res.ok)
-    toast.success('已领取每日免费礼包')
-  else
+  if (res.ok) {
+    const rewards = Array.isArray(res.data?.rewards) ? res.data.rewards : []
+    const claimed = Number(res.data?.claimed ?? (typeof res.data === 'number' ? res.data : 0))
+    if (rewards.length)
+      toast.success(formatClaimToast(rewards))
+    else
+      toast.success(claimed > 0 ? `已领取 ${claimed} 项每日礼包` : '今日每日免费礼包已领完')
+  }
+  else {
     toast.error(res.error || '领取失败')
+  }
 }
 
 async function claimShareGift() {
@@ -344,8 +371,12 @@ async function claimShareGift() {
     return
   const res = await restaurantStore.runAction(id, 'claimShareGift', { force: true }, ['tasks', 'overview'])
   if (res.ok) {
-    const n = Number(res.data || 0)
-    toast.success(n > 0 ? `已领取 ${n} 项餐厅分享礼包` : '今日分享礼包已领取或暂不可用')
+    const rewards = Array.isArray(res.data?.rewards) ? res.data.rewards : []
+    const claimed = Number(res.data?.claimed ?? (typeof res.data === 'number' ? res.data : 0))
+    if (rewards.length)
+      toast.success(formatClaimToast(rewards))
+    else
+      toast.success(claimed > 0 ? `已领取 ${claimed} 项分享礼包` : '今日分享礼包已领取或暂不可用')
   }
   else {
     toast.error(res.error || '领取分享礼包失败')
@@ -389,11 +420,11 @@ function slotPct(slot: any) {
         <span class="inline-flex items-center gap-2"><span class="i-carbon-gift" />任务与福利</span>
       </NTab>
       <template #suffix>
-        <RefreshButton :loading="loading" title="刷新餐厅数据" @click="loadActive(false)" />
+        <RefreshButton :loading="loading" title="刷新餐厅数据" @click="loadActive(false, true)" />
       </template>
     </PageTabs>
 
-    <RestaurantGate page="overview" subject="我的餐厅" @retry="loadActive(false)" @created="loadActive(false)">
+    <RestaurantGate page="overview" subject="我的餐厅" @retry="loadActive(false, true)" @created="loadActive(false, true)">
       <template v-if="activeTab === 'slots'">
         <section class="farm-card rst-banner">
           <div class="rst-banner__info">

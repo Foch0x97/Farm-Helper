@@ -14,6 +14,7 @@ import { useAccountStore } from '@/stores/account'
 import { useRestaurantStore } from '@/stores/restaurant'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import { formatClaimToast } from '@/utils/reward-toast'
 
 const route = useRoute()
 const router = useRouter()
@@ -41,16 +42,16 @@ const data = computed(() => restaurantStore.pages.staff || null)
 const loading = computed(() => Boolean(restaurantStore.loadingPages.staff))
 const busy = computed(() => restaurantStore.busy)
 
-async function refresh(silent = false) {
+async function refresh(silent = false, force = false) {
   const id = String(currentAccountId.value || '')
   if (!id || !isOnline.value)
     return
-  await restaurantStore.loadPage(id, 'staff', { silent })
+  await restaurantStore.loadPage(id, 'staff', { silent, force })
 }
 
 watch([currentAccountId, isOnline], ([id, online]) => {
   if (id && online)
-    void refresh(false)
+    void refresh(false, false)
 }, { immediate: true })
 
 const employerState = computed(() => data.value?.overview?.employer_state || {})
@@ -168,7 +169,7 @@ async function claimWage(employmentIds: number[]) {
     return
   const res = await restaurantStore.runAction(id, 'claimWage', { employmentIds }, ['staff', 'overview'])
   if (res.ok)
-    toast.success('已领取兼职工资')
+    toast.success(formatClaimToast(res.data?.rewards, { fallback: '工资已到账' }))
   else
     toast.error(res.error || '领取工资失败')
 }
@@ -180,7 +181,7 @@ async function claimEmploymentRewards() {
     return
   const res = await restaurantStore.runAction(id, 'claimEmploymentReward', { employmentIds: ids }, ['staff', 'overview'])
   if (res.ok)
-    toast.success('已领取待领雇佣奖励')
+    toast.success(formatClaimToast(res.data?.rewards, { fallback: '雇佣奖励已到账' }))
   else
     toast.error(res.error || '领取雇佣奖励失败')
 }
@@ -218,7 +219,7 @@ const claimableWageIds = computed(() =>
         <span class="inline-flex items-center gap-2"><span class="i-carbon-portfolio" />我的兼职 ({{ activeJobs.length }})</span>
       </NTab>
       <template #suffix>
-        <RefreshButton :loading="loading" title="刷新员工与兼职" @click="refresh(false)" />
+        <RefreshButton :loading="loading" title="刷新员工与兼职" @click="refresh(false, true)" />
       </template>
     </PageTabs>
 

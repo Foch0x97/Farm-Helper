@@ -26,7 +26,10 @@ const {
 } = require('./low-priority-gate');
 const {
     backgroundPacingWaitMs,
+    consumeForegroundToken,
+    createForegroundPacerState,
     describeRequestClassMarker,
+    foregroundPacingWaitMs,
     isBackgroundPacedClass,
     isClassQueueFull,
     maxQueuedForClass,
@@ -147,9 +150,11 @@ const requestQueue: QueuedRequest[] = [];
 // 这里只保留日志里要展示多少条在途请求。
 const MAX_DESCRIBED_PENDING_REQUESTS = 6;
 let nextRequestId = 1;
+let nextSendSlotId = 1;
 let wsErrorState = { code: 0, at: 0, message: '' };
 let lastRequestPressureLogAt = 0;
 let lastBackgroundSentMono = 0;
+let foregroundPacerState = createForegroundPacerState();
 const networkScheduler = createScheduler('network');
 const gatewayTokens = new GatewayTokenProvider();
 let lastHeartbeatMono = performance.now();
@@ -249,7 +254,11 @@ function takeDispatchableRequest(): { request?: QueuedRequest; waitMs?: number }
     const index = selectDispatchIndex(requestQueue, Array.from(pendingCallbacks.values()), performance.now());
     if (index < 0) return {};
     const candidate = requestQueue[index];
-    const waitMs = backgroundPacingWaitMs(candidate.requestClass, lastBackgroundSentMono, performance.now());
+    const nowMono = performance.now();
+    const waitMs = Math.max(
+        backgroundPacingWaitMs(candidate.requestClass, lastBackgroundSentMono, nowMono),
+        foregroundPacingWaitMs(candidate.requestClass, foregroundPacerState, nowMono),
+    );
     if (waitMs > 0) return { waitMs };
     return { request: requestQueue.splice(index, 1)[0] };
 }
@@ -267,9 +276,9 @@ function drainRequestQueue(): void {
             continue;
         }
 
-        const seq = clientSeq;
-        request.seq = seq;
-        if (isBackgroundPacedClass(request.requestClass)) lastBackgroundSentMono = performance.now();
+        const sentMono = performance.now();
+        if (isBackgroundPacedClass(request.requestClass)) lastBackgroundSentMono = sentMono;
+        if (request.requestClass !== 'critical') consumeForegroundToken(foregroundPacerState, sentMono);
         const pending: PendingRequest | undefined = request.expectReply ? {
             serviceName: request.serviceName,
             methodName: request.methodName,
@@ -291,11 +300,11 @@ function drainRequestQueue(): void {
                 }
                 return;
             }
-            pendingCallbacks.delete(seq);
+            if (request.seq !== null) pendingCallbacks.delete(request.seq);
             settleQueuedRequest(request, new Error(`发送失败: ${request.methodName}`));
             drainRequestQueue();
         }).catch((error: any) => {
-            pendingCallbacks.delete(seq);
+            if (request.seq !== null) pendingCallbacks.delete(request.seq);
             settleQueuedRequest(request, error instanceof Error ? error : new Error(String(error)));
             drainRequestQueue();
         });
@@ -424,11 +433,7 @@ async function fetchUserSettings(): Promise<void> {
 }
 
 // ============ 消息编解码 ============
-async function encodeMsg(serviceName: string, methodName: string, bodyBytes: Buffer, clientSeqValue: number): Promise<Buffer> {
-    let finalBody = bodyBytes || Buffer.alloc(0);
-    if (finalBody.length > 0) {
-        finalBody = await cryptoWasm.encryptBuffer(finalBody);
-    }
+function encodeGateMessage(serviceName: string, methodName: string, encryptedBody: Buffer, clientSeqValue: number): Buffer {
     const msg = types.GateMessage.create({
         meta: {
             service_name: serviceName,
@@ -437,7 +442,7 @@ async function encodeMsg(serviceName: string, methodName: string, bodyBytes: Buf
             client_seq: toLong(clientSeqValue),
             server_seq: toLong(serverSeq),
         },
-        body: finalBody,
+        body: encryptedBody,
         token: gatewayTokens.next(),
     });
     return types.GateMessage.encode(msg).finish();
@@ -447,31 +452,74 @@ function isCurrentConnection(context: ConnectionContext): boolean {
     return currentConnection === context && ws === context.socket && !context.finalized;
 }
 
-async function sendMsg(context: ConnectionContext, serviceName: string, methodName: string, bodyBytes: Buffer, pending?: PendingRequest, hooks?: Pick<SendMsgOptions, 'prepareSend' | 'beforeSend' | 'onSent'> & { settled?: boolean }): Promise<boolean> {
+async function sendMsg(context: ConnectionContext, serviceName: string, methodName: string, bodyBytes: Buffer, pending?: PendingRequest, hooks?: Pick<SendMsgOptions, 'prepareSend' | 'beforeSend' | 'onSent'> & { settled?: boolean; seq?: number | null }): Promise<boolean> {
     if (!isCurrentConnection(context) || context.socket.readyState !== WebSocket.OPEN) {
         log('系统', '[WS] 连接未打开');
         return false;
     }
-    const seq = clientSeq;
-    clientSeq += 1;
-    // 加密前登记在途请求，确保排队器能准确计算并发槽位。
-    if (pending) pendingCallbacks.set(seq, pending);
+    // 发送前先用负数占位登记在途槽位，确保并发配额准确；
+    // 真正的 clientSeq 必须等到 prepareSend / beforeSend / 加密全部通过、同步送出前才分配，
+    // 避免发送前拦截或 IPC 超时跳过 client_seq 导致网关静默丢弃后续全部报文。
+    const slotKey = -(nextSendSlotId++);
+    if (pending) pendingCallbacks.set(slotKey, pending);
+    if (hooks) hooks.seq = slotKey;
+
     const write = async () => {
-        const encoded = await encodeMsg(serviceName, methodName, bodyBytes, seq);
-        if (hooks?.settled || (pending && pendingCallbacks.get(seq) !== pending)) return false;
+        const clearSlot = () => {
+            if (pending && pendingCallbacks.get(slotKey) === pending) pendingCallbacks.delete(slotKey);
+        };
+        if (hooks?.settled || (pending && pendingCallbacks.get(slotKey) !== pending)) {
+            clearSlot();
+            return false;
+        }
         if (hooks?.prepareSend) {
-            await hooks.prepareSend();
-            if (hooks?.settled || (pending && pendingCallbacks.get(seq) !== pending)) return false;
+            try {
+                await hooks.prepareSend();
+            } catch (err) {
+                clearSlot();
+                throw err;
+            }
+            if (hooks?.settled || (pending && pendingCallbacks.get(slotKey) !== pending)) {
+                clearSlot();
+                return false;
+            }
         }
         if (!isCurrentConnection(context) || context.socket.readyState !== WebSocket.OPEN) {
-            if (pending) {
-                pendingCallbacks.delete(seq);
-                pending.callback(new Error(`连接未打开: ${methodName}`));
-            }
+            clearSlot();
+            if (pending) pending.callback(new Error(`连接未打开: ${methodName}`));
             return false;
         }
         const blocked = hooks?.beforeSend?.();
-        if (blocked) throw blocked;
+        if (blocked) {
+            clearSlot();
+            throw blocked;
+        }
+        let encryptedBody = bodyBytes || Buffer.alloc(0);
+        if (encryptedBody.length > 0) {
+            try {
+                encryptedBody = await cryptoWasm.encryptBuffer(encryptedBody);
+            } catch (err) {
+                clearSlot();
+                throw err;
+            }
+        }
+        if (hooks?.settled || (pending && pendingCallbacks.get(slotKey) !== pending)) {
+            clearSlot();
+            return false;
+        }
+        if (!isCurrentConnection(context) || context.socket.readyState !== WebSocket.OPEN) {
+            clearSlot();
+            if (pending) pending.callback(new Error(`连接未打开: ${methodName}`));
+            return false;
+        }
+        const seq = clientSeq;
+        clientSeq += 1;
+        if (pending) {
+            pendingCallbacks.delete(slotKey);
+            pendingCallbacks.set(seq, pending);
+        }
+        if (hooks) hooks.seq = seq;
+        const encoded = encodeGateMessage(serviceName, methodName, encryptedBody, seq);
         try {
             context.socket.send(encoded);
             hooks?.onSent?.();
@@ -484,8 +532,7 @@ async function sendMsg(context: ConnectionContext, serviceName: string, methodNa
         }
         return true;
     };
-    // 宿主内的业务发送可能等待后端确认，按已经分配的序号写入同一条连接。
-    if (process.env.FARM_GATEWAY_WORKER !== '1') return write();
+    // 串行化写入链，保证所有报文严格按递增 clientSeq 顺序送出。
     const result = (context.writeTail || Promise.resolve()).then(write);
     context.writeTail = result.then(() => {}, () => {});
     return result;
@@ -497,7 +544,10 @@ function sendMsgAsync(serviceName: string, methodName: string, bodyBytes: Buffer
         ? { timeoutMs: timeoutOrOptions }
         : (timeoutOrOptions || {});
     const receipt = currentOperationReceipt();
-    const options: SendMsgOptions = {...rawOptions, onSent: () => { markOperationSent(receipt,serviceName,methodName); rawOptions.onSent?.(); }};
+    // 只在存在操作凭据或调用方显式要求 onSent 时才挂载回调，避免在 Docker session-host 模式下把普通只读查询也标记为 guarded。
+    const options: SendMsgOptions = (receipt || rawOptions.onSent)
+        ? { ...rawOptions, onSent: () => { markOperationSent(receipt, serviceName, methodName); rawOptions.onSent?.(); } }
+        : { ...rawOptions };
     const timeoutMs = Math.max(1, Number(options.timeoutMs) || 20000);
     const expectedErrorCodes = new Set((options.expectedErrorCodes || []).map(Number).filter(Number.isFinite));
     const criticalLane: CriticalLane | undefined = options.criticalLane === 'heartbeat' || options.criticalLane === 'ace'
@@ -1188,6 +1238,7 @@ function clearNetworkRuntime(reason: string): void {
     rejectAllPendingRequests(`请求已中断: ${reason}`);
     networkScheduler.clearAll();
     lastBackgroundSentMono = 0;
+    foregroundPacerState = createForegroundPacerState();
     stopAceRuntime(true);
     gatewayTokens.clear();
     invalidateLandForecast();

@@ -259,6 +259,7 @@ async function confirmSaveAll() {
           :fertilizer-land-type-options="props.fertilizerLandTypeOptions"
           :fertilizer-options="props.fertilizerOptions"
           @reload-animals="loadAnimalOptions"
+          @save="save"
         >
           <template v-if="$slots['rail-footer']" #rail-footer>
             <slot name="rail-footer" />

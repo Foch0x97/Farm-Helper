@@ -19,6 +19,7 @@ import { useAppStore } from '@/stores/app'
 import { useRestaurantStore } from '@/stores/restaurant'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import { formatClaimToast } from '@/utils/reward-toast'
 
 const layout = useOverviewLayout('restaurant', RESTAURANT_WIDGET_DEFS)
 const draggingId = ref('')
@@ -72,16 +73,16 @@ function formatUptime(seconds: number) {
   return `${part(seconds / 3600)}:${part(seconds / 60 % 60)}:${part(seconds % 60)}`
 }
 
-async function refresh(silent = false) {
+async function refresh(silent = false, force = false) {
   const id = String(currentAccountId.value || '')
   if (!id || !isOnline.value)
     return
-  await restaurantStore.loadPage(id, 'overview', { silent })
+  await restaurantStore.loadPage(id, 'overview', { silent, force })
 }
 
 watch([currentAccountId, isOnline], ([id, online]) => {
   if (id && online)
-    void refresh(false)
+    void refresh(false, false)
 }, { immediate: true })
 
 const profile = computed(() => overview.value?.profile || null)
@@ -179,6 +180,17 @@ const claimableWageIds = computed<number[]>(() =>
 const studyRecords = computed<any[]>(() => overview.value?.study || [])
 const activeStudyCount = computed(() => studyRecords.value.filter(r => Number(r.state) === 1).length)
 const readyStudyCount = computed(() => studyRecords.value.filter(r => Number(r.state) === 2).length)
+const activeStudySummary = computed(() => {
+  const current = studyRecords.value.find(r => Number(r.state) === 2)
+    || studyRecords.value.find(r => Number(r.state) === 1)
+  if (!current)
+    return ''
+  const dishName = dishNameMap.value.get(Number(current.dish_id)) || `菜品 #${current.dish_id}`
+  const cap = Number(current.proficiencyCap || 0)
+  const acc = Number(current.accumulatedProficiency ?? current.dishProficiency ?? 0)
+  const prefix = Number(current.state) === 2 ? '已完成待召回' : '偷师中'
+  return cap > 0 ? `${prefix}：${dishName}（累计熟练度 ${acc} / ${cap}）` : `${prefix}：${dishName}`
+})
 
 const decorLevel = computed(() => Number(restaurant.value?.score?.decor_level || 0))
 const decorScore = computed(() => Number(restaurant.value?.score?.total_score || restaurant.value?.score?.score || 0))
@@ -228,10 +240,17 @@ async function handleClaimTasks() {
   if (!id)
     return
   const res = await restaurantStore.runAction(id, 'claimTasks', {}, ['overview', 'tasks'])
-  if (res.ok)
-    toast.success('已领取可领餐厅任务')
-  else
+  if (res.ok) {
+    const rewards = Array.isArray(res.data?.rewards) ? res.data.rewards : []
+    const claimed = Number(res.data?.claimed ?? (typeof res.data === 'number' ? res.data : 0))
+    if (rewards.length)
+      toast.success(formatClaimToast(rewards))
+    else
+      toast.success(claimed > 0 ? `已领取 ${claimed} 项任务` : '当前暂无可领任务')
+  }
+  else {
     toast.error(res.error || '领取任务失败')
+  }
 }
 
 async function handleClaimDailyGift() {
@@ -239,10 +258,17 @@ async function handleClaimDailyGift() {
   if (!id)
     return
   const res = await restaurantStore.runAction(id, 'claimDailyGift', {}, ['overview', 'tasks'])
-  if (res.ok)
-    toast.success('已领取每日免费礼包')
-  else
+  if (res.ok) {
+    const rewards = Array.isArray(res.data?.rewards) ? res.data.rewards : []
+    const claimed = Number(res.data?.claimed ?? (typeof res.data === 'number' ? res.data : 0))
+    if (rewards.length)
+      toast.success(formatClaimToast(rewards))
+    else
+      toast.success(claimed > 0 ? `已领取 ${claimed} 项每日礼包` : '今日每日免费礼包已领完')
+  }
+  else {
     toast.error(res.error || '领取礼包失败')
+  }
 }
 
 async function handleClaimEvents() {
@@ -250,10 +276,15 @@ async function handleClaimEvents() {
   if (!id)
     return
   const res = await restaurantStore.claimEvents(id, ['overview', 'events'])
-  if (res.ok)
-    toast.success(res.claimed > 0 ? `已领取 ${res.claimed} 项餐厅活动奖励` : '当前暂无可领活动奖励')
-  else
+  if (res.ok) {
+    if (res.rewards.length)
+      toast.success(formatClaimToast(res.rewards))
+    else
+      toast.success(res.claimed > 0 ? `已领取 ${res.claimed} 项` : '当前暂无可领活动奖励')
+  }
+  else {
     toast.error(res.error || '活动领奖失败')
+  }
 }
 
 async function handleClaimWages() {
@@ -262,7 +293,7 @@ async function handleClaimWages() {
     return
   const res = await restaurantStore.runAction(id, 'claimWage', { employmentIds: claimableWageIds.value }, ['overview', 'staff'])
   if (res.ok)
-    toast.success('已领取兼职工资')
+    toast.success(formatClaimToast(res.data?.rewards, { fallback: '工资已到账' }))
   else
     toast.error(res.error || '领取工资失败')
 }
@@ -358,7 +389,7 @@ onBeforeUnmount(() => {
             :exp-rate="profile?.cuisineName || '未选菜系'"
             exp-rate-label="主菜系"
             :exp-hint="expHint"
-            @refresh="refresh(false)"
+            @refresh="refresh(false, true)"
           />
 
           <section v-else-if="item.id === 'slots-orders'" class="ov-module rst-mod">
@@ -531,7 +562,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <footer class="rst-mod__foot">
-              <span>基础时薪 {{ formatCount(profile?.baseWagePerHour || 0) }} 美食金币</span>
+              <span>{{ activeStudySummary || `基础时薪 ${formatCount(profile?.baseWagePerHour || 0)} 美食金币` }}</span>
               <BaseButton to="/restaurant/friends" variant="text" size="sm">
                 前往好友餐厅 →
               </BaseButton>

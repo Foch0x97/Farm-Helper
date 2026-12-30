@@ -3,11 +3,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { WxCredentials } from './wx-login/credentials';
 
-export interface ScanConfig { enabled: boolean; reconnectDelayMin: number; reconnectMaxAttempts: number; }
+export interface ScanConfig { enabled: boolean; autoReclaimOnKick: boolean; reconnectDelayMin: number; reconnectMaxAttempts: number; }
 export interface ScanRecord extends ScanConfig { session: string; codeHash: string; credentials: WxCredentials; needsScan?: boolean; updatedAt: number; }
 export function normalizeScanConfig(input: any): ScanConfig {
     if (input?.enabled !== undefined && typeof input.enabled !== 'boolean') throw new Error('重连开关无效');
-    const config = { enabled: input?.enabled ?? true, reconnectDelayMin: 3, reconnectMaxAttempts: 3 };
+    if (input?.autoReclaimOnKick !== undefined && typeof input.autoReclaimOnKick !== 'boolean') throw new Error('被踢自动抢回开关无效');
+    const config = {
+        enabled: input?.enabled ?? true,
+        autoReclaimOnKick: input?.autoReclaimOnKick ?? true,
+        reconnectDelayMin: 3,
+        reconnectMaxAttempts: 3,
+    };
     for (const key of ['reconnectDelayMin', 'reconnectMaxAttempts'] as const) {
         if (input?.[key] === undefined) continue;
         const value = Number(input[key]);

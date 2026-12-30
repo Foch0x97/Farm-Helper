@@ -71,6 +71,14 @@ const LEGACY_DEFAULT_CLIENT_VERSIONS: Record<'qq' | 'wx', readonly string[]> = {
     ],
 };
 
+function isLegacyDefaultClientVersion(version: unknown, platform = 'qq'): boolean {
+    const normalized = String(version || '').trim();
+    if (!normalized) return false;
+    const isWechat = ['wx', 'wechat'].includes(platform);
+    const legacyDefaults = isWechat ? LEGACY_DEFAULT_CLIENT_VERSIONS.wx : LEGACY_DEFAULT_CLIENT_VERSIONS.qq;
+    return legacyDefaults.includes(normalized);
+}
+
 function resolveClientVersion(savedVersion: unknown, savedUpdatedAt: unknown, platform = 'qq'): { clientVersion: string; clientVersionUpdatedAt: number } {
     const isWechat = ['wx', 'wechat'].includes(platform);
     const defaultVersion = isWechat ? DEFAULT_WX_CLIENT_VERSION : DEFAULT_CLIENT_VERSION;
@@ -332,6 +340,7 @@ module.exports = {
     getDefaultSystemConfig,
     getDevicePresets,
     normalizeUserAgent,
+    isLegacyDefaultClientVersion,
     resolveClientVersion,
     resolveClientVersionUpdatedAt,
     DEVICE_PRESETS,

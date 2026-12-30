@@ -48,16 +48,16 @@ const furnitureKeyword = ref('')
 const renameTarget = ref<{ layoutId: number, name: string } | null>(null)
 const renameDraft = ref('')
 
-async function refresh(silent = false) {
+async function refresh(silent = false, force = false) {
   const id = String(currentAccountId.value || '')
   if (!id || !isOnline.value)
     return
-  await restaurantStore.loadPage(id, 'build', { silent })
+  await restaurantStore.loadPage(id, 'build', { silent, force })
 }
 
 watch([currentAccountId, isOnline], ([id, online]) => {
   if (id && online)
-    void refresh(false)
+    void refresh(false, false)
 }, { immediate: true })
 
 const expansion = computed(() => data.value?.expansion || null)
@@ -428,7 +428,7 @@ async function handleRoomSave(payload: { layoutId: number, change: any, name: st
   <div class="rst-page">
     <PageTabs v-model:value="activeTab">
       <NTab name="room">
-        <span class="inline-flex items-center gap-2"><span class="i-carbon-floorplan" />房间布置</span>
+        <span class="inline-flex items-center gap-2"><span class="i-carbon-floorplan" />房间布置<span class="rst-beta-badge">Beta</span></span>
       </NTab>
       <NTab name="upgrade">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-paint-brush" />扩建与家具 ({{ placedFurnitures.length }})</span>
@@ -440,7 +440,7 @@ async function handleRoomSave(payload: { layoutId: number, change: any, name: st
         <span class="inline-flex items-center gap-2"><span class="i-carbon-box" />家具与皮肤库存</span>
       </NTab>
       <template #suffix>
-        <RefreshButton :loading="loading" title="刷新装修与布局" @click="refresh(false)" />
+        <RefreshButton :loading="loading" title="刷新装修与布局" @click="refresh(false, true)" />
       </template>
     </PageTabs>
 
@@ -783,6 +783,20 @@ async function handleRoomSave(payload: { layoutId: number, change: any, name: st
   font-weight: var(--fw-700, 700);
   color: var(--ui-ink);
   font-variant-numeric: tabular-nums;
+}
+
+.rst-beta-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.3;
+  color: var(--ui-primary);
+  background: color-mix(in srgb, var(--ui-primary) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ui-primary) 30%, transparent);
 }
 
 .rst-filter-inputs {

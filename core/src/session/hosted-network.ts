@@ -50,7 +50,7 @@ export class HostedNetwork {
         const result = await this.client.call('request', {
             service, method, body: Buffer.from(body).toString('base64'), options,
             guarded: Boolean(hooks.beforeSend || hooks.onSent),
-        }, options.timeoutMs + 1500, hooks);
+        }, options.timeoutMs + 5000, hooks);
         return { body: Buffer.from(result.body, 'base64'), meta: result.meta };
     }
 

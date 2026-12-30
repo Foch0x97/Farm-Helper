@@ -10,7 +10,7 @@ const DEGRADED_ALERT_THRESHOLD = 2;
 const LOGIN_BUFFER_RESCAN_FAILURES = 3;
 interface Recovery { phase: Phase; attempts: number; offlineSince: number; transient: boolean; manual: boolean; }
 interface RenewalHealth { consecutiveFailures: number; lastError: string; lastStage: string; lastErrorAt: number; degradedAlerted: boolean; }
-export interface ReconnectConfig { enabled?: boolean; reconnectDelayMin?: number; reconnectMaxAttempts?: number; }
+export interface ReconnectConfig { enabled?: boolean; autoReclaimOnKick?: boolean; reconnectDelayMin?: number; reconnectMaxAttempts?: number; }
 interface Options {
     getAccount: (id: string) => any;
     canReconnect?: (id: string) => boolean;
@@ -67,7 +67,12 @@ export class YybScanReconnect {
     owns(id: string): boolean { try { return this.vault.matches(id, this.options.getAccount(id)); } catch { return false; } }
     config(id: string): Required<ReconnectConfig> {
         const auth = this.vault.get(id);
-        return { enabled: auth?.enabled ?? true, reconnectDelayMin: auth?.reconnectDelayMin || 3, reconnectMaxAttempts: auth?.reconnectMaxAttempts || 3 };
+        return {
+            enabled: auth?.enabled ?? true,
+            autoReclaimOnKick: auth?.autoReclaimOnKick ?? true,
+            reconnectDelayMin: auth?.reconnectDelayMin || 3,
+            reconnectMaxAttempts: auth?.reconnectMaxAttempts || 3,
+        };
     }
     status(id: string) {
         try {
@@ -139,6 +144,10 @@ export class YybScanReconnect {
         if (changes.enabled !== undefined) {
             if (typeof changes.enabled !== 'boolean') throw new Error('重连开关无效');
             config.enabled = changes.enabled;
+        }
+        if (changes.autoReclaimOnKick !== undefined) {
+            if (typeof changes.autoReclaimOnKick !== 'boolean') throw new Error('被踢自动抢回开关无效');
+            config.autoReclaimOnKick = changes.autoReclaimOnKick;
         }
         for (const key of ['reconnectDelayMin', 'reconnectMaxAttempts'] as const) {
             const value = changes[key];
@@ -221,8 +230,15 @@ export class YybScanReconnect {
             this.states.set(id, { phase: 'restricted', attempts: 0, offlineSince: 0, transient: false, manual: false });
             this.stopped.add(id); this.options.log(id, '账号登录受限（1000016），已永久关闭自动重连'); return false;
         }
-        // Go immediately recovers a kick when scheduled reconnect is disabled.
-        if (!auth.enabled && !reason.kicked) {
+        const allowKickReclaim = (auth.autoReclaimOnKick ?? true) && !!reason.kicked;
+        if (reason.kicked && !allowKickReclaim) {
+            const state = this.states.get(id);
+            if (state) { state.phase = 'stopped'; state.manual = false; state.offlineSince = 0; }
+            this.options.log(id, '账号被异地登录顶下线，已按设置关闭被踢自动抢回，等待手动重连');
+            return false;
+        }
+        // Go immediately recovers a kick when scheduled reconnect is disabled (unless user turned off autoReclaimOnKick).
+        if (!auth.enabled && !allowKickReclaim) {
             const state = this.states.get(id);
             if (state) { state.phase = 'stopped'; state.manual = false; state.offlineSince = 0; }
             return false;
@@ -233,8 +249,11 @@ export class YybScanReconnect {
         const transient = reason.source === 'request_timeout' || (!!isFailedAttempt && !!existing?.transient);
         const state: Recovery = existing || { phase: 'waiting', attempts: 0, offlineSince: 0, transient, manual: false };
         state.phase = 'waiting'; state.transient = transient;
-        if (!isFailedAttempt) state.offlineSince = reason.kicked ? this.now() : 0;
-        state.manual = !auth.enabled && !!reason.kicked;
+        if (!isFailedAttempt) {
+            // 不向后推延已有倒计时；首次被踢时立即记录当前时间，避免空等一次扫描周期
+            state.offlineSince = state.offlineSince > 0 ? state.offlineSince : (reason.kicked ? this.now() : 0);
+        }
+        state.manual = !auth.enabled && allowKickReclaim;
         if (transient) state.attempts = 0;
         this.states.set(id, state);
         if (state.manual) void this.run(id, state);

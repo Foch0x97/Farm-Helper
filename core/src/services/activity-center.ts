@@ -5,7 +5,7 @@ import shareRewardInstances from '../activity-data/share-reward-instances.json';
 import pendingContent from '../activity-data/pending-content.json';
 
 const LongModule = require('long');
-const { sendMsgAsync, GatewayError } = require('../utils/network');
+const { sendMsgAsync, GatewayError, networkEvents } = require('../utils/network');
 const { types } = require('../utils/proto');
 const { getItemById, getItemImageById, getMutantEffectsByIds } = require('../config/gameConfig');
 const { getServerTimeSec, getSystemDateKey } = require('../utils/utils');
@@ -58,6 +58,55 @@ function positiveDecimal(value: unknown, code: string, fieldName: string): strin
 
 let mutationTail: Promise<void> = Promise.resolve();
 let pendingSnapshotRequest: Promise<any> | null = null;
+
+// 按 game_scene_id 缓存短时 ActivityService.List 回包（8 秒）并合并并发在途请求，
+// 使活动目录页 → 活动详情页 → 餐厅活动页共享同一份回包，消除重复 RPC，任意写操作或断线立即失效。
+const SCENE_ACTIVITY_CACHE_TTL_MS = 8_000;
+const sceneActivityListCache = new Map<number, { reply: any; fetchedAt: number }>();
+const sceneActivityListInFlight = new Map<number, Promise<any>>();
+
+function invalidateSceneActivityCache(gameSceneId?: number): void {
+    if (gameSceneId === undefined) {
+        sceneActivityListCache.clear();
+        return;
+    }
+    sceneActivityListCache.delete(Number(gameSceneId));
+}
+
+if (networkEvents && typeof networkEvents.on === 'function') {
+    networkEvents.on('disconnected', () => {
+        sceneActivityListCache.clear();
+        sceneActivityListInFlight.clear();
+    });
+}
+
+async function getSceneActivityListRaw(gameSceneId: number, options: { force?: boolean } = {}): Promise<any> {
+    const scene = Number(gameSceneId) === 3 ? 3 : Number(gameSceneId) === 2 ? 2 : 1;
+    const now = Date.now();
+    if (!options.force) {
+        const cached = sceneActivityListCache.get(scene);
+        if (cached && now - cached.fetchedAt < SCENE_ACTIVITY_CACHE_TTL_MS) {
+            return cached.reply;
+        }
+        const pending = sceneActivityListInFlight.get(scene);
+        if (pending) return pending;
+    }
+    const reqPromise = (async () => {
+        const body = types.ActivityListRequest.encode({ game_scene_id: scene }).finish();
+        const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'List', body);
+        const reply = types.ActivityListReply.decode(response.body);
+        sceneActivityListCache.set(scene, { reply, fetchedAt: Date.now() });
+        return reply;
+    })();
+    sceneActivityListInFlight.set(scene, reqPromise);
+    try {
+        return await reqPromise;
+    } finally {
+        if (sceneActivityListInFlight.get(scene) === reqPromise) {
+            sceneActivityListInFlight.delete(scene);
+        }
+    }
+}
 
 function int64String(value: Int64Like): string {
     if (value == null) return '0';
@@ -470,9 +519,7 @@ async function getSceneActivityDirectorySnapshot(gameSceneId: 2 | 3) {
     let sceneWindows: any[] = [];
     let globalWindows: any[] = [];
     try {
-        const body = types.ActivityListRequest.encode({ game_scene_id: gameSceneId }).finish();
-        const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'List', body);
-        const reply = types.ActivityListReply.decode(response.body);
+        const reply = await getSceneActivityListRaw(gameSceneId);
         sceneWindows = recordSceneActivityHints(reply?.activities, space);
         globalWindows = decodeGlobalActivityWindows(reply);
     } catch (error) {
@@ -513,7 +560,10 @@ function serializeActivityNode(entry: any) {
     const groupId = int64String(activity.group_id);
     const catalogGoods = Array.isArray(entry?.catalog?.goods) ? entry.catalog.goods : [];
     const growthFund = entry?.growth_fund || null;
-    const growthTiers = Array.isArray(growthFund?.tiers) ? growthFund.tiers : [];
+    const growthGroups = Array.isArray(growthFund?.groups) ? growthFund.groups : [];
+    const growthTiers = Array.isArray(growthFund?.tiers) && growthFund.tiers.length
+        ? growthFund.tiers
+        : growthGroups.flatMap((g: any) => Array.isArray(g?.tiers) ? g.tiers : []);
     return {
         id,
         groupId: groupId !== '0' ? groupId : id,
@@ -572,9 +622,7 @@ async function getActivityGroupDetail(groupIdInput: string, gameSceneIdInput = 1
     let activities: any[] = [];
     let windows: any[] = [];
     try {
-        const listBody = types.ActivityListRequest.encode({ game_scene_id: gameSceneId }).finish();
-        const listResponse = await sendMsgAsync('gamepb.activitypb.ActivityService', 'List', listBody);
-        const listReply = types.ActivityListReply.decode(listResponse.body);
+        const listReply = await getSceneActivityListRaw(gameSceneId);
         activities = Array.isArray(listReply?.activities) ? listReply.activities : [];
         windows = Array.isArray(listReply?.activity_windows) ? listReply.activity_windows : [];
     } catch {
@@ -667,7 +715,14 @@ async function getActivityDirectorySnapshot() {
 }
 
 function serializeMutation<T>(operation: () => Promise<T>): Promise<T> {
-    const result = mutationTail.then(operation, operation);
+    const run = async () => {
+        try {
+            return await operation();
+        } finally {
+            invalidateSceneActivityCache();
+        }
+    };
+    const result = mutationTail.then(run, run);
     mutationTail = result.then(() => undefined, () => undefined);
     return result;
 }
@@ -688,6 +743,8 @@ module.exports = {
     getActivityDirectorySnapshot,
     getRanchActivityDirectorySnapshot,
     getRestaurantActivityDirectorySnapshot,
+    getSceneActivityListRaw,
+    invalidateSceneActivityCache,
     getActivityGroupDetail,
     getActivityCenterSnapshot,
     getCurrentSeasonEvent,

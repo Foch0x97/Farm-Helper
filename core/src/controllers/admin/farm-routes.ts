@@ -181,14 +181,37 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
-    // API: 蔬菜黑名单
+    // API: 偷菜作物名单（支持黑名单 / 白名单模式）
     app.get('/api/plant-blacklist', (req: Request, res: Response) => {
         try {
             const accountId = getAccId(ctx, req);
             if (!accountId) return res.status(400).json({ ok: false, error: 'Missing accountId' });
 
             const list = store.getPlantBlacklist ? store.getPlantBlacklist(accountId) : [];
-            res.json({ ok: true, data: list });
+            const mode = store.getPlantBlacklistMode ? store.getPlantBlacklistMode(accountId) : 'blacklist';
+            res.json({ ok: true, data: list, mode });
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
+
+    app.post('/api/plant-blacklist/mode', (req: Request, res: Response) => {
+        try {
+            const accountId = getAccId(ctx, req);
+            if (!accountId) return res.status(400).json({ ok: false, error: 'Missing accountId' });
+
+            const rawMode = String((req.body || {}).mode || '').trim();
+            if (rawMode !== 'blacklist' && rawMode !== 'whitelist') {
+                return res.status(400).json({ ok: false, error: 'Invalid mode' });
+            }
+
+            const mode = store.setPlantBlacklistMode ? store.setPlantBlacklistMode(accountId, rawMode) : rawMode;
+            if (ctx.provider && typeof ctx.provider.broadcastConfig === 'function') {
+                ctx.provider.broadcastConfig(accountId);
+            }
+
+            const saved = store.getPlantBlacklist ? store.getPlantBlacklist(accountId) : [];
+            res.json({ ok: true, data: saved, mode });
         } catch (e: any) {
             handleApiError(res, e);
         }
@@ -216,7 +239,8 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
             }
 
             const saved = store.getPlantBlacklist ? store.getPlantBlacklist(accountId) : [];
-            res.json({ ok: true, data: saved });
+            const mode = store.getPlantBlacklistMode ? store.getPlantBlacklistMode(accountId) : 'blacklist';
+            res.json({ ok: true, data: saved, mode });
         } catch (e: any) {
             handleApiError(res, e);
         }
@@ -242,13 +266,14 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
             }
 
             const saved = store.getPlantBlacklist ? store.getPlantBlacklist(accountId) : [];
-            res.json({ ok: true, data: saved });
+            const mode = store.getPlantBlacklistMode ? store.getPlantBlacklistMode(accountId) : 'blacklist';
+            res.json({ ok: true, data: saved, mode });
         } catch (e: any) {
             handleApiError(res, e);
         }
     });
 
-    // API: 批量添加蔬菜黑名单
+    // API: 批量添加或移出偷菜作物名单
     app.post('/api/plant-blacklist/batch', (req: Request, res: Response) => {
         try {
             const accountId = getAccId(ctx, req);
@@ -258,12 +283,19 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
             if (!Array.isArray(seedIds)) {
                 return res.status(400).json({ ok: false, error: 'seedIds must be an array' });
             }
+            const action = String((req.body || {}).action || 'add').trim();
+            if (action !== 'add' && action !== 'remove') {
+                return res.status(400).json({ ok: false, error: 'Invalid batch action' });
+            }
 
+            const normalizedIds = seedIds.map(Number).filter((n: number) => Number.isFinite(n) && n > 0);
             const current = store.getPlantBlacklist ? store.getPlantBlacklist(accountId) : [];
-            const merged = [...new Set([...current, ...seedIds.map(Number).filter((n: number) => Number.isFinite(n) && n > 0)])];
+            const next = action === 'remove'
+                ? current.filter((id: number) => !normalizedIds.includes(id))
+                : [...new Set([...current, ...normalizedIds])];
 
             if (store.setPlantBlacklist) {
-                store.setPlantBlacklist(accountId, merged);
+                store.setPlantBlacklist(accountId, next);
             }
 
             if (ctx.provider && typeof ctx.provider.broadcastConfig === 'function') {
@@ -271,13 +303,14 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
             }
 
             const saved = store.getPlantBlacklist ? store.getPlantBlacklist(accountId) : [];
-            res.json({ ok: true, data: saved });
+            const mode = store.getPlantBlacklistMode ? store.getPlantBlacklistMode(accountId) : 'blacklist';
+            res.json({ ok: true, data: saved, mode });
         } catch (e: any) {
             handleApiError(res, e);
         }
     });
 
-    // API: 清空蔬菜黑名单
+    // API: 清空偷菜作物名单
     app.delete('/api/plant-blacklist', (req: Request, res: Response) => {
         try {
             const accountId = getAccId(ctx, req);
@@ -291,7 +324,8 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
                 ctx.provider.broadcastConfig(accountId);
             }
 
-            res.json({ ok: true, data: [] });
+            const mode = store.getPlantBlacklistMode ? store.getPlantBlacklistMode(accountId) : 'blacklist';
+            res.json({ ok: true, data: [], mode });
         } catch (e: any) {
             handleApiError(res, e);
         }

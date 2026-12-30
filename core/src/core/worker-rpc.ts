@@ -228,11 +228,15 @@ const restaurantPageInflight = new Map<string, Promise<any>>();
 const restaurantHandlers: Record<string, RpcHandler> = {
     getRestaurantPage: (args, ctx) => {
         const page = String(args[0] || 'overview');
+        const force = args[1] === true;
+        if (force) {
+            return Promise.resolve().then(() => require('../services/restaurant/service').getPage(page, { force: true }));
+        }
         const key = `${ctx.accountId()}:${page}`;
         let pending = restaurantPageInflight.get(key);
         if (!pending) {
             pending = Promise.resolve()
-                .then(() => require('../services/restaurant/service').getPage(page))
+                .then(() => require('../services/restaurant/service').getPage(page, { force: false }))
                 .finally(() => { restaurantPageInflight.delete(key); });
             restaurantPageInflight.set(key, pending);
         }

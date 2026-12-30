@@ -88,7 +88,7 @@ function isUnlocked(): boolean {
     return network.getUserState().unlockedSceneIds.includes(2);
 }
 
-function inScene(run: (cells: any) => Promise<any>): Promise<any> {
+function inScene(run: (cells: any) => Promise<any>, options: { priority?: boolean } = {}): Promise<any> {
     return runExclusiveAutomationTask('ranch.scene', async () => {
         if (!isUnlocked()) throw error('RANCH_LOCKED', '牧场尚未解锁，请先在游戏中完成开启条件');
         const previous = network.getUserState().globalSceneId;
@@ -123,7 +123,7 @@ function inScene(run: (cells: any) => Promise<any>): Promise<any> {
                 }
             }
         }
-    });
+    }, { priority: options?.priority === true });
 }
 
 module.exports = { rpc, inScene, isUnlocked };

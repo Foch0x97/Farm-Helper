@@ -51,26 +51,36 @@ const automationKeys = new Set([
   'restaurant_auto_clean_social',
   'restaurant_auto_friend_interact',
   'restaurant_auto_study',
+  'restaurant_fast_study',
+  'restaurant_auto_send_flower',
+  'restaurant_flower_friend_gids',
   'restaurant_auto_use_takeout',
   'restaurant_auto_research',
+  'restaurant_auto_speed_research',
   'restaurant_auto_staff_claim',
+  'restaurant_auto_trust_check',
   'restaurant_auto_hire',
   'restaurant_auto_build',
   'restaurant_auto_skin',
 ])
 
-const DEFAULTS: Record<string, boolean | number | string> = {
+const DEFAULTS: Record<string, boolean | number | string | string[]> = {
   restaurant_auto_orders: true,
   restaurant_auto_restock: true,
   restaurant_auto_tasks: true,
   restaurant_auto_daily_gift: true,
   restaurant_auto_share: true,
   restaurant_auto_clean_social: true,
-  restaurant_auto_friend_interact: true,
+  restaurant_auto_friend_interact: false,
   restaurant_auto_staff_claim: true,
+  restaurant_auto_trust_check: true,
   restaurant_auto_study: false,
+  restaurant_fast_study: false,
+  restaurant_auto_send_flower: false,
+  restaurant_flower_friend_gids: [],
   restaurant_auto_use_takeout: false,
   restaurant_auto_research: false,
+  restaurant_auto_speed_research: false,
   restaurant_auto_hire: false,
   restaurant_auto_build: false,
   restaurant_auto_skin: false,
@@ -154,6 +164,11 @@ function buildPatch() {
     }
     else if (key === 'restaurant_quiet_start' || key === 'restaurant_quiet_end') {
       out[key] = String(auto[key] || (key === 'restaurant_quiet_start' ? '01:00' : '07:30'))
+    }
+    else if (key === 'restaurant_flower_friend_gids') {
+      out[key] = Array.isArray(auto[key])
+        ? auto[key].map((v: unknown) => String(v ?? '').trim()).filter((v: string) => /^[1-9]\d*$/.test(v))
+        : []
     }
     else {
       out[key] = Boolean(auto[key])
@@ -360,6 +375,7 @@ async function confirmSaveAll() {
           :account-id="currentAccountId"
           :connected="currentAccountConnected"
           :saving="saving"
+          @save="save"
         >
           <template v-if="$slots['rail-footer']" #rail-footer>
             <slot name="rail-footer" />

@@ -5,13 +5,72 @@ const { getKnownFriendGids } = require('../../models/store');
 const { types } = require('../../utils/proto');
 const { rpc, rpcActivity, inScene } = require('./transport');
 const { getServerTimeSec, toLong, toNum } = require('../../utils/utils');
-const { getUserState, sendMsgAsync } = require('../../utils/network');
-const { dedupeFriendsByGid, extractReplyFriends, normalizeFriendGids, QQ_FRIEND_LIST_BATCH_SIZE } = require('../friend/gid-manager');
+const { getUserState, sendMsgAsync, networkEvents } = require('../../utils/network');
+const { dedupeFriendsByGid, extractReplyFriends, normalizeFriendGids, QQ_FRIEND_LIST_BATCH_SIZE, syncKnownFriendGidsFromRecentVisitors } = require('../friend/gid-manager');
+const profileCache = require('../friend/profile-cache');
 const warehouse = require('../warehouse');
 const cfg = require('../../config/restaurantConfig');
 const { getItemById, getItemImageById } = require('../../config/gameConfig');
 const tasksService = require('./tasks');
 const mallService = require('./mall');
+
+let lastRestaurantFriendsCount: number | null = null;
+let cachedDiamondBalance: { value: number; fetchedAt: number } | null = null;
+const DIAMOND_CACHE_TTL_MS = 30_000;
+const READ_CACHE_TTL_MS = 10_000;
+const pageInFlight = new Map<string, Promise<any>>();
+
+interface TimedEntry<T> {
+    value: T;
+    fetchedAt: number;
+}
+const readCache: {
+    restaurant?: TimedEntry<any>;
+    recipe?: TimedEntry<any>;
+    employ?: TimedEntry<any>;
+    study?: TimedEntry<any>;
+    scene3Bag?: TimedEntry<any>;
+    tasksData?: TimedEntry<any>;
+    mallList8?: TimedEntry<any>;
+} = {};
+
+function getFreshCache<K extends keyof typeof readCache>(key: K): any | undefined {
+    const entry = readCache[key];
+    if (!entry) return undefined;
+    if (Date.now() - entry.fetchedAt > READ_CACHE_TTL_MS) {
+        delete readCache[key];
+        return undefined;
+    }
+    return entry.value;
+}
+
+function setFreshCache<K extends keyof typeof readCache>(key: K, value: any): void {
+    if (value === null || value === undefined) return;
+    readCache[key] = { value, fetchedAt: Date.now() };
+}
+
+function invalidateRestaurantCache(): void {
+    delete readCache.restaurant;
+    delete readCache.recipe;
+    delete readCache.employ;
+    delete readCache.study;
+    delete readCache.scene3Bag;
+    delete readCache.tasksData;
+    delete readCache.mallList8;
+}
+
+if (networkEvents && typeof networkEvents.on === 'function') {
+    networkEvents.on('disconnected', () => {
+        lastRestaurantFriendsCount = null;
+        cachedDiamondBalance = null;
+        invalidateRestaurantCache();
+        pageInFlight.clear();
+    });
+}
+
+function getActivityCenterMod() {
+    return require('../activity-center');
+}
 
 const R = (name: string) => types[`Rst${name}`];
 const plain = (name: string, value: any) => {
@@ -64,7 +123,7 @@ async function getBuilderRaw(existingRestaurant?: any): Promise<any> {
         set = await rpc('getLayoutSet');
     } catch (error: any) {
         if (String(error?.code || error?.message || '').includes('1020002')) {
-            await new Promise(resolve => setTimeout(resolve, 300));
+            await new Promise(resolve => setTimeout(resolve, 600));
             try { set = await rpc('getLayoutSet'); } catch (retryErr: any) { layoutSetError = errText(retryErr); }
         } else {
             layoutSetError = errText(error);
@@ -119,12 +178,16 @@ function taskEventsFromReply(reply: any): any[] {
     }).filter(Boolean);
 }
 
-async function getActivityListReply(): Promise<any> {
+async function getActivityListReply(options: { force?: boolean } = {}): Promise<any> {
+    const center = getActivityCenterMod();
+    if (center && typeof center.getSceneActivityListRaw === 'function') {
+        return center.getSceneActivityListRaw(3, options);
+    }
     return rpcActivity('List', 'ActivityListRequest', 'ActivityListReply', { game_scene_id: 3 });
 }
 
 async function getActivityTaskEvents(): Promise<any[]> {
-    const reply = await getActivityListReply();
+    const reply = await getActivityListReply({ force: true });
     return taskEventsFromReply(reply);
 }
 
@@ -137,15 +200,39 @@ function filterValidFriends(friends: any[]): any[] {
     });
 }
 
+function enrichFriendRow(friend: any): any {
+    if (!friend || typeof friend !== 'object') return friend;
+    const gid = toNum(friend.gid);
+    if (!gid) return friend;
+    const cached = profileCache.getFriendProfile(gid);
+    const name = profileCache.getFriendDisplayName(gid, friend.name);
+    const remark = String(friend.remark || '').trim() || cached?.remark || '';
+    const avatarUrl = String(friend.avatar_url ?? friend.avatarUrl ?? '').trim() || cached?.avatarUrl || '';
+    if (name && name !== friend.name) friend.name = name;
+    if (remark && remark !== friend.remark) friend.remark = remark;
+    if (avatarUrl && !friend.avatar_url) friend.avatar_url = avatarUrl;
+    return friend;
+}
+
 async function fetchRestaurantFriendsReply(toPlain: boolean): Promise<any[]> {
     const mapReply = (reply: any) => {
         if (!toPlain) return extractReplyFriends(reply);
         const plainReply = types.GetAllFriendsReply.toObject(reply, { longs: Number, enums: Number, defaults: true, arrays: true, objects: true });
         return extractReplyFriends(plainReply);
     };
+    const finalize = (rawFriends: any[]) => {
+        const valid = filterValidFriends(rawFriends);
+        profileCache.recordFriendProfiles(valid);
+        lastRestaurantFriendsCount = valid.filter((friend: any) => friend?.restaurant).length;
+        return valid.map(enrichFriendRow);
+    };
     if (CONFIG.platform === 'qq') {
         const selfGid = toNum(getUserState()?.gid);
-        const gids = normalizeFriendGids(getKnownFriendGids()).filter((gid: number) => gid !== selfGid);
+        let gids = normalizeFriendGids(getKnownFriendGids()).filter((gid: number) => gid !== selfGid);
+        if (!gids.length) {
+            await safe(() => syncKnownFriendGidsFromRecentVisitors(false, 'low'), undefined);
+            gids = normalizeFriendGids(getKnownFriendGids()).filter((gid: number) => gid !== selfGid);
+        }
         if (!gids.length) return [];
         const rows: any[] = [];
         for (let i = 0; i < gids.length; i += QQ_FRIEND_LIST_BATCH_SIZE) {
@@ -158,12 +245,12 @@ async function fetchRestaurantFriendsReply(toPlain: boolean): Promise<any[]> {
             const reply = types.GetAllFriendsReply.decode(replyBody);
             rows.push(...mapReply(reply));
         }
-        return filterValidFriends(dedupeFriendsByGid(rows));
+        return finalize(dedupeFriendsByGid(rows));
     }
     const body = types.GetAllFriendsRequest.encode(types.GetAllFriendsRequest.create({ global_scene_id: 3 })).finish();
     const { body: replyBody } = await sendMsgAsync('gamepb.friendpb.FriendService', 'GetAll', body);
     const reply = types.GetAllFriendsReply.decode(replyBody);
-    return filterValidFriends(mapReply(reply));
+    return finalize(mapReply(reply));
 }
 
 async function getFriendsRaw(): Promise<any[]> {
@@ -230,8 +317,9 @@ function isRestaurantCreated(restaurant: any): boolean {
     return toNum(profile.level) > 0 || String(profile.name || '').trim().length > 0;
 }
 
-async function getRecipesData(): Promise<any> {
-    const restaurant = await getRestaurantRaw();
+async function getRecipesData(sceneRestaurant?: any, useCache = false): Promise<any> {
+    const restaurant = sceneRestaurant || (useCache ? getFreshCache('restaurant') : undefined) || await getRestaurantRaw();
+    setFreshCache('restaurant', restaurant);
     if (!isRestaurantCreated(restaurant)) {
         return {
             exists: false,
@@ -246,7 +334,8 @@ async function getRecipesData(): Promise<any> {
             roles: cfg.roles,
         };
     }
-    const overview = await getRecipeRaw();
+    const overview = (useCache ? getFreshCache('recipe') : undefined) || await getRecipeRaw();
+    setFreshCache('recipe', overview);
     return {
         exists: true,
         overview: plain('RecipeProgressOverview', overview),
@@ -261,8 +350,9 @@ async function getRecipesData(): Promise<any> {
     };
 }
 
-async function getStaffData(): Promise<any> {
-    const restaurant = await getRestaurantRaw();
+async function getStaffData(sceneRestaurant?: any, useCache = false): Promise<any> {
+    const restaurant = sceneRestaurant || (useCache ? getFreshCache('restaurant') : undefined) || await getRestaurantRaw();
+    setFreshCache('restaurant', restaurant);
     if (!isRestaurantCreated(restaurant)) {
         return {
             exists: false,
@@ -276,19 +366,37 @@ async function getStaffData(): Promise<any> {
             cuisines: cfg.cuisines,
         };
     }
-    const overview = await safe(getEmployRaw, null);
-    let candidates: any = null;
     let candidatesError = '';
-    try {
-        candidates = await getStaffCandidatesRaw();
-    } catch (error: any) {
-        candidatesError = errText(error);
-    }
+    const cachedEmploy = useCache ? getFreshCache('employ') : undefined;
+    const [overview, candidates] = await Promise.all([
+        cachedEmploy !== undefined ? Promise.resolve(cachedEmploy) : safe(getEmployRaw, null),
+        getStaffCandidatesRaw().catch((error: any) => {
+            candidatesError = errText(error);
+            return null;
+        }),
+    ]);
+    if (overview) setFreshCache('employ', overview);
     const records = await safe(() => rpc('getEmploymentRecords'), null);
+    const overviewPlain = plain('GetEmployOverviewResponse', overview);
+    const candidatesPlain = plain('GetStaffCandidatesResponse', candidates)?.candidates || [];
+    for (const staff of list(overviewPlain?.employer_state?.staffs)) {
+        const gid = toNum(staff?.profile?.gid);
+        if (gid > 0) {
+            const resolved = profileCache.getFriendDisplayName(gid, staff?.profile?.name);
+            if (resolved) staff.profile.name = resolved;
+        }
+    }
+    for (const cand of candidatesPlain) {
+        const gid = toNum(cand?.target?.gid);
+        if (gid > 0) {
+            const resolved = profileCache.getFriendDisplayName(gid, cand?.target?.name);
+            if (resolved) cand.target.name = resolved;
+        }
+    }
     return {
         exists: true,
-        overview: plain('GetEmployOverviewResponse', overview),
-        candidates: plain('GetStaffCandidatesResponse', candidates)?.candidates || [],
+        overview: overviewPlain,
+        candidates: candidatesPlain,
         candidatesError,
         records: records ? plain('GetEmploymentRecordsResponse', records) : null,
         tiers: cfg.staffTiers,
@@ -297,8 +405,8 @@ async function getStaffData(): Promise<any> {
     };
 }
 
-async function getBuildData(): Promise<any> {
-    const restaurant = await getRestaurantRaw();
+async function getBuildData(sceneRestaurant?: any): Promise<any> {
+    const restaurant = sceneRestaurant || await getRestaurantRaw();
     if (!isRestaurantCreated(restaurant)) {
         return {
             exists: false,
@@ -366,8 +474,92 @@ async function getBuildData(): Promise<any> {
     };
 }
 
-async function getStudyData(): Promise<any> {
-    const restaurant = await getRestaurantRaw();
+function enrichStudyRecords(records: any[], friends: any[], recipeOverview: any): any[] {
+    const friendByGid = new Map<number, any>();
+    for (const f of list(friends)) {
+        const gid = toNum(f?.gid);
+        if (gid > 0) friendByGid.set(gid, f);
+    }
+    const progressMap = new Map<number, any>();
+    for (const p of recipeList(recipeOverview)) {
+        const dishId = toNum(p?.dish_id);
+        if (dishId > 0) progressMap.set(dishId, p);
+    }
+    const nowSec = getServerTimeSec();
+    return list(records).map((rec: any) => {
+        const hostGid = toNum(rec?.host_gid);
+        const dishId = toNum(rec?.dish_id);
+        const state = toNum(rec?.state);
+        const friend = friendByGid.get(hostGid);
+        const cached = profileCache.getFriendProfile(hostGid);
+        const hostName = String(
+            friend?.remark || friend?.name || profileCache.getFriendDisplayName(hostGid, rec?.host_name) || '',
+        ).trim();
+        const hostAvatarUrl = String(friend?.avatar_url || friend?.avatarUrl || cached?.avatarUrl || '').trim();
+        const dishCfg = cfg.getRestaurantDish(dishId);
+        const dishProgress = progressMap.get(dishId);
+        const dishProficiency = toNum(dishProgress?.proficiency);
+        const proficiencyCap = toNum(dishCfg?.proficiency_cap);
+        const gained = toNum(rec?.gained_proficiency);
+        const pending = toNum(rec?.pending_proficiency);
+        const expected = toNum(rec?.expected_proficiency);
+        const planSec = toNum(rec?.plan_study_sec);
+        const startAt = toNum(rec?.start_at);
+        const learnedSec = toNum(rec?.learned_sec);
+        const elapsedSec = state === 1
+            ? Math.min(planSec || Infinity, Math.max(learnedSec, startAt > 0 ? Math.max(0, nowSec - startAt) : learnedSec))
+            : learnedSec;
+        const remainingSec = state === 1 && planSec > 0 ? Math.max(0, planSec - elapsedSec) : 0;
+        let liveProficiency = pending > 0 ? pending : gained;
+        if (state === 1 && liveProficiency <= 0 && expected > 0 && planSec > 0) {
+            liveProficiency = Math.min(expected, Math.floor((elapsedSec / planSec) * expected));
+        }
+        const rawAccumulated = state === 1 || state === 2
+            ? dishProficiency + liveProficiency
+            : Math.max(dishProficiency, gained);
+        const accumulatedProficiency = proficiencyCap > 0 ? Math.min(proficiencyCap, rawAccumulated) : rawAccumulated;
+        return {
+            ...rec,
+            hostName,
+            hostAvatarUrl,
+            dishProficiency,
+            proficiencyCap,
+            liveProficiency,
+            accumulatedProficiency,
+            elapsedSec: Number.isFinite(elapsedSec) ? Math.floor(elapsedSec) : 0,
+            remainingSec: Math.floor(remainingSec),
+        };
+    });
+}
+
+function enrichHostLearners(hostLearnersPlain: any, friends: any[]): any {
+    if (!hostLearnersPlain || !Array.isArray(hostLearnersPlain.learners)) return hostLearnersPlain;
+    const friendByGid = new Map<number, any>();
+    for (const f of list(friends)) {
+        const gid = toNum(f?.gid);
+        if (gid > 0) friendByGid.set(gid, f);
+    }
+    return {
+        ...hostLearnersPlain,
+        learners: hostLearnersPlain.learners.map((learner: any) => {
+            const gid = toNum(learner?.learner_gid || learner?.profile?.gid);
+            const friend = friendByGid.get(gid);
+            const resolvedName = String(
+                friend?.remark || friend?.name || profileCache.getFriendDisplayName(gid, learner?.profile?.name) || '',
+            ).trim();
+            if (resolvedName && learner?.profile) {
+                return { ...learner, profile: { ...learner.profile, name: resolvedName } };
+            }
+            if (resolvedName) {
+                return { ...learner, profile: { gid, name: resolvedName } };
+            }
+            return learner;
+        }),
+    };
+}
+
+async function getStudyData(sceneRestaurant?: any): Promise<any> {
+    const restaurant = sceneRestaurant || await getRestaurantRaw();
     if (!isRestaurantCreated(restaurant)) {
         return {
             exists: false,
@@ -379,15 +571,21 @@ async function getStudyData(): Promise<any> {
             roles: cfg.roles,
         };
     }
-    const dispatches = await safe(getStudyRaw, null);
-    const hostLearners = await safe(() => rpc('getHostLearners'), null);
-    const friends = await safe(getFriendsPlain, []);
-    const overview = await safe(getRecipeRaw, null);
-    const records = plain('GetStudyDispatchesReply', dispatches)?.records || [];
+    const [dispatches, hostLearners] = await Promise.all([
+        safe(getStudyRaw, null),
+        safe(() => rpc('getHostLearners'), null),
+    ]);
+    const [friends, overview] = await Promise.all([
+        safe(getFriendsPlain, []),
+        safe(getRecipeRaw, null),
+    ]);
+    const rawRecords = plain('GetStudyDispatchesReply', dispatches)?.records || [];
+    const records = enrichStudyRecords(rawRecords, friends, overview);
+    const hostLearnersPlain = hostLearners ? enrichHostLearners(plain('GetHostLearnersReply', hostLearners), friends) : null;
     return {
         exists: true,
         records,
-        hostLearners: hostLearners ? plain('GetHostLearnersReply', hostLearners) : null,
+        hostLearners: hostLearnersPlain,
         friends: friends.map((friend: any) => ({
             gid: toNum(friend.gid),
             name: String(friend.name || ''),
@@ -409,36 +607,107 @@ async function getStudyData(): Promise<any> {
     };
 }
 
+function mapGrowthFundTier(tier: any, context: { groupId?: number; groupUnlocked?: boolean; fundUnlocked?: boolean } = {}): any {
+    const groupId = toNum(tier?.group_id) || toNum(context.groupId);
+    const state = toNum(tier?.state);
+    const freeClaimed = !!tier?.free_claimed;
+    const premiumClaimed = !!(tier?.premium_claimed ?? tier?.paid_claimed);
+    const freeRewards = list(tier?.free_rewards || tier?.free_reward).map((x: any) => ({
+        id: toNum(x.id),
+        count: toNum(x.count),
+        name: getItemById(toNum(x.id))?.name || `物品 #${toNum(x.id)}`,
+        image: getItemImageById(toNum(x.id)) || '',
+    }));
+    const rewards = list(tier?.reward).map((x: any) => ({
+        id: toNum(x.id),
+        count: toNum(x.count),
+        name: getItemById(toNum(x.id))?.name || `物品 #${toNum(x.id)}`,
+        image: getItemImageById(toNum(x.id)) || '',
+    }));
+    const conditions = list(tier?.conditions).map((cond: any) => ({
+        type: String(cond?.type || ''),
+        current: toNum(cond?.current_value),
+        target: toNum(cond?.target_value),
+        reached: !!cond?.reached,
+    }));
+    const reached = !!tier?.reached
+        || state === 2
+        || state === 3
+        || (conditions.length > 0 && conditions.every((c: any) => c.reached));
+    const hasFreeAvailable = freeRewards.length > 0 && !freeClaimed;
+    const paidUnlocked = context.groupUnlocked !== undefined ? context.groupUnlocked : !!context.fundUnlocked;
+    const hasPaidAvailable = rewards.length > 0 && paidUnlocked && !premiumClaimed;
+    // 优先采用服务端显式 claimable 标记；未提供时结合达到状态与免费/付费解锁情况判断，避免已领完免费档但未买进阶时误判可领
+    const serverExplicitClaimable = typeof tier?.claimable === 'boolean' ? tier.claimable : null;
+    const claimable = serverExplicitClaimable !== null
+        ? serverExplicitClaimable
+        : (state === 2 && (hasFreeAvailable || hasPaidAvailable || (!freeRewards.length && !rewards.length)));
+    return {
+        tierId: toNum(tier?.tier_id),
+        groupId,
+        groupUnlocked: paidUnlocked,
+        state,
+        claimable,
+        reached,
+        freeClaimed,
+        premiumClaimed,
+        conditions,
+        freeRewards,
+        rewards,
+    };
+}
+
 function growthFundsFromReply(reply: any): any[] {
     return flattenActivityGroups(reply?.activities || []).map((group: any) => {
         const fund = group?.growth_fund;
         if (!fund) return null;
         const content = group.activity || {};
+        const fundUnlocked = !!fund.unlocked;
+        const groupUnlockedById = new Map<number, boolean>();
+        const groups = list(fund.groups).map((g: any) => {
+            const gid = toNum(g?.group_id);
+            const unlocked = !!g?.unlocked;
+            if (gid > 0) groupUnlockedById.set(gid, unlocked);
+            return {
+                groupId: gid,
+                unlocked,
+                level: toNum(g?.level),
+                hasClaimable: !!g?.has_claimable_reward,
+                tiers: list(g?.tiers)
+                    .map((tier: any) => mapGrowthFundTier(tier, { groupId: gid, groupUnlocked: unlocked, fundUnlocked }))
+                    .sort((a: any, b: any) => a.tierId - b.tierId),
+            };
+        });
+        const topTiers = list(fund.tiers).map((tier: any) => {
+            const gid = toNum(tier?.group_id);
+            return mapGrowthFundTier(tier, {
+                groupId: gid,
+                groupUnlocked: groupUnlockedById.has(gid) ? groupUnlockedById.get(gid) : undefined,
+                fundUnlocked,
+            });
+        });
+        const tiers = (topTiers.length ? topTiers : groups.flatMap((g: any) => g.tiers))
+            .sort((a: any, b: any) => a.groupId - b.groupId || a.tierId - b.tierId);
+        const scoreItemId = toNum(fund.score_item_id);
         return {
             id: toNum(content.activity_id),
-            name: String(content.name || ''),
+            groupId: toNum(content.group_id) || toNum(content.activity_id),
+            name: String(content.name || '') || '爆单计划',
             beginTime: toNum(content.begin_time),
             endTime: toNum(content.end_time),
-            unlocked: !!fund.unlocked,
-            tiers: list(fund.tiers).map((tier: any) => ({
-                tierId: toNum(tier.tier_id),
-                groupId: toNum(tier.group_id),
-                state: toNum(tier.state),
-                claimable: tier.claimable === true || toNum(tier.state) === 2,
-                reached: !!tier.reached,
-                freeRewards: list(tier.free_rewards || tier.free_reward).map((x: any) => ({
-                    id: toNum(x.id),
-                    count: toNum(x.count),
-                    name: getItemById(toNum(x.id))?.name || `物品 #${toNum(x.id)}`,
-                    image: getItemImageById(toNum(x.id)) || '',
-                })),
-                rewards: list(tier.reward).map((x: any) => ({
-                    id: toNum(x.id),
-                    count: toNum(x.count),
-                    name: getItemById(toNum(x.id))?.name || `物品 #${toNum(x.id)}`,
-                    image: getItemImageById(toNum(x.id)) || '',
-                })),
+            unlocked: fundUnlocked,
+            level: toNum(fund.level),
+            score: toNum(fund.score),
+            scoreItemId,
+            scoreItemName: scoreItemId ? (getItemById(scoreItemId)?.name || '') : '',
+            unlockCost: list(fund.unlock_cost).map((x: any) => ({
+                id: toNum(x.id),
+                count: toNum(x.count),
+                name: getItemById(toNum(x.id))?.name || `物品 #${toNum(x.id)}`,
+                image: getItemImageById(toNum(x.id)) || '',
             })),
+            groups,
+            tiers,
         };
     }).filter(Boolean);
 }
@@ -533,11 +802,25 @@ async function readRestaurantCurrencies(scene3Reply?: any): Promise<{ foodCoin: 
         ? [...(Array.isArray(reply.virtual_items) ? reply.virtual_items : []), ...(Array.isArray(reply.physical_items) ? reply.physical_items : [])]
         : [];
     const primary = extractRestaurantCurrencies(scene3Items);
-    // 钻石(1004)为农牧餐共用货币；若场景 3 背包未返回 1004 或场景 3 背包读取失败，再回退读取通用背包补齐
+    if (primary.seenIds.has(1004)) {
+        cachedDiamondBalance = { value: primary.diamond, fetchedAt: Date.now() };
+    }
+    // 钻石(1004)为农牧餐共用货币；若场景 3 背包未返回 1004，优先复用 30 秒内缓存的钻石余额避免每次额外补拉农场背包
     if (!reply || !primary.seenIds.has(1004)) {
+        if (reply && cachedDiamondBalance && Date.now() - cachedDiamondBalance.fetchedAt < DIAMOND_CACHE_TTL_MS) {
+            return {
+                foodCoin: primary.foodCoin,
+                chefTicket: primary.chefTicket,
+                diamond: cachedDiamondBalance.value,
+                clockSeconds: primary.clockSeconds,
+            };
+        }
         const farmBagReply = await safe(() => warehouse.getBag(), null);
         const farmItems = farmBagReply ? warehouse.getBagItems(farmBagReply) : [];
         const fallback = extractRestaurantCurrencies(farmItems);
+        if (fallback.seenIds.has(1004)) {
+            cachedDiamondBalance = { value: fallback.diamond, fetchedAt: Date.now() };
+        }
         if (!reply) {
             return {
                 foodCoin: fallback.foodCoin,
@@ -641,14 +924,18 @@ async function getUsableItems(existingScene3Reply?: any): Promise<any[]> {
     return data.items;
 }
 
-async function getOverviewData(): Promise<any> {
-    const restaurant = await getRestaurantRaw();
+async function getOverviewData(sceneRestaurant?: any): Promise<any> {
+    const restaurant = sceneRestaurant || await getRestaurantRaw();
     const created = isRestaurantCreated(restaurant);
     if (!created) {
-        const activityReply = await safe(getActivityListReply, null);
-        const scene3Bag = await safe(() => rpc('bag', { global_scene_id: 3 }), null);
-        const tasksData = await safe(() => tasksService.getTasksData(), { growthTasks: [], dailyTasks: [], otherTasks: [], actives: [] });
-        const mallReply = await safe(() => mallService.getMallList(8), null);
+        const [activityReply, scene3Bag] = await Promise.all([
+            safe(getActivityListReply, null),
+            safe(() => rpc('bag', { global_scene_id: 3 }), null),
+        ]);
+        const [tasksData, mallReply] = await Promise.all([
+            safe(() => tasksService.getTasksData(), { growthTasks: [], dailyTasks: [], otherTasks: [], actives: [] }),
+            safe(() => mallService.getMallList(8), null),
+        ]);
         const currencies = await readRestaurantCurrencies(scene3Bag);
         const taskEvents = activityReply ? taskEventsFromReply(activityReply) : [];
         const growthFunds = activityReply ? growthFundsFromReply(activityReply) : [];
@@ -677,14 +964,27 @@ async function getOverviewData(): Promise<any> {
             freeDailyGiftsCount,
         };
     }
-    const recipe = await safe(getRecipeRaw, null);
-    const employ = await safe(getEmployRaw, null);
-    const study = await safe(getStudyRaw, null);
-    const activityReply = await safe(getActivityListReply, null);
-    const friends = await safe(getFriendsPlain, []);
-    const scene3Bag = await safe(() => rpc('bag', { global_scene_id: 3 }), null);
-    const tasksData = await safe(() => tasksService.getTasksData(), { growthTasks: [], dailyTasks: [], otherTasks: [], actives: [] });
+    // 网关前台班次安全并发上限为 3，这里按 2 路分批读取且不在概览页全量拉好友列表（改用缓存计数），将概览耗时从 12~16 步压到 4 批
+    const [recipe, employ] = await Promise.all([
+        safe(getRecipeRaw, null),
+        safe(getEmployRaw, null),
+    ]);
+    const [study, activityReply] = await Promise.all([
+        safe(getStudyRaw, null),
+        safe(getActivityListReply, null),
+    ]);
+    const [scene3Bag, tasksData] = await Promise.all([
+        safe(() => rpc('bag', { global_scene_id: 3 }), null),
+        safe(() => tasksService.getTasksData(), { growthTasks: [], dailyTasks: [], otherTasks: [], actives: [] }),
+    ]);
     const mallReply = await safe(() => mallService.getMallList(8), null);
+    setFreshCache('restaurant', restaurant);
+    if (recipe) setFreshCache('recipe', recipe);
+    if (employ) setFreshCache('employ', employ);
+    if (study) setFreshCache('study', study);
+    if (scene3Bag) setFreshCache('scene3Bag', scene3Bag);
+    if (tasksData) setFreshCache('tasksData', tasksData);
+    if (mallReply) setFreshCache('mallList8', mallReply);
     const currencies = await readRestaurantCurrencies(scene3Bag);
     const usableItems = await safe(() => getUsableItems(scene3Bag), []);
     const taskEvents = activityReply ? taskEventsFromReply(activityReply) : [];
@@ -703,6 +1003,9 @@ async function getOverviewData(): Promise<any> {
     const profile = restaurant.profile || {};
     const level = toNum(profile.level);
     const r = plain('Restaurant', restaurant);
+    const friendsCount = lastRestaurantFriendsCount !== null
+        ? lastRestaurantFriendsCount
+        : profileCache.getCachedFriendGids().length;
     return {
         exists: true,
         status: toNum(restaurant.status),
@@ -729,7 +1032,7 @@ async function getOverviewData(): Promise<any> {
             dishes: dishCatalog(recipe),
         } : null,
         employ: employ ? plain('GetEmployOverviewResponse', employ) : null,
-        study: study ? plain('GetStudyDispatchesReply', study).records || [] : [],
+        study: study ? enrichStudyRecords(plain('GetStudyDispatchesReply', study).records || [], [], recipe) : [],
         events: taskEvents.length + growthFunds.length + inviteEvents.length,
         claimableEventsCount,
         tasksSummary: {
@@ -738,17 +1041,19 @@ async function getOverviewData(): Promise<any> {
         },
         freeDailyGiftsCount,
         usableItemsCount: usableItems.reduce((sum: number, item: any) => sum + toNum(item.count), 0),
-        friendsCount: friends.filter((friend: any) => friend.restaurant).length,
+        friendsCount,
         dishes: dishCatalog(recipe || { recipes: {} }),
         staffs: r?.staffs || [],
         roles: cfg.roles,
     };
 }
 
-async function getMallData(): Promise<any> {
-    const restaurant = await getRestaurantRaw();
+async function getMallData(sceneRestaurant?: any, useCache = false): Promise<any> {
+    const restaurant = sceneRestaurant || (useCache ? getFreshCache('restaurant') : undefined) || await getRestaurantRaw();
+    setFreshCache('restaurant', restaurant);
     const created = isRestaurantCreated(restaurant);
-    const currencies = await readRestaurantCurrencies();
+    const cachedBag = useCache ? getFreshCache('scene3Bag') : undefined;
+    const currencies = await readRestaurantCurrencies(cachedBag);
     const balances = new Map<number, number>([
         [1034, currencies.foodCoin],
         [1036, currencies.chefTicket],
@@ -763,37 +1068,85 @@ async function getMallData(): Promise<any> {
     };
 }
 
-async function getPage(page: string): Promise<any> {
-    return inScene(async () => {
-        switch (page) {
-            case 'overview': return getOverviewData();
-            case 'recipes': return getRecipesData();
-            case 'staff': return getStaffData();
-            case 'build': return getBuildData();
-            case 'study': return getStudyData();
-            case 'events': return getEventsData();
-            case 'mall': return getMallData();
-            case 'items': return await getRestaurantBagData();
-            case 'tasks': {
-                const tasksData = await tasksService.getTasksData();
-                const mallReply = await safe(() => mallService.getMallList(8), null);
-                return {
-                    ...tasksData,
-                    freeDailyGifts: mallReply ? mallService.freeClaimableGoods(mallReply).map((g: any) => ({
-                        goodsId: toNum(g.goods_id),
-                        name: String(g.name || `礼包 #${toNum(g.goods_id)}`),
-                    })) : [],
-                };
-            }
-            default: throw Object.assign(new Error('未知餐厅页面'), { code: 'INVALID_PAGE' });
+function buildTasksPageData(tasksData: any, mallReply: any) {
+    return {
+        ...tasksData,
+        freeDailyGifts: mallReply ? mallService.freeClaimableGoods(mallReply).map((g: any) => ({
+            goodsId: toNum(g.goods_id),
+            name: String(g.name || `礼包 #${toNum(g.goods_id)}`),
+        })) : [],
+    };
+}
+
+async function getPage(page: string, options: { force?: boolean } = {}): Promise<any> {
+    const force = options?.force === true;
+    if (force) invalidateRestaurantCache();
+
+    // 10 秒短读穿透：刚在概览页拉过场景 3 数据后，切到仓库/任务/菜谱直接命中缓存，零场景切换、零额外 RPC。
+    if (!force) {
+        if (page === 'items') {
+            const cachedBag = getFreshCache('scene3Bag');
+            if (cachedBag) return getRestaurantBagData(cachedBag);
         }
-    });
+        if (page === 'tasks') {
+            const cachedTasks = getFreshCache('tasksData');
+            const cachedMall = getFreshCache('mallList8');
+            if (cachedTasks && cachedMall !== undefined) return buildTasksPageData(cachedTasks, cachedMall);
+        }
+        if (page === 'recipes') {
+            const cachedRest = getFreshCache('restaurant');
+            const cachedRecipe = getFreshCache('recipe');
+            if (cachedRest && (!isRestaurantCreated(cachedRest) || cachedRecipe)) {
+                return getRecipesData(cachedRest, true);
+            }
+        }
+    }
+
+    const existing = !force ? pageInFlight.get(page) : undefined;
+    if (existing) return existing;
+
+    const task = (async () => {
+        // ActivityService.List(game_scene_id=3) 无需切换至场景 3，直查可省 2 次场景切换 RPC 且与活动中心共享短时缓存
+        if (page === 'events') return getEventsData();
+        return inScene(async (sceneRestaurant) => {
+            if (sceneRestaurant) setFreshCache('restaurant', sceneRestaurant);
+            switch (page) {
+                case 'overview': return getOverviewData(sceneRestaurant);
+                case 'recipes': return getRecipesData(sceneRestaurant, !force);
+                case 'staff': return getStaffData(sceneRestaurant, !force);
+                case 'build': return getBuildData(sceneRestaurant);
+                case 'study': return getStudyData(sceneRestaurant);
+                case 'mall': return getMallData(sceneRestaurant, !force);
+                case 'items': {
+                    const reply = await safe(() => rpc('bag', { global_scene_id: 3 }), null);
+                    if (reply) setFreshCache('scene3Bag', reply);
+                    return await getRestaurantBagData(reply ?? undefined);
+                }
+                case 'tasks': {
+                    const [tasksData, mallReply] = await Promise.all([
+                        tasksService.getTasksData(),
+                        safe(() => mallService.getMallList(8), null),
+                    ]);
+                    setFreshCache('tasksData', tasksData);
+                    if (mallReply) setFreshCache('mallList8', mallReply);
+                    return buildTasksPageData(tasksData, mallReply);
+                }
+                default: throw Object.assign(new Error('未知餐厅页面'), { code: 'INVALID_PAGE' });
+            }
+        });
+    })();
+    pageInFlight.set(page, task);
+    try {
+        return await task;
+    } finally {
+        if (pageInFlight.get(page) === task) pageInFlight.delete(page);
+    }
 }
 
 module.exports = {
-    isRestaurantCreated,
+    isRestaurantCreated, invalidateRestaurantCache,
     getRestaurantRaw, getRecipeRaw, getEmployRaw, getStudyRaw, getStaffCandidatesRaw,
     getBuilderRaw, getActivityTaskEvents, getFriendsRaw, getFriendsPlain,
     getOverviewData, getRecipesData, getStaffData, getBuildData, getStudyData, getEventsData, getRestaurantBagData, getRestaurantItemBalance, readRestaurantCurrencies, getUsableItems, getPage, getGrowthFundEvents, getInviteGiftEvents,
-    flattenActivityGroups, taskEventsFromReply, decorateDish, recipeList, plain, list, ms, toNum, cfg, errText,
+    flattenActivityGroups, taskEventsFromReply, growthFundsFromReply, decorateDish, recipeList, plain, list, ms, toNum, cfg, errText,
 };

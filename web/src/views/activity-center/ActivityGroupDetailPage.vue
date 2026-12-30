@@ -9,6 +9,7 @@ import { useAccountStore } from '@/stores/account'
 import { useRestaurantStore } from '@/stores/restaurant'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import { formatClaimToast } from '@/utils/reward-toast'
 
 const props = withDefaults(defineProps<{
   activity: ActivityDirectoryItemDto
@@ -109,7 +110,15 @@ function matchesCurrentActivity(entry: any): boolean {
   if (!entry)
     return false
   const targetId = Number(props.activity.id || 0)
-  if (targetId > 0 && Number(entry.id) === targetId)
+  const childIds = new Set<number>(
+    [
+      targetId,
+      Number(detail.value?.id || 0),
+      Number(detail.value?.groupId || 0),
+      ...(Array.isArray(detail.value?.children) ? detail.value.children.map((c: any) => Number(c?.id || 0)) : []),
+    ].filter(n => n > 0),
+  )
+  if (childIds.has(Number(entry.id || 0)) || childIds.has(Number(entry.groupId || 0)))
     return true
   const targetName = String(props.activity.name || detail.value?.name || '').trim()
   const entryName = String(entry.name || '').trim()
@@ -125,7 +134,15 @@ const matchedTaskEvents = computed<any[]>(() => {
 const matchedGrowthFunds = computed<any[]>(() => {
   if (!isRestaurant.value)
     return []
-  return (restaurantEventsPayload.value?.growthFunds || []).filter((g: any) => matchesCurrentActivity(g) && (g.tiers || []).length > 0)
+  const all = Array.isArray(restaurantEventsPayload.value?.growthFunds) ? restaurantEventsPayload.value.growthFunds : []
+  const matched = all.filter((g: any) => matchesCurrentActivity(g))
+  if (matched.length)
+    return matched
+  // 若当前详情页名称包含「爆单计划」或「成长基金」，即使后端父子 ID 不同也直接兜底匹配
+  const titleText = String(props.activity.name || detail.value?.name || '')
+  if (/爆单计划|成长基金|战令/.test(titleText))
+    return all
+  return []
 })
 
 const matchedInviteEvents = computed<any[]>(() => {
@@ -205,54 +222,100 @@ async function toggleAutoClaimRestaurant(nextValue?: boolean) {
   }
 }
 
+function formatGrowthCondition(cond: any) {
+  const cur = Number(cond?.current || 0)
+  const target = Number(cond?.target || 0)
+  const type = String(cond?.type || '').trim()
+  if (type === 'level' || /level/i.test(type))
+    return `餐厅等级 ${cur}/${target}`
+  if (type === 'score' || /score|exp/i.test(type))
+    return `累计积分 ${cur}/${target}`
+  return target > 0 ? `达成进度 ${cur}/${target}` : (cond?.reached ? '已达成' : '进行中')
+}
+
+function growthTierStatusLabel(tier: any) {
+  if (tier?.claimable)
+    return '可领取'
+  const hasFree = (tier?.freeRewards || []).length > 0
+  const hasPaid = (tier?.rewards || []).length > 0
+  if (Number(tier?.state) === 3 || (tier?.freeClaimed && (!hasPaid || tier?.premiumClaimed)))
+    return '已领取'
+  if (tier?.reached && tier?.freeClaimed && hasPaid && !tier?.groupUnlocked)
+    return '免费已领（进阶未解锁）'
+  if (tier?.reached)
+    return hasFree && !tier?.freeClaimed ? '可领取' : '进阶未解锁'
+  return '未达成'
+}
+
 function formatRewards(list: any[]) {
   if (!Array.isArray(list) || !list.length)
     return '—'
   return list.map(x => `${x.name || `物品 #${x.id}`} ×${Number(x.count || 0).toLocaleString('zh-CN')}`).join('、')
 }
 
-async function claimTaskItem(activityId: number, taskId: number) {
+async function claimTaskItem(activityId: number, task: any) {
   const id = String(accountStore.currentAccountId || '')
-  if (!id)
+  const taskId = Number(task?.taskId || 0)
+  if (!id || !taskId)
     return
   const res = await restaurantStore.runAction(id, 'claimEventTask', { activityId, taskId }, ['events', 'overview'])
-  if (res.ok)
-    toast.success('已领取活动任务奖励')
-  else
+  if (res.ok) {
+    const items = Array.isArray(res.data?.rewards) && res.data.rewards.length ? res.data.rewards : (task?.rewards || [])
+    toast.success(formatClaimToast(items, { fallback: '领取成功' }))
+  }
+  else {
     toast.error(res.error || '领取失败')
+  }
 }
 
-async function claimTierItem(activityId: number, tierId: number) {
+async function claimTierItem(activityId: number, tier: any) {
   const id = String(accountStore.currentAccountId || '')
-  if (!id)
+  const tierId = Number(tier?.tierId || 0)
+  if (!id || !tierId)
     return
   const res = await restaurantStore.runAction(id, 'claimEventTier', { activityId, tierId }, ['events', 'overview'])
-  if (res.ok)
-    toast.success('已领取活动进度档位奖励')
-  else
+  if (res.ok) {
+    const items = Array.isArray(res.data?.rewards) && res.data.rewards.length ? res.data.rewards : (tier?.rewards || [])
+    toast.success(formatClaimToast(items, { fallback: '领取成功' }))
+  }
+  else {
     toast.error(res.error || '领取失败')
+  }
 }
 
-async function claimGrowthTier(activityId: number, tierId: number) {
+async function claimGrowthTier(activityId: number, tier: any) {
   const id = String(accountStore.currentAccountId || '')
-  if (!id)
+  const tierId = Number(tier?.tierId || 0)
+  if (!id || !tierId)
     return
   const res = await restaurantStore.runAction(id, 'claimGrowthFundTier', { activityId, tierId }, ['events', 'overview'])
-  if (res.ok)
-    toast.success('已领取爆单计划档位奖励')
-  else
+  if (res.ok) {
+    const fallbackItems: any[] = []
+    if (!tier?.freeClaimed && Array.isArray(tier?.freeRewards))
+      fallbackItems.push(...tier.freeRewards)
+    if (tier?.groupUnlocked && !tier?.premiumClaimed && Array.isArray(tier?.rewards))
+      fallbackItems.push(...tier.rewards)
+    const items = Array.isArray(res.data?.rewards) && res.data.rewards.length ? res.data.rewards : fallbackItems
+    toast.success(formatClaimToast(items, { fallback: '领取成功' }))
+  }
+  else {
     toast.error(res.error || '领取失败')
+  }
 }
 
-async function claimInviteTier(activityId: number, tierId: number) {
+async function claimInviteTier(activityId: number, tier: any) {
   const id = String(accountStore.currentAccountId || '')
-  if (!id)
+  const tierId = Number(tier?.tierId || 0)
+  if (!id || !tierId)
     return
   const res = await restaurantStore.runAction(id, 'claimInviteTier', { activityId, tierId }, ['events', 'overview'])
-  if (res.ok)
-    toast.success('已领取餐厅相聚邀请奖励')
-  else
+  if (res.ok) {
+    const items = Array.isArray(res.data?.rewards) && res.data.rewards.length ? res.data.rewards : (tier?.rewards || [])
+    toast.success(formatClaimToast(items, { fallback: '领取成功' }))
+  }
+  else {
     toast.error(res.error || '领取失败')
+  }
 }
 
 async function claimAllRestaurantEvents() {
@@ -260,13 +323,18 @@ async function claimAllRestaurantEvents() {
   if (!id)
     return
   const res = await restaurantStore.claimEvents(id, ['events', 'overview'])
-  if (res.ok)
-    toast.success(res.claimed > 0 ? `已领取 ${res.claimed} 项餐厅活动奖励` : '当前暂无可领奖励')
-  else
+  if (res.ok) {
+    if (res.rewards.length)
+      toast.success(formatClaimToast(res.rewards))
+    else
+      toast.success(res.claimed > 0 ? `已领取 ${res.claimed} 项` : '当前暂无可领奖励')
+  }
+  else {
     toast.error(res.error || '活动领奖失败')
+  }
 }
 
-async function load() {
+async function load(force = false) {
   const accountId = String(accountStore.currentAccountId || '')
   const groupId = String(props.activity.id || '').trim()
   const seq = ++loadSeq
@@ -287,7 +355,7 @@ async function load() {
     if (isRestaurant.value) {
       reqs.push(loadRestaurantAutoSetting(accountId))
       if (isOnline.value)
-        reqs.push(restaurantStore.loadPage(accountId, 'events', { silent: true }))
+        reqs.push(restaurantStore.loadPage(accountId, 'events', { silent: true, force }))
     }
     const [groupRes] = await Promise.all(reqs)
     if (seq !== loadSeq)
@@ -322,7 +390,7 @@ watch(() => [accountStore.currentAccountId, props.activity.id, props.space, isOn
       show-refresh
       :loading="loading"
       :refresh-disabled="!accountStore.currentAccountId"
-      @refresh="load"
+      @refresh="load(true)"
       @back="emit('back')"
     />
 
@@ -370,7 +438,7 @@ watch(() => [accountStore.currentAccountId, props.activity.id, props.space, isOn
               {{ formatRewards(tier.rewards) }}
             </p>
             <div v-if="Number(tier.status) === 2" class="rst-detail-card__actions">
-              <BaseButton variant="primary" size="sm" :disabled="busy" @click="claimTierItem(Number(ev.id), Number(tier.tierId))">
+              <BaseButton variant="primary" size="sm" :disabled="busy" @click="claimTierItem(Number(ev.id), tier)">
                 领取
               </BaseButton>
             </div>
@@ -393,7 +461,7 @@ watch(() => [accountStore.currentAccountId, props.activity.id, props.space, isOn
               <p class="feature-muted min-w-0 flex-1 truncate">
                 {{ formatRewards(task.rewards) }}
               </p>
-              <BaseButton v-if="Number(task.status) === 2" variant="primary" size="sm" :disabled="busy" @click="claimTaskItem(Number(ev.id), Number(task.taskId))">
+              <BaseButton v-if="Number(task.status) === 2" variant="primary" size="sm" :disabled="busy" @click="claimTaskItem(Number(ev.id), task)">
                 领取
               </BaseButton>
               <span v-else class="rst-detail-pill">
@@ -409,34 +477,42 @@ watch(() => [accountStore.currentAccountId, props.activity.id, props.space, isOn
           <div>
             <h3>{{ fund.name || '爆单计划' }}</h3>
             <p class="feature-muted">
-              {{ fund.unlocked ? '已解锁进阶奖励' : '免费档位达成后可直接领取' }}
+              <template v-if="Number(fund.level || 0) > 0">当前 Lv.{{ fund.level }} · </template>
+              <template v-if="Number(fund.score || 0) > 0">积分 {{ Number(fund.score).toLocaleString('zh-CN') }} · </template>
+              共 {{ (fund.tiers || []).length }} 档 · {{ fund.unlocked ? '已解锁进阶奖励' : '免费档位达成后可直接领取' }}
             </p>
           </div>
           <BaseButton variant="primary" size="sm" :disabled="busy || matchedClaimableCount === 0" @click="claimAllRestaurantEvents">
             {{ matchedClaimableCount > 0 ? `一键领取 (${matchedClaimableCount})` : '暂无可领' }}
           </BaseButton>
         </header>
-        <div class="rst-detail-grid">
-          <article v-for="tier in fund.tiers" :key="tier.tierId" class="rst-detail-card">
+        <div v-if="(fund.tiers || []).length" class="rst-detail-grid">
+          <article v-for="tier in fund.tiers" :key="`${tier.groupId || 0}-${tier.tierId}`" class="rst-detail-card">
             <div class="rst-detail-card__top">
-              <strong>档位 {{ tier.tierId }}</strong>
+              <strong>{{ tier.groupId ? `第 ${tier.groupId} 期 · 档位 ${tier.tierId}` : `档位 ${tier.tierId}` }}</strong>
               <span class="rst-detail-pill" :class="{ 'is-ready': tier.claimable }">
-                {{ tier.claimable ? '可领取' : Number(tier.state) === 3 ? '已领取' : '未达成' }}
+                {{ growthTierStatusLabel(tier) }}
               </span>
             </div>
-            <p class="feature-muted">
-              免费：{{ formatRewards(tier.freeRewards) }}
+            <p v-for="(cond, cidx) in (tier.conditions || [])" :key="cidx" class="feature-muted">
+              条件：{{ formatGrowthCondition(cond) }}
+            </p>
+            <p v-if="(tier.freeRewards || []).length" class="feature-muted">
+              免费{{ tier.freeClaimed ? '（已领）' : '' }}：{{ formatRewards(tier.freeRewards) }}
             </p>
             <p v-if="(tier.rewards || []).length" class="feature-muted">
-              进阶：{{ formatRewards(tier.rewards) }}
+              进阶{{ tier.premiumClaimed ? '（已领）' : '' }}：{{ formatRewards(tier.rewards) }}
             </p>
             <div v-if="tier.claimable" class="rst-detail-card__actions">
-              <BaseButton variant="primary" size="sm" :disabled="busy" @click="claimGrowthTier(Number(fund.id), Number(tier.tierId))">
+              <BaseButton variant="primary" size="sm" :disabled="busy" @click="claimGrowthTier(Number(fund.id), tier)">
                 领取
               </BaseButton>
             </div>
           </article>
         </div>
+        <p v-else class="feature-muted">
+          当前接口暂未返回爆单计划档位明细，请稍后刷新重试。
+        </p>
       </section>
 
       <section v-for="ig in matchedInviteEvents" :key="`rst-ig-${ig.id}`" class="feature-surface" aria-label="餐厅相聚邀请档位">
@@ -463,7 +539,7 @@ watch(() => [accountStore.currentAccountId, props.activity.id, props.space, isOn
               {{ formatRewards(tier.rewards) }}
             </p>
             <div v-if="tier.claimable" class="rst-detail-card__actions">
-              <BaseButton variant="primary" size="sm" :disabled="busy" @click="claimInviteTier(Number(ig.id), Number(tier.tierId))">
+              <BaseButton variant="primary" size="sm" :disabled="busy" @click="claimInviteTier(Number(ig.id), tier)">
                 领取
               </BaseButton>
             </div>

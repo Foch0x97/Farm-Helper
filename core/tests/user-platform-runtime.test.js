@@ -95,3 +95,25 @@ test('用户的平台授权、手动登录、添加账号及运行环境双向�
     assert.equal(store.getAccounts().accounts.at(-1).ownerId, a.id);
     assert.equal(store.getAccounts().accounts.at(-1).platform, 'qq');
 });
+
+test('普通用户历史默认版本号自动跟随升级，自定义版本号保持不变', () => {
+    const { DEFAULT_CLIENT_VERSION, DEFAULT_WX_CLIENT_VERSION } = require('../dist/config/config');
+    const user = panelUsers.create({ username: 'test_legacy_ver', password: 'TestPassword!123', accountLimit: 2 });
+    panelUsers.setRuntimeOverrides(user.id, {
+        clientVersion: '1.18.1.20_20261210',
+        wxClientVersion: '1.18.1.20_20261210',
+        deviceInfo: { clientVersion: '1.18.1.20_20261210' },
+    });
+    const upgraded = runtimeForOwner(user.id);
+    assert.equal(upgraded.clientVersion, DEFAULT_CLIENT_VERSION);
+    assert.equal(upgraded.wxClientVersion, DEFAULT_WX_CLIENT_VERSION);
+    assert.equal(upgraded.deviceInfo.clientVersion, DEFAULT_CLIENT_VERSION);
+
+    panelUsers.setRuntimeOverrides(user.id, {
+        clientVersion: '1.99.0.1_custom',
+        wxClientVersion: '1.99.0.2_custom',
+    });
+    const custom = runtimeForOwner(user.id);
+    assert.equal(custom.clientVersion, '1.99.0.1_custom');
+    assert.equal(custom.wxClientVersion, '1.99.0.2_custom');
+});

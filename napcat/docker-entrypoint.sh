@@ -43,4 +43,12 @@ else
 fi
 mv "$plugins_config.tmp" "$plugins_config"
 
-exec bash /app/entrypoint.sh "$@"
+if [[ -f /app/launcher.sh ]]; then
+  chmod +x /app/launcher.sh 2>/dev/null || true
+  exec bash /app/launcher.sh "$@"
+elif [[ -f /app/entrypoint.sh ]]; then
+  exec bash /app/entrypoint.sh "$@"
+else
+  echo "NapCat launcher script not found (/app/launcher.sh or /app/entrypoint.sh)" >&2
+  exit 1
+fi

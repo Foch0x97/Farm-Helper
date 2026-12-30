@@ -10,9 +10,16 @@ const { rpc, inScene, isUnlocked } = require('./transport');
 const { animalMap, mutationMap, cubMap, canMap, facilityMap, itemMap, taskMap, itemDto, pendingOperationView, quantity, levelInfo, error } = require('./model');
 const { getServerTimeSec } = require('../../utils/utils');
 const { types } = require('../../utils/proto');
-const { getUserState } = require('../../utils/network');
+const { getUserState, networkEvents } = require('../../utils/network');
 const { getCareerInfoOrNull } = require('../career');
 const { getAutomation } = require('../../models/store');
+
+const ranchStateInFlight = new Map<string, Promise<any>>();
+if (networkEvents && typeof networkEvents.on === 'function') {
+    networkEvents.on('disconnected', () => {
+        ranchStateInFlight.clear();
+    });
+}
 
 function bagItems(bag: any): any[] {
     return [...bag.physical_items, ...bag.virtual_items];
@@ -291,7 +298,11 @@ async function ranchCareer(gid: number): Promise<any> {
 async function getState(view = 'animals', shopId?: number, hostGid?: string): Promise<any> {
     if (!['animals', 'facilities', 'bag', 'shop', 'market', 'tasks', 'friends', 'illustrated', 'activities', 'cans', 'overview', 'mall', 'shine', 'lab', 'shine-book'].includes(view)) throw error('INVALID_ARGUMENT', '未知牧场页面');
     if (!isUnlocked()) return { unlocked: false, sceneId: 2, reason: '牧场尚未解锁，请先在游戏中完成开启条件' };
-    return inScene(async (cells: any) => {
+    const key = `${view}:${shopId ?? ''}:${hostGid ?? ''}`;
+    const pending = ranchStateInFlight.get(key);
+    if (pending) return pending;
+
+    const task = inScene(async (cells: any) => {
         const raw = await loadRaw(cells);
         const reconciledCount = require('./operation-state').forCurrentAccount().reconcile(raw);
         const state = snapshot(raw);
@@ -314,17 +325,24 @@ async function getState(view = 'animals', shopId?: number, hostGid?: string): Pr
         if (view === 'cans') state.canShop = await canCatalog(raw, Number(shopId ?? 6));
         if (view === 'mall') state.mall = await ranchMallCatalog(raw, Number(shopId ?? 6));
         if (view === 'tasks') {
-            state.tasks = taskList(await rpc('tasks', { global_scene_id: 2 }));
+            const [tasksReply, dailyBenefit] = await Promise.all([
+                rpc('tasks', { global_scene_id: 2 }),
+                require('./daily-benefit').read(),
+            ]);
+            state.tasks = taskList(tasksReply);
             // 每日首次分享状态随任务和活动页面返回。
             state.dailyShare = require('./daily-share').getState();
-            state.dailyBenefit = await require('./daily-benefit').read();
+            state.dailyBenefit = dailyBenefit;
         }
         if (view === 'illustrated') state.book = await require('./book').getBook();
         if (view === 'shine-book') state.shineBook = await require('./book').getShineBook(state.level);
         if (view === 'activities') {
             state.dailyShare = require('./daily-share').getState();
-            const reply = await rpc('activities', { game_scene_id: 2 });
-            state.activities = reply.activities.map((group: any) => ({ id: quantity(group.activity.activity_id), name: group.activity.name,
+            const center = require('../activity-center');
+            const reply = typeof center?.getSceneActivityListRaw === 'function'
+                ? await center.getSceneActivityListRaw(2)
+                : await rpc('activities', { game_scene_id: 2 });
+            state.activities = (reply.activities || []).map((group: any) => ({ id: quantity(group.activity.activity_id), name: group.activity.name,
                 startTime: Number(group.activity.begin_time) * 1000, endTime: Number(group.activity.end_time) * 1000 }));
         }
         if (view === 'friends') {
@@ -338,7 +356,13 @@ async function getState(view = 'animals', shopId?: number, hostGid?: string): Pr
             }
         }
         return state;
-    });
+    }, { priority: true });
+    ranchStateInFlight.set(key, task);
+    try {
+        return await task;
+    } finally {
+        if (ranchStateInFlight.get(key) === task) ranchStateInFlight.delete(key);
+    }
 }
 
 function isRanchResource(id: number): boolean {
@@ -350,7 +374,7 @@ async function resourceBalances(keys: string[]): Promise<any[]> {
     return inScene(async () => {
         const raw = await loadRaw();
         return keys.map(key => ({ ...balance(raw.bag, Number(key.slice(5))), name: itemDto({ id: key.slice(5), count: 0 }).name, source: 'ranch-bag', asOfMs: Date.now() }));
-    });
+    }, { priority: true });
 }
 
 module.exports = { getState, loadBag, loadRaw, isPendingShed, shedAwaitingActivation, snapshot, balance, bagItems, inventory, salePrices, taskList, catalog, market, readMarketRotation, canCatalog, ranchMallCatalog, canLockRanchItem, ranchCareer, resourceBalance, isRanchResource, resourceBalances, animalDto };

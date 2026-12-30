@@ -39,7 +39,11 @@ export function mountRestaurantRoutes(app: Application, ctx: AdminContext): void
     };
 
     app.get('/api/restaurant/page', withAccount((accountId: string, req: Request) => (
-        ctx.provider.getRestaurantPage(accountId, String(req.query.page || 'overview'))
+        ctx.provider.getRestaurantPage(
+            accountId,
+            String(req.query.page || 'overview'),
+            req.query.force === '1' || req.query.force === 'true',
+        )
     )));
     app.post('/api/restaurant/action', withAccount((accountId: string, req: Request) => (
         ctx.provider.operateRestaurant(accountId, String(req.body?.action || ''), req.body?.input || {})

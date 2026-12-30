@@ -177,6 +177,25 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
         }
     }
 
+    async function isOpenAuthSessionActive(): Promise<boolean> {
+        const token = String(readToken() || '').trim();
+        if (!token) return false;
+        try {
+            const health = await http.get(`${getOpenAuthUrl()}/status`, {
+                timeout: 5_000,
+                maxRedirects: 0,
+                validateStatus: () => true,
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            if (health?.status === 200 && health.data?.ok === true) {
+                return Boolean(health.data?.ready === true || String(health.data?.uin || '').trim());
+            }
+        } catch {
+            // OpenAuth plugin may not be loaded prior to login.
+        }
+        return false;
+    }
+
     async function logoutSession(): Promise<void> {
         const token = String(readToken() || '').trim();
         await requestWebUI('/QQLogin/SetQuickLoginQQ', { uin: '' }).catch(() => undefined);
@@ -198,7 +217,7 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
         await sleep(250);
         try {
             const state = await requestWebUI('/QQLogin/CheckLoginStatus', {});
-            if (!hasQqSession(state)) return;
+            if (!hasQqSession(state) && !(await isOpenAuthSessionActive())) return;
         } catch {
             // Continue to restart fallback.
         }
@@ -206,13 +225,34 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
     }
 
     async function clearStaleSession(): Promise<void> {
+        let hadSession = false;
         try {
             const state = await requestWebUI('/QQLogin/CheckLoginStatus', {});
-            if (hasQqSession(state)) await logoutSession();
+            hadSession = hasQqSession(state);
         } catch (error: any) {
             if (/QQ Is Logined/i.test(String(error?.message || ''))) {
-                await logoutSession();
+                hadSession = true;
             }
+        }
+        if (!hadSession) {
+            hadSession = await isOpenAuthSessionActive();
+        }
+        if (!hadSession) return;
+
+        await logoutSession();
+        // 二次核验：防止旧 QQ 会话未彻底注销导致连续扫码误登上一位 QQ
+        let stillLoggedIn = false;
+        try {
+            const verify = await requestWebUI('/QQLogin/CheckLoginStatus', {});
+            stillLoggedIn = hasQqSession(verify);
+        } catch (error: any) {
+            if (/QQ Is Logined/i.test(String(error?.message || ''))) stillLoggedIn = true;
+        }
+        if (!stillLoggedIn) {
+            stillLoggedIn = await isOpenAuthSessionActive();
+        }
+        if (stillLoggedIn) {
+            throw new Error('上一位 QQ 会话尚未注销完成，为避免串号请稍后重试');
         }
     }
 
@@ -233,12 +273,17 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
         requireToken();
         if (activeTask && activeTask.expiresAt > now()) {
             if (activeTask.status === 'cleaning') {
-                throw new Error('上一位 QQ 会话正在清理，请稍后再试');
+                if (activeTask.cleanupPromise) {
+                    await Promise.race([activeTask.cleanupPromise, sleep(8_000)]);
+                }
+                if (activeTask && activeTask.status === 'cleaning') {
+                    throw new Error('上一位 QQ 会话正在清理，请稍后再试');
+                }
             }
-            if (activeTask.status === 'cleanup_failed') {
+            if (activeTask && activeTask.status === 'cleanup_failed') {
                 await restartNapCatAndWait();
                 activeTask = undefined;
-            } else if (activeTask.status === 'waiting_scan' || activeTask.status === 'scanned') {
+            } else if (activeTask && (activeTask.status === 'waiting_scan' || activeTask.status === 'scanned')) {
                 throw new Error('伴生 NapCat 正在进行其他扫码任务，请稍后重试');
             }
         }
@@ -352,10 +397,13 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
 
         let response;
         try {
-            response = await http.post(`${openAuthBase}/miniapp`, {
+            const miniappPayload: Record<string, unknown> = {
                 appId: QQ_MINIAPP_APP_ID,
                 interactive: true,
-            }, {
+            };
+            const expectedUin = String(activeTask.user?.uin || '').trim();
+            if (expectedUin) miniappPayload.uin = expectedUin;
+            response = await http.post(`${openAuthBase}/miniapp`, miniappPayload, {
                 timeout: REQUEST_TIMEOUT_MS,
                 maxRedirects: 0,
                 validateStatus: () => true,
@@ -369,6 +417,9 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
         }
 
         const data = response?.data;
+        if (response?.status === 409 || data?.needsRescan === true) {
+            throw new Error('NapCat 登录会话与本次扫码账号不一致，请重新获取二维码扫码');
+        }
         const code = String(data?.code || '').trim();
         if (response?.status !== 200 || data?.ok !== true || !code || isNumericLoginError(code) || code.length > 4096 || /[\r\n\0]/.test(code)) {
             throw new Error('伴生 NapCat 未返回有效的小程序授权 Code');

@@ -35,16 +35,16 @@ const slotPickDish = ref<any>(null)
 const trialDish = ref<any>(null)
 const trialPickedIds = ref<number[]>([])
 
-async function refresh(silent = false) {
+async function refresh(silent = false, force = false) {
   const id = String(currentAccountId.value || '')
   if (!id || !isOnline.value)
     return
-  await restaurantStore.loadPage(id, 'recipes', { silent })
+  await restaurantStore.loadPage(id, 'recipes', { silent, force })
 }
 
 watch([currentAccountId, isOnline], ([id, online]) => {
   if (id && online)
-    void refresh(false)
+    void refresh(false, false)
 }, { immediate: true })
 
 const cuisines = computed<any[]>(() => data.value?.cuisines || [])
@@ -282,7 +282,7 @@ async function confirmSwitchCuisine() {
             <BaseButton variant="secondary" size="sm" :disabled="busy" @click="openSwitchCuisine">
               切换主菜系
             </BaseButton>
-            <RefreshButton :loading="loading" title="刷新菜谱进度" @click="refresh(false)" />
+            <RefreshButton :loading="loading" title="刷新菜谱进度" @click="refresh(false, true)" />
           </div>
         </div>
 

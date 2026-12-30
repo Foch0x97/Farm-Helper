@@ -210,6 +210,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         20060,
         20061,
     ],
+    plantBlacklistMode: 'blacklist',
     stealDelaySeconds: 1,
     plantOrderRandom: true,
     plantDelaySeconds: 2,
@@ -490,6 +491,10 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation[key] = normalizeCloseFriendAutoGids(srcAutomation[key]);
             continue;
         }
+        if (key === 'restaurant_flower_friend_gids') {
+            automation[key] = normalizeRestaurantSetting(key, srcAutomation[key]);
+            continue;
+        }
         if (key === 'close_friend_auto_interval_minutes') {
             automation[key] = normalizeCloseFriendAutoInterval(srcAutomation[key]);
             continue;
@@ -528,6 +533,7 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             : DEFAULT_ACCOUNT_CONFIG.plantingStrategy,
         preferredSeedId: Math.max(0, Number.parseInt(String(base.preferredSeedId), 10) || 0),
         plantBlacklist: rawPlantBlacklist.map(Number).filter(n => Number.isFinite(n) && n > 0),
+        plantBlacklistMode: base.plantBlacklistMode === 'whitelist' ? 'whitelist' : 'blacklist',
         stealDelaySeconds: Math.max(0, Math.min(300, Number(base.stealDelaySeconds) || 0)),
         plantOrderRandom: !!(base.plantOrderRandom),
         plantDelaySeconds: Math.max(0, Math.min(60, Number(base.plantDelaySeconds) || 0)),
@@ -800,6 +806,10 @@ function mergeAccountConfigPatch(cfg: AccountConfig, src: Record<string, any>, o
 
     if (Array.isArray(src.plantBlacklist)) {
         cfg.plantBlacklist = src.plantBlacklist.map(Number).filter((n: number) => Number.isFinite(n) && n > 0);
+    }
+
+    if (src.plantBlacklistMode === 'whitelist' || src.plantBlacklistMode === 'blacklist') {
+        cfg.plantBlacklistMode = src.plantBlacklistMode;
     }
 
     if (src.stealDelaySeconds !== undefined && src.stealDelaySeconds !== null) {

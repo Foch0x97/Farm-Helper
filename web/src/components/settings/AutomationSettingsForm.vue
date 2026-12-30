@@ -20,6 +20,12 @@ import {
   normalizeMysteryShopSeedTiers,
   parseMysteryShopSeedIdsText,
 } from '@/utils/mystery-shop'
+import {
+  type AutomationSpace,
+  getSpaceMasterState,
+  readMasterSnapshot,
+  toggleSpaceMasterSwitch,
+} from '@/utils/automation-master-switch'
 import FireworkSettings from './FireworkSettings.vue'
 import PetCareAutoSettings from './PetCareAutoSettings.vue'
 import RanchConsumptionSettings from './RanchConsumptionSettings.vue'
@@ -190,18 +196,28 @@ const activeRestaurantModule = shallowRef<RestaurantModuleKey>('restaurant-core'
 const restaurantDailySwitches = [
   ['restaurant_auto_orders', '自动上菜与结账'],
   ['restaurant_auto_restock', '低库存自动补货'],
+  ['restaurant_auto_use_takeout', '自动使用外卖道具'],
   ['restaurant_auto_tasks', '自动领取餐厅任务'],
   ['restaurant_auto_daily_gift', '自动领每日免费礼包'],
   ['restaurant_auto_share', '自动领每日分享礼包'],
 ] as const
 
-const restaurantRecipeStudySwitches = [
-  ['restaurant_auto_friend_interact', '自动好友蹭饭与打扫'],
-  ['restaurant_auto_clean_social', '自动清理自家社交物品'],
-  ['restaurant_auto_study', '自动派遣偷师与召回'],
-  ['restaurant_auto_use_takeout', '自动使用外卖道具'],
+const restaurantResearchStudySwitches = [
   ['restaurant_auto_research', '自动试配并研发菜品（美食金币）'],
   ['restaurant_auto_speed_research', '自动加速研发（消耗加速道具）'],
+  ['restaurant_auto_study', '自动派遣偷师与召回'],
+  ['restaurant_fast_study', '极速偷师（优先主餐，低缺口且满熟提前结业）'],
+] as const
+
+const restaurantSocialSwitches = [
+  ['restaurant_auto_friend_interact', '自动好友蹭饭与打扫'],
+  ['restaurant_auto_clean_social', '自动清理自家社交物品'],
+] as const
+
+const restaurantRecipeStudySwitches = [
+  ...restaurantResearchStudySwitches,
+  ...restaurantSocialSwitches,
+  ['restaurant_auto_send_flower', '自动给指定好友餐厅送鲜花（上限自动跳过）'],
 ] as const
 
 const restaurantStaffBuildSwitches = [
@@ -343,6 +359,46 @@ function updateCloseFriendGids(value: string | number | undefined) {
 }
 
 const closeFriendTargetCount = computed(() => (settings.value.automation.close_friend_auto_gids || []).length)
+
+const restaurantFlowerGidsText = shallowRef('')
+watch(
+  () => settings.value.automation.restaurant_flower_friend_gids,
+  (gids) => {
+    const normalized = Array.isArray(gids) ? gids.map(v => String(v).trim()).filter(Boolean) : []
+    if (parseCloseFriendGids(restaurantFlowerGidsText.value).join(', ') !== normalized.join(', '))
+      restaurantFlowerGidsText.value = normalized.join(', ')
+  },
+  { immediate: true, deep: true },
+)
+
+function updateRestaurantFlowerGids(value: string | number | undefined) {
+  const raw = String(value ?? '')
+  restaurantFlowerGidsText.value = raw
+  settings.value.automation.restaurant_flower_friend_gids = parseCloseFriendGids(raw)
+}
+
+const restaurantFlowerTargetCount = computed(() => (settings.value.automation.restaurant_flower_friend_gids || []).length)
+
+const currentSpace = computed<AutomationSpace>(() => (
+  props.inRestaurant ? 'restaurant' : props.inRanch ? 'ranch' : 'farm'
+))
+
+const currentSpaceLabel = computed(() => (
+  props.inRestaurant ? '餐厅' : props.inRanch ? '牧场' : '农场'
+))
+
+const masterState = computed(() => getSpaceMasterState(settings.value?.automation, currentSpace.value))
+
+const hasMasterSnapshot = computed(() =>
+  !masterState.value.anyEnabled && readMasterSnapshot(currentSpace.value, props.accountId).length > 0,
+)
+
+function onMasterSwitchToggle() {
+  if (props.saving)
+    return
+  toggleSpaceMasterSwitch(settings.value.automation, currentSpace.value, props.accountId)
+  emit('save')
+}
 
 function countEnabled(flags: Array<unknown>) {
   return flags.filter(Boolean).length
@@ -767,8 +823,28 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
           </nav>
         </div>
 
-        <div v-if="$slots['rail-footer']" class="auto-toolbar__pause">
-          <slot name="rail-footer" />
+        <div class="auto-toolbar__right">
+          <section class="master-dock" :aria-label="`${currentSpaceLabel}自动化一键总开关`">
+            <div class="master-dock__head">
+              <span class="i-carbon-power text-sm text-[var(--ui-muted)]" aria-hidden="true" />
+              <span class="master-dock__title">一键总开关</span>
+              <span class="master-dock__state" :class="{ 'is-on': masterState.anyEnabled }">
+                {{ masterState.anyEnabled ? `已开 ${masterState.enabledCount}` : '已全关' }}
+              </span>
+            </div>
+            <BaseButton
+              size="sm"
+              :variant="masterState.anyEnabled ? 'secondary' : 'primary'"
+              :disabled="saving"
+              @click="onMasterSwitchToggle"
+            >
+              {{ masterState.anyEnabled ? '一键全关' : (hasMasterSnapshot ? '一键恢复' : '一键开启') }}
+            </BaseButton>
+          </section>
+
+          <div v-if="$slots['rail-footer']" class="auto-toolbar__pause">
+            <slot name="rail-footer" />
+          </div>
         </div>
       </div>
 
@@ -795,14 +871,14 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
             </header>
             <div class="auto-section__body">
               <section class="auto-group auto-group--first">
-                <div class="auto-group__title">零消耗日常与领奖</div>
+                <div class="auto-group__title">餐槽、外卖与领奖</div>
                 <div class="auto-toggle-stack">
                   <div v-for="[key, label] in restaurantDailySwitches" :key="key" class="auto-switch-item">
                     <BaseSwitch v-model="settings.automation[key]" :label="label" />
                   </div>
                 </div>
                 <p class="auto-meta">
-                  补货阈值与巡查间隔在「策略设置」中调整；餐厅任务自动按分享倍率领取，限时餐厅活动自动领奖请在「餐厅活动」对应详情页顶部开启。
+                  补货阈值与巡查间隔在「策略设置」中调整；限时餐厅活动自动领奖请在「餐厅活动」对应详情页顶部开启。
                 </p>
               </section>
             </div>
@@ -823,15 +899,41 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
             </header>
             <div class="auto-section__body">
               <section class="auto-group auto-group--first">
-                <div class="auto-group__title">研发、偷师与外卖</div>
+                <div class="auto-group__title">研发与偷师</div>
                 <div class="auto-toggle-stack">
-                  <div v-for="[key, label] in restaurantRecipeStudySwitches" :key="key" class="auto-switch-item">
+                  <div v-for="[key, label] in restaurantResearchStudySwitches" :key="key" class="auto-switch-item">
                     <BaseSwitch v-model="settings.automation[key]" :label="label" />
                   </div>
                 </div>
-                <p class="auto-meta">
-                  自动研发与使用外卖道具涉及资源或道具消耗，默认关闭，按需开启；偷师空闲时自动派遣并在结业后自动召回。
-                </p>
+              </section>
+
+              <section class="auto-group">
+                <div class="auto-group__title">好友互动与送花</div>
+                <div class="auto-toggle-stack">
+                  <div v-for="[key, label] in restaurantSocialSwitches" :key="key" class="auto-switch-item">
+                    <BaseSwitch v-model="settings.automation[key]" :label="label" />
+                  </div>
+                </div>
+                <div class="auto-subcard">
+                  <div class="auto-switch-item">
+                    <BaseSwitch
+                      v-model="settings.automation.restaurant_auto_send_flower"
+                      label="自动给指定好友餐厅送鲜花（上限自动跳过）"
+                    />
+                  </div>
+                  <div class="auto-inline-field" :class="{ 'is-dimmed': !settings.automation.restaurant_auto_send_flower }">
+                    <BaseInput
+                      :model-value="restaurantFlowerGidsText"
+                      :disabled="!settings.automation.restaurant_auto_send_flower"
+                      label="指定送花好友 GID"
+                      placeholder="多个好友 GID 用逗号或空格分隔（如 10001, 10002）"
+                      @update:model-value="updateRestaurantFlowerGids"
+                    />
+                    <p class="auto-meta mt-1">
+                      已配置 <strong>{{ restaurantFlowerTargetCount }}</strong> 位好友 · 消耗大麦/满堂红/彩蝶迎宾，满上限当日跳过。
+                    </p>
+                  </div>
+                </div>
               </section>
             </div>
           </section>
@@ -857,9 +959,6 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
                     <BaseSwitch v-model="settings.automation[key]" :label="label" />
                   </div>
                 </div>
-                <p class="auto-meta">
-                  自动领取兼职工资默认开启；雇佣员工与扩建/升级家具需消耗金币或美食金币，默认关闭。
-                </p>
               </section>
             </div>
           </section>
@@ -1780,6 +1879,60 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
 }
 
 .auto-nav__count.is-active {
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+}
+
+.auto-toolbar__right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.master-dock {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 5px 10px 5px 12px;
+  min-height: 44px;
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  background: var(--glass-card);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+}
+
+.master-dock__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.master-dock__title {
+  font-size: 12.5px;
+  font-weight: var(--fw-600);
+  color: var(--ui-ink);
+  white-space: nowrap;
+}
+
+.master-dock__state {
+  margin-left: 2px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ui-bg-soft);
+  color: var(--ui-muted);
+  font-size: 11px;
+  font-weight: var(--fw-600);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.master-dock__state.is-on {
   background: var(--ui-primary-soft);
   color: var(--ui-primary);
 }

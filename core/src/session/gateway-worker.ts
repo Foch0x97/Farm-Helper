@@ -73,7 +73,7 @@ async function request(id: number, owner: number, params: any) {
                 const blocked = beforeSend();
                 if (blocked) throw blocked;
                 await new Promise<void>((resolve, reject) => {
-                    const timer = setTimeout(() => reject(new Error('后端未确认发送')), 1500);
+                    const timer = setTimeout(() => reject(new Error('后端未确认发送')), 5000);
                     job.allow = () => { clearTimeout(timer); resolve(); };
                     job.deny = err => { clearTimeout(timer); reject(err); };
                     port.postMessage({ id, prepare: true });

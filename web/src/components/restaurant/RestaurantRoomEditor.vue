@@ -732,7 +732,10 @@ const ghostDiamond = computed(() => {
   <section class="farm-card room-shell">
     <header class="room-head">
       <div>
-        <h3>可视化房间布置</h3>
+        <h3 class="room-title">
+          可视化房间布置
+          <span class="room-beta-badge">Beta</span>
+        </h3>
         <p class="room-muted">
           拖拽家具直接移动位置，点选右侧仓库家具落子摆放，或选皮肤点家具换装（{{ grid.cols }} × {{ grid.rows }} 格）
         </p>
@@ -1046,6 +1049,26 @@ const ghostDiamond = computed(() => {
   font-size: var(--text-heading, 15px);
   font-weight: var(--fw-650, 650);
   color: var(--ui-ink);
+}
+
+.room-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.room-beta-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.35;
+  color: var(--ui-primary);
+  background: color-mix(in srgb, var(--ui-primary) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ui-primary) 30%, transparent);
 }
 
 .room-head__actions {

@@ -6,6 +6,9 @@ export const RESTAURANT_AUTOMATION_DEFAULTS = {
     restaurant_auto_research: false,
     restaurant_auto_speed_research: false,
     restaurant_auto_study: false,
+    restaurant_fast_study: false,
+    restaurant_auto_send_flower: false,
+    restaurant_flower_friend_gids: [] as string[],
     restaurant_auto_staff_claim: true,
     restaurant_auto_hire: false,
     restaurant_auto_trust_check: true,
@@ -61,6 +64,7 @@ export const RESTAURANT_OWN_SWITCH_KEYS = [
 export const RESTAURANT_FRIEND_SWITCH_KEYS = [
     'restaurant_auto_study',
     'restaurant_auto_friend_interact',
+    'restaurant_auto_send_flower',
 ] as const;
 
 export const RESTAURANT_SWITCH_KEYS = [
@@ -103,7 +107,28 @@ export function assertRestaurantPatrolIntervals(auto: Partial<RestaurantAutomati
     }
 }
 
-export function normalizeRestaurantSetting(key: string, value: unknown): boolean | number | string {
+export function normalizeRestaurantFlowerGids(value: unknown): string[] {
+    const rawList = Array.isArray(value)
+        ? value
+        : typeof value === 'string'
+            ? value.split(/[\s,，;；]+/)
+            : [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of rawList) {
+        const gid = String(item ?? '').trim();
+        if (!/^[1-9]\d*$/.test(gid) || seen.has(gid)) continue;
+        seen.add(gid);
+        out.push(gid);
+        if (out.length >= 50) break;
+    }
+    return out;
+}
+
+export function normalizeRestaurantSetting(key: string, value: unknown): boolean | number | string | string[] {
+    if (key === 'restaurant_flower_friend_gids') {
+        return normalizeRestaurantFlowerGids(value);
+    }
     if (PATROL_INTERVAL_FIELDS.some(pair => (pair as readonly string[]).includes(key))
         || key === 'restaurant_action_delay_seconds'
         || key === 'restaurant_study_delay_seconds') {

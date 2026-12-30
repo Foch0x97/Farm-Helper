@@ -423,7 +423,7 @@ function inActionScene(action: string, input: any, run: (cells: any, recipient?:
         return require('./friends').withFriendVisit(input.hostGid, (entry: any, host: string) =>
             run(entry.homestead_cells, { gid: host, name: entry.basic.name }));
     }
-    return inScene(run);
+    return inScene(run, { priority: true });
 }
 
 async function prepareAction(action: string, input: any = {}, feedStage?: RanchFeedStage): Promise<any> {
@@ -465,7 +465,7 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
         reservations.forCurrentAccount().acknowledge(String(input.id));
         require('./automation').resetSchedule();
         return { status: 'confirmed', refreshRequired: true, costs: [], rewards: [] };
-    });
+    }, { priority: true });
     if (action === 'steal') return require('./friends').steal(input);
 
     async function run(action: string, input: any, before: any, produceTargets?: any[]): Promise<any> {
@@ -561,9 +561,26 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
                 } else if (action === 'feed') {
                     const used = BigInt(quantity(reply.deduct_secs));
                     const cap = BigInt(plan.costItems[0].count);
-                    if (used <= 0n || used > cap || BigInt(quantity(reply.bucket_remain_secs)) !== BigInt(balance(before.bag, plan.bucketId).total) - used) unknown(action, '罐头消耗或余量不匹配');
-                    actualCosts = [itemDto({ id: plan.bucketId, count: used })];
-                    fedResults = reply.op_results;
+                    const beforeBucket = BigInt(balance(before.bag, plan.bucketId).total);
+                    const replyRemain = BigInt(quantity(reply.bucket_remain_secs));
+                    if (used > 0n && used <= cap && replyRemain === beforeBucket - used) {
+                        actualCosts = [itemDto({ id: plan.bucketId, count: used })];
+                        fedResults = reply.op_results;
+                    } else {
+                        // 回执扣量或余量与预读快照不一致时，先回读实服最新背包与栏位对账，避免轻微偏差误触发未知锁
+                        let reconciled: any = null;
+                        try { reconciled = await loadRaw(); } catch {}
+                        const afterBucket = reconciled ? BigInt(balance(reconciled.bag, plan.bucketId).total) : -1n;
+                        const actualDelta = reconciled ? beforeBucket - afterBucket : -1n;
+                        const opApplied = Array.isArray(reply.op_results) && reply.op_results.length > 0;
+                        if (reconciled && afterBucket === replyRemain && actualDelta > 0n && actualDelta <= cap && (opApplied || actualDelta === used)) {
+                            after = reconciled;
+                            actualCosts = [itemDto({ id: plan.bucketId, count: actualDelta })];
+                            fedResults = reply.op_results;
+                        } else {
+                            unknown(action, '罐头消耗或余量不匹配');
+                        }
+                    }
                 } else if (action === 'activateShed') {
                     const shed = reply.facility;
                     if (quantity(shed?.instance_id) !== plan.payload.instance_id || shed.facility_id !== plan.marker
@@ -638,10 +655,12 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
                     receiptCells = undefined;
                 }
             }
-            try {
-                // 好友赠送回包只含牧草机状态，读取当前账号背包确认实际扣量。
-                after = before.recipient ? { ...before, bag: await loadBag() } : await loadRaw(receiptCells);
-            } catch { /* Confirmed receipts remain useful if the view refresh fails. */ }
+            if (!after) {
+                try {
+                    // 好友赠送回包只含牧草机状态，读取当前账号背包确认实际扣量。
+                    after = before.recipient ? { ...before, bag: await loadBag() } : await loadRaw(receiptCells);
+                } catch { /* Confirmed receipts remain useful if the view refresh fails. */ }
+            }
             if (plan.autoPlaceAnimalId) {
                 if (!after) unknown(action, '自动放养后的栏位状态未能读取');
                 const previous = new Set(before.cells.facilities.flatMap((f: any) => (f.ranch?.animals || []).map((animal: any) => `${quantity(f.instance_id)}:${animal.animal_inst_id}`)));
@@ -714,7 +733,9 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
             return { status: skipped ? 'skipped' : 'confirmed', snapshot: after && !before.recipient ? snapshot(after) : null,
                 refreshRequired: !after || !!before.recipient, costs: actualCosts, notice,
                 rewards: summedRewards, completed,
-                bucketRemainingSeconds: action === 'feed' ? quantity(reply.bucket_remain_secs) : undefined,
+                bucketRemainingSeconds: action === 'feed'
+                    ? (after ? quantity(balance(after.bag, plan.bucketId).total) : quantity(reply.bucket_remain_secs))
+                    : undefined,
                 harvestedAnimals: action === 'harvest' ? reply.op_results.filter((entry: any) => entry.kind === 1).length : 0,
                 harvestedGiant: action === 'harvest' && animalsInResults(before.cells.facilities.flatMap((f: any) => f.ranch ? [f.ranch] : []), reply.op_results)
                     .some(animal => animal.mutation?.mutation_type > 0) };

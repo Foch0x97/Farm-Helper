@@ -3,9 +3,14 @@ const test = require('node:test');
 
 const {
     CLASS_STARVATION_MS,
+    FOREGROUND_BURST_CAPACITY,
+    FOREGROUND_REFILL_MS,
     MAX_BUSINESS_IN_FLIGHT,
     MAX_NON_FOREGROUND_BUSINESS_IN_FLIGHT,
+    consumeForegroundToken,
+    createForegroundPacerState,
     describeRequestClassMarker,
+    foregroundPacingWaitMs,
     isClassQueueFull,
     maxQueuedForClass,
     resolveRequestClass,
@@ -139,4 +144,22 @@ test('压力日志标记能区分心跳/ACE 与各业务班次', () => {
     assert.equal(describeRequestClassMarker({ requestClass: 'farm' }), '#');
     assert.equal(describeRequestClassMarker({ requestClass: 'friend' }), '&');
     assert.equal(describeRequestClassMarker({ requestClass: 'background' }), '~');
+});
+
+test('共享非关键令牌桶允许短突发 0ms 放行，前台+后台叠加也严控全局速率且豁免心跳', () => {
+    const state = createForegroundPacerState();
+    const t0 = 10_000;
+    for (let i = 0; i < FOREGROUND_BURST_CAPACITY; i++) {
+        assert.equal(foregroundPacingWaitMs('foreground', state, t0), 0);
+        consumeForegroundToken(state, t0);
+    }
+    // 突发令牌耗尽后，下一条前台或后台业务请求都需要等待一个补充周期，防止叠加超频
+    assert.equal(foregroundPacingWaitMs('foreground', state, t0), FOREGROUND_REFILL_MS);
+    assert.equal(foregroundPacingWaitMs('farm', state, t0), FOREGROUND_REFILL_MS);
+    // 心跳与 ACE（critical）始终豁免，永远 0ms 放行
+    assert.equal(foregroundPacingWaitMs('critical', state, t0), 0);
+    // 经过一个补充周期后重新获得 1 枚令牌，可立即发出
+    assert.equal(foregroundPacingWaitMs('foreground', state, t0 + FOREGROUND_REFILL_MS), 0);
+    consumeForegroundToken(state, t0 + FOREGROUND_REFILL_MS);
+    assert.equal(foregroundPacingWaitMs('foreground', state, t0 + FOREGROUND_REFILL_MS), FOREGROUND_REFILL_MS);
 });

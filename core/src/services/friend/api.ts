@@ -8,6 +8,7 @@ const { types } = require('../../utils/proto');
 const { toLong, toNum, log, logWarn, sleep, randomDelay } = require('../../utils/utils');
 const { getFarmingSkillGiftCount } = require('../dog-skill-gifts');
 const { recordFriendDogFromEnterReply } = require('./pet-cache');
+const { recordFriendProfiles, flushFriendProfileCacheNow } = require('./profile-cache');
 const {
     syncKnownFriendGidsFromRecentVisitors,
     fetchQqFriendsByKnownGids,
@@ -27,7 +28,10 @@ function schedulerRef(): any {
 }
 
 let allFriendsRequests: Partial<Record<'low' | 'normal' | 'sync', Promise<any>>> = {};
-networkEvents.on('disconnected', () => { allFriendsRequests = {}; });
+networkEvents.on('disconnected', () => {
+    allFriendsRequests = {};
+    flushFriendProfileCacheNow();
+});
 
 // ============ 好友 API ============
 async function fetchAllFriends(forceSync: boolean, priority: 'low' | 'normal'): Promise<any> {
@@ -84,6 +88,8 @@ export async function getAllFriends(forceSync: boolean = false, priority: 'low' 
         if (requests !== allFriendsRequests) throw new Error('好友读取中断，账号已断开连接');
         const reply = await fetchAllFriends(forceSync, priority);
         if (requests !== allFriendsRequests) throw new Error('好友读取中断，账号已断开连接');
+        const list = Array.isArray(reply?.game_friends) ? reply.game_friends : (Array.isArray(reply?.friends) ? reply.friends : []);
+        if (list.length) recordFriendProfiles(list);
         return reply;
     })();
     requests[key] = request;

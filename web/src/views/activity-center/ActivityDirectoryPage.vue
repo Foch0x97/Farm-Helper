@@ -1,3 +1,8 @@
+<script lang="ts">
+const SCOPED_DIR_FRESH_MS = 15_000
+const scopedDirectoryCache = new Map<string, { items: any[], clockOffset: number, fetchedAt: number }>()
+</script>
+
 <script setup lang="ts">
 import type { ActivityDirectoryItemDto } from '@/stores/activity-center'
 import { storeToRefs } from 'pinia'
@@ -259,15 +264,30 @@ async function load(force = false) {
   if (isScopedSpace.value) {
     const id = accountId()
     const space = props.space
+    const cacheKey = `${space}:${id}`
     const version = ++directorySequence
-    if (scopedLoadedAccountId.value !== `${space}:${id}`)
-      scopedDirectory.value = []
-    scopedError.value = ''
-    scopedLoading.value = !!id
     if (!id) {
+      scopedDirectory.value = []
       scopedLoadedAccountId.value = ''
+      scopedLoading.value = false
       return false
     }
+    const cached = scopedDirectoryCache.get(cacheKey)
+    if (cached) {
+      scopedDirectory.value = cached.items
+      scopedClockOffset.value = cached.clockOffset
+      scopedLoadedAccountId.value = cacheKey
+      if (!force && Date.now() - cached.fetchedAt < SCOPED_DIR_FRESH_MS) {
+        scopedError.value = ''
+        scopedLoading.value = false
+        return true
+      }
+    }
+    else if (scopedLoadedAccountId.value !== cacheKey) {
+      scopedDirectory.value = []
+    }
+    scopedError.value = ''
+    scopedLoading.value = !cached || force
     const endpoint = space === 'restaurant' ? '/api/activity-center/restaurant-activities' : '/api/activity-center/ranch-activities'
     const fallbackError = space === 'restaurant' ? '读取餐厅活动失败' : '读取牧场活动失败'
     try {
@@ -276,9 +296,12 @@ async function load(force = false) {
         return false
       if (!response.data?.ok)
         throw new Error(response.data?.error || fallbackError)
-      scopedDirectory.value = normalizeActivityDirectory(response.data.data.activities)
-      scopedClockOffset.value = response.data.data.serverTime * 1000 - Date.now()
-      scopedLoadedAccountId.value = `${space}:${id}`
+      const items = normalizeActivityDirectory(response.data.data.activities)
+      const clockOffset = response.data.data.serverTime * 1000 - Date.now()
+      scopedDirectory.value = items
+      scopedClockOffset.value = clockOffset
+      scopedLoadedAccountId.value = cacheKey
+      scopedDirectoryCache.set(cacheKey, { items, clockOffset, fetchedAt: Date.now() })
       return true
     }
     catch (cause: any) {
@@ -296,7 +319,7 @@ async function load(force = false) {
 
 watch([currentAccountId, () => props.space], () => {
   if (isScopedSpace.value)
-    void load(true)
+    void load(false)
 }, { immediate: true })
 onUnmounted(() => directorySequence++)
 function validActivityTime(value: number | null): number | null {

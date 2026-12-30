@@ -192,7 +192,7 @@ function createDataProvider(options: DataProviderOptions) {
         getActivityDirectorySnapshot: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getActivityDirectorySnapshot'),
         getRanchActivityDirectorySnapshot: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRanchActivityDirectorySnapshot'),
         getRestaurantActivityDirectorySnapshot: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantActivityDirectorySnapshot'),
-        getRestaurantPage: (accountRef: string, page = 'overview') => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantPage', page),
+        getRestaurantPage: (accountRef: string, page = 'overview', force = false) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantPage', page, force),
         operateRestaurant: (accountRef: string, action: string, input: unknown = {}) => callWorkerApi(resolveAccountRefId(accountRef), 'operateRestaurant', action, input),
         claimRestaurantEvents: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimRestaurantEvents'),
         getActivityGroupDetail: (accountRef: string, groupId: string, sceneId = 1) => callWorkerApi(resolveAccountRefId(accountRef), 'getActivityGroupDetail', groupId, sceneId),

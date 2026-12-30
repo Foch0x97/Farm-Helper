@@ -9,6 +9,7 @@ const {
     getFriendBlacklist,
     getStealBlacklist,
     getPlantBlacklist,
+    getPlantBlacklistMode,
     getFriendsListCacheTtlSec,
     getBagSeedPriority,
 } = require('../../models/store');
@@ -267,10 +268,11 @@ interface AnalyzeResult {
 
 interface AnalyzeOptions {
     plantBlacklist?: number[] | null;
+    plantBlacklistMode?: 'blacklist' | 'whitelist';
 }
 
 export function analyzeFriendLands(lands: any[], myGid: number, friendName: string = '', options: AnalyzeOptions = {}): AnalyzeResult {
-    const { plantBlacklist = null } = options;
+    const { plantBlacklist = null, plantBlacklistMode = 'blacklist' } = options;
     const result: AnalyzeResult = {
         stealable: [],   // 可偷
         stealableInfo: [],  // 可偷植物信息 { landId, plantId, name }
@@ -308,12 +310,12 @@ export function analyzeFriendLands(lands: any[], myGid: number, friendName: stri
                 const plantCfg: any = getPlantById(plantId);
                 const seedId: number = plantCfg ? toNum(plantCfg.seed_id) : 0;
 
-                // 蔬菜黑名单过滤 - 使用seedId检查
-                if (plantBlacklist && seedId > 0 && plantBlacklist.includes(seedId)) {
-                    // log('好友', `${friendName} 土地#${id}: ${plantName}(${plantId},种子${seedId}) 被蔬菜黑名单过滤跳过`,
-                    //     {
-                    //     module: 'friend', event: '蔬菜黑名单跳过', friendName, landId: id, plantId, seedId, plantName
-                    // });
+                // 偷菜作物名单过滤（黑名单模式：命中跳过；白名单模式：未命中跳过）
+                if (plantBlacklistMode === 'whitelist') {
+                    if (!plantBlacklist || seedId <= 0 || !plantBlacklist.includes(seedId)) {
+                        continue;
+                    }
+                } else if (plantBlacklist && seedId > 0 && plantBlacklist.includes(seedId)) {
                     continue;
                 }
                 result.stealable.push(id);
@@ -547,7 +549,8 @@ export async function getFriendLandsDetail(friendGid: number, propagateErrors: b
         const lands: any[] = enterReply.lands || [];
         const state: any = getUserState();
         const plantBlacklist: number[] = getPlantBlacklist(state.accountId);
-        const analyzed: AnalyzeResult = analyzeFriendLands(lands, state.gid, '', { plantBlacklist });
+        const plantBlacklistMode = getPlantBlacklistMode ? getPlantBlacklistMode(state.accountId) : 'blacklist';
+        const analyzed: AnalyzeResult = analyzeFriendLands(lands, state.gid, '', { plantBlacklist, plantBlacklistMode });
 
         const nowSec: number = getServerTimeSec();
         const landsMap: any = buildLandMap(lands);
@@ -702,7 +705,8 @@ export async function doFriendOperation(friendGid: any, opType: string, propagat
         const lands: any[] = enterReply.lands || [];
         const state: any = getUserState();
         const plantBlacklist: number[] = getPlantBlacklist(state.accountId);
-        const status: AnalyzeResult = analyzeFriendLands(lands, state.gid, '', { plantBlacklist });
+        const plantBlacklistMode = getPlantBlacklistMode ? getPlantBlacklistMode(state.accountId) : 'blacklist';
+        const status: AnalyzeResult = analyzeFriendLands(lands, state.gid, '', { plantBlacklist, plantBlacklistMode });
         let count: number = 0;
 
         if (opType === 'steal') {
@@ -1011,7 +1015,8 @@ export async function visitFriend(
         }
 
         const plantBlacklist: number[] = getPlantBlacklist(accountId);
-        const status: AnalyzeResult = analyzeFriendLands(lands, myGid, name, { plantBlacklist });
+        const plantBlacklistMode = getPlantBlacklistMode ? getPlantBlacklistMode(accountId) : 'blacklist';
+        const status: AnalyzeResult = analyzeFriendLands(lands, myGid, name, { plantBlacklist, plantBlacklistMode });
 
         // 执行操作
         const actions: string[] = [];

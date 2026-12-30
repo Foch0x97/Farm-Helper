@@ -192,6 +192,9 @@ export interface AutomationConfig {
   restaurant_auto_research?: boolean
   restaurant_auto_speed_research?: boolean
   restaurant_auto_study?: boolean
+  restaurant_fast_study?: boolean
+  restaurant_auto_send_flower?: boolean
+  restaurant_flower_friend_gids?: string[]
   restaurant_auto_staff_claim?: boolean
   restaurant_auto_hire?: boolean
   restaurant_auto_trust_check?: boolean

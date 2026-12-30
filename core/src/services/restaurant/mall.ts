@@ -21,18 +21,32 @@ async function getMallList(slotType: number = 8, manualOpen: boolean = false): P
     return types.GetMallListBySlotTypeResponse.decode(replyBody);
 }
 
+function mapMallRewards(items: any[]): Array<{ id: number; name: string; count: number }> {
+    const merged = new Map<number, { id: number; name: string; count: number }>();
+    for (const item of Array.isArray(items) ? items : []) {
+        const id = toNum(item?.id ?? item?.item_id);
+        const count = toNum(item?.count);
+        if (!id || count <= 0) continue;
+        const prev = merged.get(id);
+        if (prev) prev.count += count;
+        else merged.set(id, { id, name: String(cfg.getRestaurantItemName(id, getItemById(id)?.name)), count });
+    }
+    return Array.from(merged.values());
+}
+
 async function purchaseGoods(goodsId: number, count: number = 1): Promise<any> {
     const body = types.PurchaseRequest.encode(types.PurchaseRequest.create({ goods_id: goodsId, count })).finish();
     const { body: replyBody } = await sendMsgAsync('gamepb.mallpb.MallService', 'Purchase', body);
     const reply = types.PurchaseResponse.decode(replyBody);
     if (reply.success !== true) throw new Error('商城未确认购买成功');
-    const rewards = Array.isArray(reply?.reward_items)
-        ? reply.reward_items.map((item: any) => ({ id: toNum(item?.id), count: String(toNum(item?.count)) }))
-        : [];
+    const rewards = mapMallRewards(reply?.reward_items || []);
     if (rewards.length) {
-        recordAccountReceipt(`餐厅 · 商城购买（#${goodsId}）`, rewards);
+        recordAccountReceipt(`餐厅 · 商城购买（#${goodsId}）`, rewards.map((item) => ({ id: item.id, count: String(item.count) })));
     }
-    return reply;
+    const plain = typeof reply?.$type?.toObject === 'function'
+        ? reply.$type.toObject(reply, { longs: Number, enums: Number, defaults: true, arrays: true, objects: true })
+        : reply;
+    return { ...plain, rewards };
 }
 
 function mapMallProduct(g: any, slotType: number, balances: Map<number, number> | null = null) {
@@ -138,14 +152,17 @@ function freeClaimableGoods(reply: any): any[] {
     });
 }
 
-async function claimDailyGift(): Promise<number> {
+async function claimDailyGiftDetailed(): Promise<{ claimed: number; rewards: Array<{ id: number; name: string; count: number }> }> {
     try {
         const reply = await getMallList(8);
         const free = freeClaimableGoods(reply);
         let bought = 0;
+        const collected: Array<{ id: number; name: string; count: number }> = [];
         for (const g of free) {
             try {
-                await purchaseGoods(toNum(g.goods_id), 1);
+                const res = await purchaseGoods(toNum(g.goods_id), 1);
+                if (Array.isArray(res?.rewards) && res.rewards.length) collected.push(...res.rewards);
+                else if (Array.isArray(g?.reward_items)) collected.push(...mapMallRewards(g.reward_items));
                 bought++;
             } catch (error: any) {
                 log('餐厅', `每日礼包领取失败：${g.name || g.goods_id} ${error?.message || error}`, {
@@ -156,32 +173,40 @@ async function claimDailyGift(): Promise<number> {
                 });
             }
         }
+        const rewards = mapMallRewards(collected);
         if (bought > 0) {
-            log('餐厅', `领取餐厅商城每日礼包 ×${bought}`, {
+            const rewardText = rewards.map(r => `${r.name}×${r.count}`).join('、');
+            log('餐厅', `领取餐厅商城每日礼包${rewardText ? ` → ${rewardText}` : ` ×${bought}`}`, {
                 module: 'restaurant',
                 event: 'restaurant_daily_gift',
                 result: 'ok',
                 count: bought,
             });
         }
-        return bought;
+        return { claimed: bought, rewards };
     } catch (error: any) {
         log('餐厅', `读取餐厅商城失败：${error?.message || error}`, {
             module: 'restaurant',
             event: 'restaurant_daily_gift',
             result: 'error',
         });
-        return 0;
+        return { claimed: 0, rewards: [] };
     }
 }
 
-async function claimRestaurantShareGift(force: boolean = false): Promise<number> {
+async function claimDailyGift(): Promise<number> {
+    const res = await claimDailyGiftDetailed();
+    return res.claimed;
+}
+
+async function claimRestaurantShareGiftDetailed(force: boolean = false): Promise<{ claimed: number; rewards: Array<{ id: number; name: string; count: number }> }> {
     const today = getSystemDateKey();
-    if (!force && shareGiftDoneDate === today) return 0;
-    if (!force && Date.now() - shareGiftLastTryAt < 60_000) return 0;
+    if (!force && shareGiftDoneDate === today) return { claimed: 0, rewards: [] };
+    if (!force && Date.now() - shareGiftLastTryAt < 60_000) return { claimed: 0, rewards: [] };
     shareGiftLastTryAt = Date.now();
     let claimed = 0;
     let handled = false;
+    const collected: Array<{ id: number; name: string; count: number }> = [];
     try {
         try {
             await share.reportShareById(204, 3001);
@@ -192,12 +217,13 @@ async function claimRestaurantShareGift(force: boolean = false): Promise<number>
         }
         try {
             const reward = await share.claimShareRewardById(204);
-            const rewards = Array.isArray(reward?.rewards) ? reward.rewards : [];
+            const rewards = mapMallRewards(reward?.rewards || []);
             if (rewards.length) {
+                collected.push(...rewards);
                 claimed += rewards.length;
                 handled = true;
-                recordAccountReceipt('餐厅 · 每日分享奖励', rewards.map((item: any) => ({ id: toNum(item?.id), count: String(toNum(item?.count)) })));
-                log('餐厅', `领取餐厅每日分享奖励 ×${rewards.length}`, { module: 'restaurant', event: 'restaurant_daily_share', result: 'ok' });
+                recordAccountReceipt('餐厅 · 每日分享奖励', rewards.map((item) => ({ id: item.id, count: String(item.count) })));
+                log('餐厅', `领取餐厅每日分享奖励 → ${rewards.map(r => `${r.name}×${r.count}`).join('、')}`, { module: 'restaurant', event: 'restaurant_daily_share', result: 'ok' });
             }
         } catch (error: any) {
             if (String(error?.message || error).includes('1009001')) {
@@ -217,19 +243,27 @@ async function claimRestaurantShareGift(force: boolean = false): Promise<number>
         });
         for (const g of shareGoods) {
             try {
-                await purchaseGoods(toNum(g.goods_id), 1);
+                const res = await purchaseGoods(toNum(g.goods_id), 1);
+                const got = Array.isArray(res?.rewards) && res.rewards.length ? res.rewards : mapMallRewards(g?.reward_items || []);
+                collected.push(...got);
                 claimed++;
-                log('餐厅', `领取餐厅分享礼包：${g.name || g.goods_id}`, { module: 'restaurant', event: 'restaurant_daily_share', result: 'ok', goodsId: toNum(g.goods_id) });
+                const rewardText = got.map((r: any) => `${r.name}×${r.count}`).join('、');
+                log('餐厅', `领取餐厅分享礼包：${g.name || g.goods_id}${rewardText ? ` → ${rewardText}` : ''}`, { module: 'restaurant', event: 'restaurant_daily_share', result: 'ok', goodsId: toNum(g.goods_id) });
             } catch (error: any) {
                 log('餐厅', `分享礼包领取失败：${g.name || g.goods_id} ${error?.message || error}`, { module: 'restaurant', event: 'restaurant_daily_share', result: 'error', goodsId: toNum(g.goods_id) });
             }
         }
         if (claimed > 0 || handled) shareGiftDoneDate = today;
-        return claimed;
+        return { claimed, rewards: mapMallRewards(collected) };
     } catch (error: any) {
         log('餐厅', `餐厅每日分享礼包失败：${error?.message || error}`, { module: 'restaurant', event: 'restaurant_daily_share', result: 'error' });
-        return 0;
+        return { claimed: 0, rewards: [] };
     }
+}
+
+async function claimRestaurantShareGift(force: boolean = false): Promise<number> {
+    const res = await claimRestaurantShareGiftDetailed(force);
+    return res.claimed;
 }
 
 function resetShareGiftState(): void {
@@ -237,4 +271,7 @@ function resetShareGiftState(): void {
     shareGiftLastTryAt = 0;
 }
 
-module.exports = { getMallList, getMallOverview, mapMallProduct, purchaseGoods, freeClaimableGoods, claimDailyGift, claimRestaurantShareGift, resetShareGiftState };
+module.exports = {
+    getMallList, getMallOverview, mapMallProduct, purchaseGoods, freeClaimableGoods,
+    claimDailyGift, claimDailyGiftDetailed, claimRestaurantShareGift, claimRestaurantShareGiftDetailed, resetShareGiftState,
+};

@@ -51,6 +51,8 @@ module.exports = {
     getAutoAcceptHarvestStealSteal: accountConfig.getAutoAcceptHarvestStealSteal,
     getPlantBlacklist: accountConfig.getPlantBlacklist,
     setPlantBlacklist: accountConfig.setPlantBlacklist,
+    getPlantBlacklistMode: accountConfig.getPlantBlacklistMode,
+    setPlantBlacklistMode: accountConfig.setPlantBlacklistMode,
     getDefaultAccountConfig: accountConfig.getDefaultAccountConfig,
 
     getLoginSettings: globalConfig.getLoginSettings,
