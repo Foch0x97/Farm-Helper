@@ -18,7 +18,8 @@
   &nbsp;·&nbsp; <a href="CHANGELOG.md">更新日志</a>
 </p>
 
-![经典农场助手新版农场概览，账号名为测试](docs/images/current/farm-overview.jpg)
+> **在线交互预览**：[https://foch0x97.github.io/Farm-Helper/](https://foch0x97.github.io/Farm-Helper/)
+> 无需部署与登录，浏览器直接体验农场 / 牧场 / 餐厅三空间、2.5D 可视化房间布置、自动控制开关、4 套玻璃材质与深浅色主题，并支持一键切换管理员 / 普通用户视角（内置纯前端匿名演示数据，每次正式版发布后自动更新）。
 
 ## 功能概览
 
