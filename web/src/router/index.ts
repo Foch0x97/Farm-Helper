@@ -1,7 +1,7 @@
 import { useStorage } from '@vueuse/core'
 import axios from 'axios'
 import NProgress from 'nprogress'
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHashHistory, createWebHistory } from 'vue-router'
 import { useAppUpdateStore } from '@/stores/app-update'
 import { allMenuRoutes, legacyFeatureRedirects, legacyManagementRoutes } from './menu'
 import { legacyConfigurationRoute } from './settings-tabs'
@@ -52,7 +52,7 @@ async function ensureTokenValid(): Promise<TokenCheckResult> {
 }
 
 const router = createRouter({
-  history: createWebHistory(import.meta.env.BASE_URL),
+  history: __DEMO_MODE__ ? createWebHashHistory(import.meta.env.BASE_URL) : createWebHistory(import.meta.env.BASE_URL),
   routes: [
     {
       path: '/',
@@ -104,6 +104,9 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to, from) => {
+  if (__DEMO_MODE__ && !adminToken.value) {
+    adminToken.value = localStorage.getItem('admin_token') || 'demo-admin-token'
+  }
   const currentToken = String(adminToken.value || '').trim()
   const isQueryOnlySwitch = Boolean(
     from.name

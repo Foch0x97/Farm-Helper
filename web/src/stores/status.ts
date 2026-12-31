@@ -254,6 +254,14 @@ export const useStatusStore = defineStore('status', () => {
     if (nextAccountId && (accountChanged || (!status.value && !loading.value)))
       void fetchStatus(nextAccountId)
 
+    if (__DEMO_MODE__) {
+      realtimeConnected.value = true
+      realtimeReconnecting.value = false
+      if (nextAccountId)
+        void fetchLogs(nextAccountId)
+      return
+    }
+
     const client = ensureRealtimeSocket()
     client.auth = {
       token: tokenRef.value,

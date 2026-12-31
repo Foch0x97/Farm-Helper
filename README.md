@@ -10,8 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载最新正式版</strong></a>
+  <a href="https://foch0x97.github.io/Farm-Helper/"><strong>在线交互预览</strong></a>
+  &nbsp;·&nbsp; <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载最新正式版</strong></a>
   &nbsp;·&nbsp; <a href="#docker-compose">Docker 部署</a>
+  &nbsp;·&nbsp; <a href="https://hub.docker.com/r/foch0x97/farm-helper">Docker Hub</a>
   &nbsp;·&nbsp; <a href="docs/features.md">功能与截图</a>
   &nbsp;·&nbsp; <a href="CHANGELOG.md">更新日志</a>
 </p>

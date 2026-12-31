@@ -8,6 +8,7 @@
     "prepare:dist": "node ../tools/clean-dist.cjs",
     "dev": "vite",
     "build": "vite build",
+    "build:demo": "vite build --mode demo",
     "build:compressed": "vite build --mode compressed",
     "build:analyze": "vite build --mode analyze",
     "typecheck": "vue-tsc -b",

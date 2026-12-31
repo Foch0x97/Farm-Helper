@@ -14,12 +14,14 @@ const webPackageJson = JSON.parse(readFileSync(new URL('./package.json', import.
 export default defineConfig(({ command, mode }) => {
   const analyzeBuild = mode === 'analyze'
   const compressedBuild = mode === 'compressed'
+  const demoBuild = mode === 'demo' || process.env.VITE_DEMO_MODE === '1'
   const builtAt = Date.now()
   const webBuildId = command === 'build'
     ? `${webPackageJson.version}-${builtAt.toString(36)}-${crypto.randomBytes(4).toString('hex')}`
     : 'dev'
 
   return {
+    base: demoBuild ? (process.env.VITE_BASE_PATH || '/Farm-Helper/') : '/',
     plugins: [
       UnoCSS() as any,
       vue(),
@@ -102,6 +104,7 @@ export default defineConfig(({ command, mode }) => {
     define: {
       __APP_VERSION__: JSON.stringify(webPackageJson.version),
       __WEB_BUILD_ID__: JSON.stringify(webBuildId),
+      __DEMO_MODE__: JSON.stringify(demoBuild),
     },
     resolve: {
       alias: {

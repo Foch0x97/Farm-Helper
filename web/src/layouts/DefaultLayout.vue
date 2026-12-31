@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useMediaQuery, useResizeObserver } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, provide, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, provide, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import MobileBottomNav from '@/components/MobileBottomNav.vue'
 import NotificationCenter from '@/components/NotificationCenter.vue'
@@ -17,6 +17,9 @@ const isDesktop = useMediaQuery('(min-width: 1024px)')
 const route = useRoute()
 const { sidebarOpen, activityDetailOpen } = storeToRefs(appStore)
 const isOrdinaryUser = computed(() => userStore.userInfo?.role === 'user')
+const DemoPreviewBanner = __DEMO_MODE__
+  ? defineAsyncComponent(() => import('@/demo/DemoPreviewBanner.vue'))
+  : null
 
 watch(isOrdinaryUser, (ordinary) => {
   if (!ordinary)
@@ -75,6 +78,7 @@ useResizeObserver(scrollEl, measureHeader)
     <Sidebar />
 
     <main :inert="sidebarOpen && !isDesktop" class="app-main relative h-full min-h-0 min-w-0 flex flex-1 flex-col overflow-hidden">
+      <component :is="DemoPreviewBanner" v-if="DemoPreviewBanner" />
       <a class="skip-content" href="#workspace-content">跳到页面内容</a>
       <div class="app-content min-h-0 flex flex-1 flex-col overflow-hidden" :class="{ 'is-scrolled': scrolled }">
         <div
