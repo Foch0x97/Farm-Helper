@@ -78,6 +78,64 @@ const jobChoices = reactive<Record<string, number>>({})
 const tierChoices = reactive<Record<string, number>>({})
 const dismissTarget = ref<any>(null)
 const resignTarget = ref<any>(null)
+const trustReceiptByJob = reactive<Record<number, any>>({})
+
+// 切换账号或切换页签时清理发起回执，避免展示上一个账号或雇佣记录的过期互动状态
+watch([currentAccountId, activeTab], () => {
+  for (const key of Object.keys(trustReceiptByJob))
+    delete trustReceiptByJob[Number(key)]
+})
+
+function latestTrustCheck(job: any) {
+  const checks = Array.isArray(job?.trust_checks) ? job.trust_checks : []
+  return checks[checks.length - 1] || trustReceiptByJob[Number(job?.employment_id || 0)] || null
+}
+
+function trustCheckStatusText(job: any) {
+  const check = latestTrustCheck(job)
+  if (!check)
+    return ''
+  const nowSec = Math.floor(Date.now() / 1000)
+  if (check.has_unread_result)
+    return '互动有新结果待确认'
+  if (Number(check.receiver_option || 0) > 0)
+    return '对方已回应'
+  if (Number(check.deadline_at || 0) > 0 && Number(check.deadline_at) <= nowSec)
+    return '互动已到截止时间'
+  if (canRespondTrustCheck(job))
+    return '待你回应互动'
+  if (Number(check.sender_option || 0) > 0 && Number(check.receiver_option || 0) === 0)
+    return Number(check.next_action || 0) > 0 ? '已发起互动，等待对方回应' : '互动进行中'
+  return ''
+}
+
+function canRespondTrustCheck(job: any) {
+  const check = latestTrustCheck(job)
+  if (!check || !check.check_id)
+    return false
+  // 仅当由对方发起（sender_option > 0）、尚未回应且未超时且服务端标记需当前方响应时才允许提交回应，避免发起方重复提交
+  const nowSec = Math.floor(Date.now() / 1000)
+  if (Number(check.receiver_option || 0) > 0)
+    return false
+  if (Number(check.deadline_at || 0) > 0 && Number(check.deadline_at) <= nowSec)
+    return false
+  return Number(check.sender_option || 0) > 0 && Number(check.next_action || 0) === 2
+}
+
+async function markTrustCheckViewed(job: any) {
+  const id = String(currentAccountId.value || '')
+  const check = latestTrustCheck(job)
+  if (!id || !job?.employment_id || !check?.check_id)
+    return
+  const res = await restaurantStore.runAction(id, 'trustCheckMarkViewed', {
+    employmentId: Number(job.employment_id),
+    checkId: Number(check.check_id),
+  }, ['staff'])
+  if (res.ok)
+    toast.success('已确认兼职互动结果')
+  else
+    toast.error(res.error || '确认互动结果失败')
+}
 
 function jobName(job: unknown) {
   return JOB_LABELS[Number(job)] || '员工'
@@ -373,9 +431,15 @@ const claimableWageIds = computed(() =>
               </div>
               <p class="rst-muted mt-1">
                 {{ jobName(row.job) }} · 预计薪资 {{ Number(row.expect_wage || 0).toLocaleString('zh-CN') }}
+                <template v-if="trustCheckStatusText(row)">
+                  · {{ trustCheckStatusText(row) }}
+                </template>
               </p>
             </div>
             <div class="rst-actions">
+              <BaseButton v-if="latestTrustCheck(row)?.has_unread_result" variant="secondary" size="sm" :disabled="busy" @click="markTrustCheckViewed(row)">
+                确认互动结果
+              </BaseButton>
               <BaseButton v-if="Number(row.status) === 2" variant="primary" size="sm" :disabled="busy" @click="claimWage([Number(row.employment_id)])">
                 领工资
               </BaseButton>

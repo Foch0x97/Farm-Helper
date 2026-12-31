@@ -29,11 +29,70 @@ export const SYZS_SUBSCRIBE_URL = 'wss://yybadaccessuse.3g.qq.com/syzs/subscribe
 const SCOPE = 'snsapi_login,snsapi_runtime_pcsdk';
 const GUID_REGISTER_TIMEOUT_MS = 15_000;
 
-/** 官方手游助手客户端请求头（2026-12-15 抓包对齐）。 */
-export const SYZS_CLIENT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0 CefView/1.0 (Windows; en-us) SYZSAppClient/6.10.7110.578 Safari/537.36';
+/** 官方手游助手客户端版本与分发渠道号。 */
+export const SYZS_CLIENT_VERSION = '6.10.7110.598';
+export const SYZS_CLIENT_CHANNEL = '1000282146';
+/** 官方手游助手客户端请求头。 */
+export const SYZS_CLIENT_UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0 CefView/1.0 (Windows; en-us) SYZSAppClient/${SYZS_CLIENT_VERSION} Safari/537.36`;
 export const SYZS_QR_REFERER = 'https://pc.syzs.qq.com/';
 export const SYZS_AUTH_REFERER = 'https://open.weixin.qq.com/';
 const BROWSER_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7';
+
+function deriveDeviceBytes(guid: string, label: string, length: number): Buffer {
+    const clean = String(guid || '').trim().toLowerCase();
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for (let counter = 0; total < length; counter++) {
+        const digest = crypto
+            .createHash('sha256')
+            .update(`yyb:gameassist-device:v1:${clean}:${label}:${counter}`)
+            .digest();
+        chunks.push(digest);
+        total += digest.length;
+    }
+    return Buffer.concat(chunks, total).subarray(0, length);
+}
+
+function deriveDeviceHex(guid: string, label: string, chars: number): string {
+    return deriveDeviceBytes(guid, label, Math.ceil(chars / 2)).toString('hex').slice(0, chars);
+}
+
+function deriveDeviceUuid(guid: string, label: string): string {
+    const b = Buffer.from(deriveDeviceBytes(guid, label, 16));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const hex = b.toString('hex');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** 按 guid 确定性派生手游助手官方 .qq.com 设备 Cookie 集合，避免回调 403 / -107 设备校验拒绝。 */
+export function buildGameAssistDeviceCookies(guid: string, qimei36: string): Record<string, string> {
+    const cleanGuid = String(guid || '').trim().toLowerCase();
+    const cleanQimei = String(qimei36 || '').trim().toLowerCase();
+    const out: Record<string, string> = {
+        'yybClient-id': deriveDeviceUuid(cleanGuid, 'client-id'),
+        nutty_uuid: deriveDeviceUuid(cleanGuid, 'nutty-uuid'),
+        pgv_pvid: deriveDeviceHex(cleanGuid, 'pgv-pvid', 16),
+        _qimei_uuid42: deriveDeviceHex(cleanGuid, 'qimei-uuid42', 42),
+        _qimei_fingerprint: deriveDeviceHex(cleanGuid, 'qimei-fp', 32),
+        _qimei_h38: deriveDeviceHex(cleanGuid, 'qimei-h38', 38),
+        appid: OAUTH_APP_ID,
+        login_from: 'platform_login',
+        login_method: 'fast_login',
+        channel: SYZS_CLIENT_CHANNEL,
+        wx_sdk_version: '1.0.0.0',
+        androws_version: SYZS_CLIENT_VERSION,
+    };
+    if (cleanGuid) {
+        out.guid = cleanGuid;
+        out.syzs_guid = cleanGuid;
+        out.pcyyb_guid = cleanGuid;
+    }
+    if (cleanQimei) {
+        out.qimei36 = cleanQimei;
+    }
+    return out;
+}
 
 function cleanCookieValue(value: unknown): string {
     return String(value || '').replace(/[\r\n;]/g, '');
@@ -146,12 +205,7 @@ export const gameassistChannel: ScanChannel = {
                 'Referer': SYZS_QR_REFERER,
                 'Accept': BROWSER_ACCEPT,
             },
-            cookies: {
-                guid,
-                syzs_guid: guid,
-                pcyyb_guid: guid,
-                qimei36,
-            },
+            cookies: buildGameAssistDeviceCookies(guid, qimei36),
             cookieDomain: CALLBACK_HOST,
             keepAlive,
         };
@@ -164,10 +218,13 @@ export const gameassistChannel: ScanChannel = {
         if (!isPcQimei36(qimei36)) {
             qimei36 = await resolveAppstoreQimei(guid, Math.min(timeout, GUID_REGISTER_TIMEOUT_MS), 'gameassist');
         }
-        ctx.jar.set(CALLBACK_HOST, 'guid', guid);
-        ctx.jar.set(CALLBACK_HOST, 'syzs_guid', guid);
-        ctx.jar.set(CALLBACK_HOST, 'pcyyb_guid', guid);
-        ctx.jar.set(CALLBACK_HOST, 'qimei36', qimei36);
+        const deviceCookies = buildGameAssistDeviceCookies(guid, qimei36);
+        const existingCookies = ctx.jar.entries(CALLBACK_HOST);
+        for (const [name, value] of Object.entries(deviceCookies)) {
+            if (!existingCookies.has(name) || name === 'guid' || name === 'syzs_guid' || name === 'pcyyb_guid' || name === 'qimei36') {
+                ctx.jar.set(CALLBACK_HOST, name, value);
+            }
+        }
 
         const params = new URLSearchParams({
             login_type: 'wx',
@@ -180,12 +237,15 @@ export const gameassistChannel: ScanChannel = {
             'User-Agent': SYZS_CLIENT_UA,
             'Referer': SYZS_AUTH_REFERER,
             'Accept': BROWSER_ACCEPT,
-            'Accept-Language': 'zh-CN,zh;q=0.9',
+            'Accept-Language': 'en-US,en;q=0.9',
             'Upgrade-Insecure-Requests': '1',
-            'Sec-Fetch-Dest': 'document',
+            'Sec-Ch-Ua': '"Not(A:Brand";v="8", "Chromium";v="144"',
+            'Sec-Ch-Ua-Mobile': '?0',
+            'Sec-Ch-Ua-Platform': '"Windows"',
+            'Sec-Fetch-Dest': 'iframe',
             'Sec-Fetch-Mode': 'navigate',
-            'Sec-Fetch-Site': 'cross-site',
-            'Sec-Fetch-User': '?1',
+            'Sec-Fetch-Site': 'same-site',
+            'Priority': 'u=0, i',
         };
 
         // 回调前确保手游助手 /syzs/subscribe 订阅连接在线；若扫码期间断链则即时重连并在回调后关闭。

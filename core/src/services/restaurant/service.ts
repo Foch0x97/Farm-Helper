@@ -15,6 +15,48 @@ const tasksService = require('./tasks');
 const mallService = require('./mall');
 
 let lastRestaurantFriendsCount: number | null = null;
+const lastOfflineSettlementByAccount = new Map<string, any>();
+
+function currentOfflineSettlementKey(): string {
+    const gid = String(getUserState?.()?.gid || '').trim();
+    const envId = String(process.env.FARM_ACCOUNT_ID || '').trim();
+    if (gid && gid !== '0' && envId) return `${envId}:${gid}`;
+    if (gid && gid !== '0') return `gid:${gid}`;
+    if (envId) return `account:${envId}`;
+    return 'default';
+}
+
+function mapOfflineSettlement(raw: any): any {
+    if (!raw || typeof raw !== 'object') return null;
+    const offlineSeconds = toNum(raw.offline_seconds);
+    const startedAtMs = toNum(raw.started_at_ms);
+    const mainSoldCount = toNum(raw.main_sold_count);
+    const sideSoldCount = toNum(raw.side_sold_count);
+    const coin = toNum(raw.coin);
+    const exp = toNum(raw.exp);
+    if (offlineSeconds <= 0 && mainSoldCount <= 0 && sideSoldCount <= 0 && coin <= 0 && exp <= 0) {
+        return null;
+    }
+    return {
+        offlineSeconds,
+        startedAtMs,
+        mainSoldCount,
+        sideSoldCount,
+        coin,
+        exp,
+    };
+}
+
+function rememberOfflineSettlement(raw: any): any {
+    const key = currentOfflineSettlementKey();
+    const mapped = mapOfflineSettlement(raw);
+    if (mapped) {
+        const entry = { ...mapped, settledAtMs: Date.now() };
+        lastOfflineSettlementByAccount.set(key, entry);
+        return entry;
+    }
+    return lastOfflineSettlementByAccount.get(key) || null;
+}
 let cachedDiamondBalance: { value: number; fetchedAt: number } | null = null;
 const DIAMOND_CACHE_TTL_MS = 30_000;
 const READ_CACHE_TTL_MS = 10_000;
@@ -271,9 +313,17 @@ function recipeList(overview: any): any[] {
     return entries.map((row: any) => row).filter(Boolean);
 }
 
-function decorateDish(row: any, progress?: any) {
+function decorateDish(row: any, progress?: any, restaurantLevel = 0) {
     const idle = cfg.getRestaurantDish(toNum(row?.dish_id));
-    const state = progress ? toNum(progress.recipe_state) : 0;
+    const isSide = idle?.dish_type === '配餐';
+    const requiredLevel = toNum(String(idle?.cond || '').match(/餐厅等级\s*[:：]\s*(\d+)/)?.[1] || 0);
+    // 配餐不通过试配/研发解锁，服务端 recipe_state 恒为 0；按餐厅等级换算为 2(已解锁) / 3(等级不足)
+    const levelUnlocked = isSide
+        ? (restaurantLevel > 0 ? (requiredLevel <= 0 || restaurantLevel >= requiredLevel) : false)
+        : undefined;
+    const state = isSide
+        ? (levelUnlocked ? 2 : 3)
+        : (progress ? toNum(progress.recipe_state) : 0);
     return {
         dishId: toNum(row?.dish_id),
         name: idle?.name || `菜品 #${toNum(row?.dish_id)}`,
@@ -284,6 +334,8 @@ function decorateDish(row: any, progress?: any) {
         diningTime: toNum(idle?.dining_time),
         cookTime: toNum(idle?.cook_time),
         cond: idle?.cond || '',
+        requiredLevel,
+        ...(levelUnlocked !== undefined ? { levelUnlocked } : {}),
         buyPrice: idle?.buy_price || '',
         sellPrice: idle?.sell_price || '',
         researchCost: idle?.research_cost || '',
@@ -305,10 +357,10 @@ function decorateDish(row: any, progress?: any) {
     };
 }
 
-function dishCatalog(overview: any) {
+function dishCatalog(overview: any, restaurantLevel = 0) {
     const progressMap = new Map<number, any>();
     for (const p of recipeList(overview)) progressMap.set(toNum(p.dish_id), p);
-    return cfg.dishes.map((row: any) => decorateDish(row, progressMap.get(toNum(row.dish_id))));
+    return cfg.dishes.map((row: any) => decorateDish(row, progressMap.get(toNum(row.dish_id)), restaurantLevel));
 }
 
 function isRestaurantCreated(restaurant: any): boolean {
@@ -336,6 +388,7 @@ async function getRecipesData(sceneRestaurant?: any, useCache = false): Promise<
     }
     const overview = (useCache ? getFreshCache('recipe') : undefined) || await getRecipeRaw();
     setFreshCache('recipe', overview);
+    const restaurantLevel = toNum(restaurant?.profile?.level);
     return {
         exists: true,
         overview: plain('RecipeProgressOverview', overview),
@@ -344,7 +397,7 @@ async function getRecipesData(sceneRestaurant?: any, useCache = false): Promise<
         cuisine: cfg.getRestaurantCuisine(toNum(overview?.cuisine_id)) || null,
         cuisineChangesUsed: toNum(overview?.cuisine_changes_used),
         settings: overview?.settings || null,
-        dishes: dishCatalog(overview),
+        dishes: dishCatalog(overview, restaurantLevel),
         cuisines: cfg.cuisines,
         roles: cfg.roles,
     };
@@ -603,8 +656,17 @@ async function getStudyData(sceneRestaurant?: any): Promise<any> {
                 canCleanTrash: !!friend.restaurant.social?.can_clean_trash,
             } : null,
         })).filter((friend: any) => friend.restaurant),
-        dishes: dishCatalog(overview),
+        dishes: dishCatalog(overview, toNum(restaurant?.profile?.level)),
     };
+}
+
+function mapRewardList(items: any): any[] {
+    return list(items).map((x: any) => ({
+        id: toNum(x.id),
+        count: toNum(x.count),
+        name: getItemById(toNum(x.id))?.name || `物品 #${toNum(x.id)}`,
+        image: getItemImageById(toNum(x.id)) || '',
+    }));
 }
 
 function mapGrowthFundTier(tier: any, context: { groupId?: number; groupUnlocked?: boolean; fundUnlocked?: boolean } = {}): any {
@@ -612,18 +674,8 @@ function mapGrowthFundTier(tier: any, context: { groupId?: number; groupUnlocked
     const state = toNum(tier?.state);
     const freeClaimed = !!tier?.free_claimed;
     const premiumClaimed = !!(tier?.premium_claimed ?? tier?.paid_claimed);
-    const freeRewards = list(tier?.free_rewards || tier?.free_reward).map((x: any) => ({
-        id: toNum(x.id),
-        count: toNum(x.count),
-        name: getItemById(toNum(x.id))?.name || `物品 #${toNum(x.id)}`,
-        image: getItemImageById(toNum(x.id)) || '',
-    }));
-    const rewards = list(tier?.reward).map((x: any) => ({
-        id: toNum(x.id),
-        count: toNum(x.count),
-        name: getItemById(toNum(x.id))?.name || `物品 #${toNum(x.id)}`,
-        image: getItemImageById(toNum(x.id)) || '',
-    }));
+    const freeRewards = mapRewardList(tier?.free_rewards || tier?.free_reward);
+    const rewards = mapRewardList(tier?.reward);
     const conditions = list(tier?.conditions).map((cond: any) => ({
         type: String(cond?.type || ''),
         current: toNum(cond?.current_value),
@@ -637,7 +689,6 @@ function mapGrowthFundTier(tier: any, context: { groupId?: number; groupUnlocked
     const hasFreeAvailable = freeRewards.length > 0 && !freeClaimed;
     const paidUnlocked = context.groupUnlocked !== undefined ? context.groupUnlocked : !!context.fundUnlocked;
     const hasPaidAvailable = rewards.length > 0 && paidUnlocked && !premiumClaimed;
-    // 优先采用服务端显式 claimable 标记；未提供时结合达到状态与免费/付费解锁情况判断，避免已领完免费档但未买进阶时误判可领
     const serverExplicitClaimable = typeof tier?.claimable === 'boolean' ? tier.claimable : null;
     const claimable = serverExplicitClaimable !== null
         ? serverExplicitClaimable
@@ -648,13 +699,100 @@ function mapGrowthFundTier(tier: any, context: { groupId?: number; groupUnlocked
         groupUnlocked: paidUnlocked,
         state,
         claimable,
+        freeCanClaim: claimable && hasFreeAvailable,
+        paidCanClaim: claimable && hasPaidAvailable,
         reached,
         freeClaimed,
         premiumClaimed,
         conditions,
+        threshold: conditions[0]?.target || 0,
         freeRewards,
         rewards,
     };
+}
+
+function mapGrowthTrackTier(tier: any, context: { groupId: number; groupUnlocked?: boolean; fundUnlocked?: boolean }): any {
+    const groupId = toNum(tier?.group_id) || toNum(context.groupId);
+    const freeTrack = groupId === 1 || groupId === 0;
+    const state = toNum(tier?.state);
+    const freeClaimed = !!tier?.free_claimed;
+    const paidClaimed = !!(tier?.premium_claimed ?? tier?.paid_claimed);
+    const rewardField = mapRewardList(tier?.reward);
+    const freeRewardField = mapRewardList(tier?.free_rewards || tier?.free_reward);
+    // 官方双轨结构：group 1(免费) 与 group 2(进阶) 均以 reward(3) 承载该轨道奖励，免费轨仅在 reward 为空时兼容旧字段 free_reward
+    const trackRewards = rewardField.length ? rewardField : (freeTrack ? freeRewardField : []);
+    const claimed = freeTrack ? (freeClaimed || paidClaimed) : paidClaimed;
+    const conditions = list(tier?.conditions).map((cond: any) => ({
+        type: String(cond?.type || ''),
+        current: toNum(cond?.current_value),
+        target: toNum(cond?.target_value),
+        reached: !!cond?.reached,
+    }));
+    const reached = !!tier?.reached
+        || state === 2
+        || state === 3
+        || (conditions.length > 0 && conditions.every((c: any) => c.reached));
+    const paidUnlocked = context.groupUnlocked !== undefined ? context.groupUnlocked : !!context.fundUnlocked;
+    const groupLocked = !freeTrack && !paidUnlocked;
+    const canClaim = !groupLocked && reached && trackRewards.length > 0 && !claimed;
+    return {
+        tierId: toNum(tier?.tier_id),
+        groupId,
+        track: freeTrack ? 'free' : 'paid',
+        groupUnlocked: freeTrack ? true : paidUnlocked,
+        state,
+        reached,
+        freeClaimed,
+        premiumClaimed: paidClaimed,
+        claimed,
+        trackRewards,
+        freeRewards: freeTrack ? trackRewards : [],
+        rewards: freeTrack ? [] : trackRewards,
+        claimable: canClaim,
+        freeCanClaim: freeTrack && canClaim,
+        paidCanClaim: !freeTrack && canClaim,
+        conditions,
+        threshold: conditions[0]?.target || 0,
+    };
+}
+
+function mergeGrowthTrackTiers(entries: any[]): any[] {
+    const lanes = new Map<number, { free?: any; paid?: any }>();
+    for (const entry of entries) {
+        const tierId = toNum(entry?.tierId);
+        if (!tierId) continue;
+        const pair = lanes.get(tierId) || {};
+        if (entry.track === 'paid') {
+            if (!pair.paid) pair.paid = entry;
+        } else if (!pair.free) {
+            pair.free = entry;
+        }
+        lanes.set(tierId, pair);
+    }
+    return Array.from(lanes.entries()).map(([tierId, pair]) => {
+        const free = pair.free;
+        const paid = pair.paid;
+        const ref = free || paid;
+        const freeCanClaim = !!free?.claimable;
+        const paidCanClaim = !!paid?.claimable;
+        const claimable = freeCanClaim || paidCanClaim;
+        return {
+            tierId,
+            groupId: free?.groupId ?? paid?.groupId ?? 0,
+            groupUnlocked: paid ? !!paid.groupUnlocked : !!free?.groupUnlocked,
+            state: ref?.state ?? 0,
+            reached: !!(free?.reached || paid?.reached),
+            freeClaimed: !!free?.claimed,
+            premiumClaimed: !!paid?.claimed,
+            freeRewards: free?.trackRewards || [],
+            rewards: paid?.trackRewards || [],
+            freeCanClaim,
+            paidCanClaim,
+            claimable,
+            conditions: ref?.conditions || [],
+            threshold: ref?.threshold || 0,
+        };
+    }).sort((a: any, b: any) => a.tierId - b.tierId);
 }
 
 function growthFundsFromReply(reply: any): any[] {
@@ -674,20 +812,23 @@ function growthFundsFromReply(reply: any): any[] {
                 level: toNum(g?.level),
                 hasClaimable: !!g?.has_claimable_reward,
                 tiers: list(g?.tiers)
-                    .map((tier: any) => mapGrowthFundTier(tier, { groupId: gid, groupUnlocked: unlocked, fundUnlocked }))
+                    .map((tier: any) => mapGrowthTrackTier(tier, { groupId: gid, groupUnlocked: unlocked, fundUnlocked }))
                     .sort((a: any, b: any) => a.tierId - b.tierId),
             };
         });
-        const topTiers = list(fund.tiers).map((tier: any) => {
+        const trackTiers = groups.flatMap((g: any) => g.tiers);
+        const legacyTiers = list(fund.tiers).map((tier: any) => {
             const gid = toNum(tier?.group_id);
             return mapGrowthFundTier(tier, {
                 groupId: gid,
                 groupUnlocked: groupUnlockedById.has(gid) ? groupUnlockedById.get(gid) : undefined,
                 fundUnlocked,
             });
-        });
-        const tiers = (topTiers.length ? topTiers : groups.flatMap((g: any) => g.tiers))
-            .sort((a: any, b: any) => a.groupId - b.groupId || a.tierId - b.tierId);
+        }).sort((a: any, b: any) => a.groupId - b.groupId || a.tierId - b.tierId);
+        // 优先使用官方 groups 双轨映射，仅在服务端未返回 groups 档位时回退顶层 legacy tiers
+        const tiers = trackTiers.length ? mergeGrowthTrackTiers(trackTiers) : legacyTiers;
+        const freeGroup = groups.find((g: any) => g.groupId === 1) || groups[0];
+        const paidUnlocked = groups.some((g: any) => g.groupId !== 1 && g.groupId !== 0 && g.unlocked);
         const scoreItemId = toNum(fund.score_item_id);
         return {
             id: toNum(content.activity_id),
@@ -695,8 +836,8 @@ function growthFundsFromReply(reply: any): any[] {
             name: String(content.name || '') || '爆单计划',
             beginTime: toNum(content.begin_time),
             endTime: toNum(content.end_time),
-            unlocked: fundUnlocked,
-            level: toNum(fund.level),
+            unlocked: fundUnlocked || paidUnlocked,
+            level: freeGroup?.level || toNum(fund.level) || groups.find((g: any) => g.level > 0)?.level || 0,
             score: toNum(fund.score),
             scoreItemId,
             scoreItemName: scoreItemId ? (getItemById(scoreItemId)?.name || '') : '',
@@ -1003,6 +1144,7 @@ async function getOverviewData(sceneRestaurant?: any): Promise<any> {
     const profile = restaurant.profile || {};
     const level = toNum(profile.level);
     const r = plain('Restaurant', restaurant);
+    const offlineSettlement = rememberOfflineSettlement(r?.offline_settlement || restaurant?.offline_settlement);
     const friendsCount = lastRestaurantFriendsCount !== null
         ? lastRestaurantFriendsCount
         : profileCache.getCachedFriendGids().length;
@@ -1011,6 +1153,7 @@ async function getOverviewData(sceneRestaurant?: any): Promise<any> {
         status: toNum(restaurant.status),
         serverTime: getServerTimeSec(),
         restaurant: r,
+        offlineSettlement,
         currencies,
         profile: {
             name: String(profile.name || ''),
@@ -1029,7 +1172,7 @@ async function getOverviewData(sceneRestaurant?: any): Promise<any> {
             cuisineId: toNum(recipe.cuisine_id),
             cuisineName: cfg.getRestaurantCuisine(toNum(recipe.cuisine_id))?.name || '',
             research: recipeList(recipe),
-            dishes: dishCatalog(recipe),
+            dishes: dishCatalog(recipe, level),
         } : null,
         employ: employ ? plain('GetEmployOverviewResponse', employ) : null,
         study: study ? enrichStudyRecords(plain('GetStudyDispatchesReply', study).records || [], [], recipe) : [],
@@ -1042,7 +1185,7 @@ async function getOverviewData(sceneRestaurant?: any): Promise<any> {
         freeDailyGiftsCount,
         usableItemsCount: usableItems.reduce((sum: number, item: any) => sum + toNum(item.count), 0),
         friendsCount,
-        dishes: dishCatalog(recipe || { recipes: {} }),
+        dishes: dishCatalog(recipe || { recipes: {} }, level),
         staffs: r?.staffs || [],
         roles: cfg.roles,
     };
@@ -1148,5 +1291,5 @@ module.exports = {
     getRestaurantRaw, getRecipeRaw, getEmployRaw, getStudyRaw, getStaffCandidatesRaw,
     getBuilderRaw, getActivityTaskEvents, getFriendsRaw, getFriendsPlain,
     getOverviewData, getRecipesData, getStaffData, getBuildData, getStudyData, getEventsData, getRestaurantBagData, getRestaurantItemBalance, readRestaurantCurrencies, getUsableItems, getPage, getGrowthFundEvents, getInviteGiftEvents,
-    flattenActivityGroups, taskEventsFromReply, growthFundsFromReply, decorateDish, recipeList, plain, list, ms, toNum, cfg, errText,
+    flattenActivityGroups, taskEventsFromReply, growthFundsFromReply, mapOfflineSettlement, decorateDish, recipeList, plain, list, ms, toNum, cfg, errText,
 };

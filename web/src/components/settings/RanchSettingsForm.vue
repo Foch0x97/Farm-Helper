@@ -7,6 +7,7 @@ import AutomationSettingsForm from '@/components/settings/AutomationSettingsForm
 import StrategySettingsCard from '@/components/settings/StrategySettingsCard.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
+import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import QuietHoursFields from '@/components/ui/QuietHoursFields.vue'
@@ -32,6 +33,11 @@ const strategyKeys = new Set([
   'ranch_shed_cub_priority',
   'ranch_coop_rotation',
   'ranch_shed_rotation',
+  'ranch_lab_plan',
+  'ranch_lab_animals',
+  'ranch_lab_animal',
+  'ranch_lab_allow_coupon',
+  'ranch_lab_coupon_limit',
   'ranch_check_min_seconds',
   'ranch_check_max_seconds',
   'ranch_friend_check_min_seconds',
@@ -43,6 +49,35 @@ const strategyKeys = new Set([
   'ranch_stocking_delay_seconds',
   'ranch_steal_delay_seconds',
 ])
+
+const labPlanOptions = [
+  { label: '补全极曜图鉴（优先最低成色与最大缺口）', value: 'illustrated' },
+  { label: '固定培育一种闪耀动物', value: 'fixed' },
+]
+
+const labAnimalChoices = [
+  { value: 60002, label: '鸭（3 级）' },
+  { value: 60003, label: '鹅（9 级）' },
+  { value: 60004, label: '兔子（11 级）' },
+  { value: 60005, label: '火鸡（14 级）' },
+]
+
+const labFixedAnimalOptions = [
+  { value: 0, label: '请选择目标闪耀动物' },
+  ...labAnimalChoices,
+]
+
+function toggleLabAnimal(animalId: number) {
+  const cur: number[] = Array.isArray(model.value?.automation?.ranch_lab_animals)
+    ? [...model.value.automation.ranch_lab_animals]
+    : []
+  const idx = cur.indexOf(animalId)
+  if (idx >= 0)
+    cur.splice(idx, 1)
+  else
+    cur.push(animalId)
+  model.value.automation.ranch_lab_animals = cur.sort((a, b) => a - b)
+}
 
 const patrolFields = [
   { key: 'ranch_check_min_seconds', label: '巡查最小（秒）' },
@@ -266,6 +301,59 @@ async function confirmSaveAll() {
           </template>
         </AutomationSettingsForm>
         <template v-if="props.panel === 'strategy'">
+          <StrategySettingsCard title="闪耀培育与极曜图鉴方案" icon="i-carbon-chemistry" tone="violet">
+            <div class="flex flex-col gap-3">
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <BaseSelect
+                  v-model="model.automation.ranch_lab_plan"
+                  label="培育方案"
+                  :options="labPlanOptions"
+                />
+                <BaseSelect
+                  v-if="model.automation.ranch_lab_plan === 'fixed'"
+                  v-model="model.automation.ranch_lab_animal"
+                  label="固定培育动物"
+                  :options="labFixedAnimalOptions"
+                />
+                <div v-else class="flex flex-col gap-1.5">
+                  <span class="text-xs font-medium text-[var(--ui-ink)]">参与补图鉴的闪耀动物（不选表示全部）</span>
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      v-for="opt in labAnimalChoices"
+                      :key="opt.value"
+                      type="button"
+                      class="ranch-lab-chip"
+                      :class="{ 'is-selected': (model.automation.ranch_lab_animals || []).includes(opt.value) }"
+                      @click="toggleLabAnimal(opt.value)"
+                    >
+                      {{ opt.label }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+                <div class="ranch-compact-switch">
+                  <BaseSwitch
+                    v-model="model.automation.ranch_lab_allow_coupon"
+                    label="松果用完后允许使用点券培育"
+                  />
+                </div>
+                <BaseInput
+                  v-model.number="model.automation.ranch_lab_coupon_limit"
+                  label="每周点券培育次数上限（0–3）"
+                  type="number"
+                  min="0"
+                  max="3"
+                  step="1"
+                  :disabled="!model.automation.ranch_lab_allow_coupon"
+                />
+              </div>
+              <p class="m-0 text-xs text-[var(--ui-muted)]">
+                配合「自动控制 → 自动培育闪耀幼崽」生效；补图鉴模式会自动跳过已全部五色极曜的动物，并在本周可用次数用完后暂停至下次刷新。
+              </p>
+            </div>
+          </StrategySettingsCard>
+
           <div class="ranch-strategy-pair">
             <StrategySettingsCard title="巡查间隔" icon="i-carbon-time" tone="blue">
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -359,6 +447,25 @@ async function confirmSaveAll() {
   flex-direction: row;
   justify-content: flex-start;
   gap: 10px;
+}
+
+.ranch-lab-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.ranch-lab-chip.is-selected {
+  border-color: var(--ui-primary);
+  background: var(--ui-primary-soft, rgba(16, 185, 129, 0.14));
+  color: var(--ui-primary);
+  font-weight: 600;
 }
 
 @media (max-width: 639px) {

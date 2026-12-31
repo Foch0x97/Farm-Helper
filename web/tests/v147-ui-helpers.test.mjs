@@ -78,6 +78,9 @@ test('RestaurantSettingsForm persists every restaurant automation toggle without
   const requiredKeys = [
     'restaurant_auto_orders',
     'restaurant_auto_restock',
+    'restaurant_auto_clean_trash',
+    'restaurant_auto_shelf',
+    'restaurant_auto_recycle',
     'restaurant_auto_tasks',
     'restaurant_auto_daily_gift',
     'restaurant_auto_share',
@@ -87,6 +90,9 @@ test('RestaurantSettingsForm persists every restaurant automation toggle without
     'restaurant_fast_study',
     'restaurant_auto_send_flower',
     'restaurant_flower_friend_gids',
+    'restaurant_auto_buy_takeout',
+    'restaurant_auto_buy_takeout_diamond',
+    'restaurant_auto_buy_takeout_voucher',
     'restaurant_auto_use_takeout',
     'restaurant_auto_research',
     'restaurant_auto_speed_research',
@@ -95,6 +101,12 @@ test('RestaurantSettingsForm persists every restaurant automation toggle without
     'restaurant_auto_hire',
     'restaurant_auto_build',
     'restaurant_auto_skin',
+    'restaurant_dish_strategy',
+    'restaurant_shelf_slot_mode',
+    'restaurant_coin_budget_enabled',
+    'restaurant_coin_daily_limit',
+    'restaurant_coin_reserve',
+    'restaurant_auto_buy_takeout_count',
   ]
   for (const key of requiredKeys) {
     assert.ok(formSrc.includes(`'${key}'`), `RestaurantSettingsForm.vue missing automationKeys entry: ${key}`)

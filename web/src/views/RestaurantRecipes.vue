@@ -150,8 +150,14 @@ const stateTabs = [
   { key: '3', label: '待解锁' },
 ] as const
 
-function stateLabel(state: number) {
-  return ['未解锁', '可研发', '已掌握', '等级不足', '研发中'][state] || '未知'
+function stateLabel(dish: any) {
+  if (dish && typeof dish === 'object') {
+    if (dish.levelUnlocked !== undefined)
+      return dish.levelUnlocked ? '已解锁' : '等级不足'
+    const state = Number(dish.recipeState)
+    return ['未解锁', '可研发', '已掌握', '等级不足', '研发中'][state] || '未知'
+  }
+  return ['未解锁', '可研发', '已掌握', '等级不足', '研发中'][Number(dish)] || '未知'
 }
 
 function stateTone(state: number) {
@@ -331,7 +337,7 @@ async function confirmSwitchCuisine() {
               <div class="rst-dish-card__title-row">
                 <strong class="truncate">{{ dish.name }}</strong>
                 <span class="rst-state" :class="stateTone(Number(dish.recipeState))">
-                  {{ stateLabel(Number(dish.recipeState)) }}
+                  {{ stateLabel(dish) }}
                 </span>
               </div>
               <p class="rst-muted">

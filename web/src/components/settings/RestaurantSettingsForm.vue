@@ -8,6 +8,7 @@ import SettingsSaveBar from '@/components/settings/SettingsSaveBar.vue'
 import StrategySettingsCard from '@/components/settings/StrategySettingsCard.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
+import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import QuietHoursFields from '@/components/ui/QuietHoursFields.vue'
@@ -33,7 +34,35 @@ const strategyKeys = new Set([
   'restaurant_action_delay_seconds',
   'restaurant_study_delay_seconds',
   'restaurant_restock_threshold_percent',
+  'restaurant_dish_strategy',
+  'restaurant_fallback_strategy',
+  'restaurant_main_dish',
+  'restaurant_side_dish',
+  'restaurant_allow_stock_loss',
+  'restaurant_shelf_slot_mode',
+  'restaurant_coin_budget_enabled',
+  'restaurant_coin_daily_limit',
+  'restaurant_coin_reserve',
+  'restaurant_auto_buy_takeout_count',
 ])
+
+const dishStrategyOptions = [
+  { label: '收益优先（净利润最高）', value: 'profit' },
+  { label: '经验优先（单份经验最高）', value: 'exp' },
+  { label: '等级优先（解锁等级最高）', value: 'level' },
+  { label: '指定菜品优先', value: 'preferred' },
+]
+
+const fallbackStrategyOptions = [
+  { label: '收益优先', value: 'profit' },
+  { label: '经验优先', value: 'exp' },
+  { label: '等级优先', value: 'level' },
+]
+
+const shelfSlotModeOptions = [
+  { label: '填满所有已解锁槽位（默认）', value: 'all' },
+  { label: '仅维护 1 号最优槽位（其余空槽留空）', value: 'single_best' },
+]
 
 const patrolFields = [
   { key: 'restaurant_check_min_seconds', label: '巡查最小（秒）' },
@@ -45,6 +74,9 @@ const patrolFields = [
 const automationKeys = new Set([
   'restaurant_auto_orders',
   'restaurant_auto_restock',
+  'restaurant_auto_clean_trash',
+  'restaurant_auto_shelf',
+  'restaurant_auto_recycle',
   'restaurant_auto_tasks',
   'restaurant_auto_daily_gift',
   'restaurant_auto_share',
@@ -54,6 +86,9 @@ const automationKeys = new Set([
   'restaurant_fast_study',
   'restaurant_auto_send_flower',
   'restaurant_flower_friend_gids',
+  'restaurant_auto_buy_takeout',
+  'restaurant_auto_buy_takeout_diamond',
+  'restaurant_auto_buy_takeout_voucher',
   'restaurant_auto_use_takeout',
   'restaurant_auto_research',
   'restaurant_auto_speed_research',
@@ -67,6 +102,15 @@ const automationKeys = new Set([
 const DEFAULTS: Record<string, boolean | number | string | string[]> = {
   restaurant_auto_orders: true,
   restaurant_auto_restock: true,
+  restaurant_auto_clean_trash: true,
+  restaurant_auto_shelf: false,
+  restaurant_auto_recycle: false,
+  restaurant_dish_strategy: 'profit',
+  restaurant_fallback_strategy: 'profit',
+  restaurant_main_dish: 0,
+  restaurant_side_dish: 0,
+  restaurant_allow_stock_loss: false,
+  restaurant_shelf_slot_mode: 'all',
   restaurant_auto_tasks: true,
   restaurant_auto_daily_gift: true,
   restaurant_auto_share: true,
@@ -78,6 +122,10 @@ const DEFAULTS: Record<string, boolean | number | string | string[]> = {
   restaurant_fast_study: false,
   restaurant_auto_send_flower: false,
   restaurant_flower_friend_gids: [],
+  restaurant_auto_buy_takeout: false,
+  restaurant_auto_buy_takeout_diamond: false,
+  restaurant_auto_buy_takeout_voucher: true,
+  restaurant_auto_buy_takeout_count: 1,
   restaurant_auto_use_takeout: false,
   restaurant_auto_research: false,
   restaurant_auto_speed_research: false,
@@ -97,6 +145,9 @@ const DEFAULTS: Record<string, boolean | number | string | string[]> = {
   restaurant_action_delay_seconds: 0,
   restaurant_study_delay_seconds: 0,
   restaurant_restock_threshold_percent: 20,
+  restaurant_coin_budget_enabled: false,
+  restaurant_coin_daily_limit: 0,
+  restaurant_coin_reserve: 0,
 }
 
 const accountStore = useAccountStore()
@@ -161,6 +212,17 @@ function buildPatch() {
     }
     else if (key === 'restaurant_restock_threshold_percent') {
       out[key] = clampInt(auto[key], 1, 100, 20)
+    }
+    else if (key === 'restaurant_auto_buy_takeout_count') {
+      out[key] = clampInt(auto[key], 1, 20, 1)
+    }
+    else if (key === 'restaurant_coin_daily_limit' || key === 'restaurant_coin_reserve'
+      || key === 'restaurant_main_dish' || key === 'restaurant_side_dish') {
+      const n = Number(auto[key])
+      out[key] = Number.isFinite(n) && n >= 0 ? Math.trunc(n) : 0
+    }
+    else if (key === 'restaurant_dish_strategy' || key === 'restaurant_fallback_strategy' || key === 'restaurant_shelf_slot_mode') {
+      out[key] = String(auto[key] || DEFAULTS[key])
     }
     else if (key === 'restaurant_quiet_start' || key === 'restaurant_quiet_end') {
       out[key] = String(auto[key] || (key === 'restaurant_quiet_start' ? '01:00' : '07:30'))
@@ -283,6 +345,95 @@ async function confirmSaveAll() {
 
       <template v-else>
         <template v-if="props.panel === 'strategy'">
+          <div class="rst-strategy-pair">
+            <StrategySettingsCard title="上架与换菜策略" icon="i-carbon-restaurant" tone="green">
+              <div class="flex flex-col gap-3">
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <BaseSelect
+                    v-model="model.automation.restaurant_dish_strategy"
+                    label="自动选菜策略"
+                    :options="dishStrategyOptions"
+                  />
+                  <BaseSelect
+                    v-model="model.automation.restaurant_shelf_slot_mode"
+                    label="餐槽填充模式"
+                    :options="shelfSlotModeOptions"
+                  />
+                </div>
+                <div v-if="model.automation.restaurant_dish_strategy === 'preferred'" class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <BaseInput
+                    v-model.number="model.automation.restaurant_main_dish"
+                    label="指定主餐 ID"
+                    type="number"
+                    min="0"
+                    step="1"
+                  />
+                  <BaseInput
+                    v-model.number="model.automation.restaurant_side_dish"
+                    label="指定配餐 ID"
+                    type="number"
+                    min="0"
+                    step="1"
+                  />
+                  <BaseSelect
+                    v-model="model.automation.restaurant_fallback_strategy"
+                    label="指定不可用时回退"
+                    :options="fallbackStrategyOptions"
+                  />
+                </div>
+                <div class="rst-compact-switch">
+                  <BaseSwitch
+                    v-model="model.automation.restaurant_allow_stock_loss"
+                    label="未开回收旧菜时也允许带库存直接换菜"
+                  />
+                </div>
+                <p class="m-0 text-xs text-[var(--ui-muted)]">
+                  需配合「自动控制 → 自动上架与换菜」生效；同时开启「自动回收旧菜」可在换菜前按进货价无损退回剩余份数。
+                </p>
+              </div>
+            </StrategySettingsCard>
+
+            <StrategySettingsCard title="金币预算与外卖限额" icon="i-carbon-currency" tone="amber">
+              <div class="flex flex-col gap-3">
+                <div class="rst-compact-switch">
+                  <BaseSwitch
+                    v-model="model.automation.restaurant_coin_budget_enabled"
+                    label="启用美食金币消费护栏"
+                  />
+                </div>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <BaseInput
+                    v-model.number="model.automation.restaurant_coin_daily_limit"
+                    label="每日美食金币上限（0 不限）"
+                    type="number"
+                    min="0"
+                    step="100"
+                    :disabled="!model.automation.restaurant_coin_budget_enabled"
+                  />
+                  <BaseInput
+                    v-model.number="model.automation.restaurant_coin_reserve"
+                    label="美食金币保底余额（0 不限）"
+                    type="number"
+                    min="0"
+                    step="100"
+                    :disabled="!model.automation.restaurant_coin_budget_enabled"
+                  />
+                </div>
+                <BaseInput
+                  v-model.number="model.automation.restaurant_auto_buy_takeout_count"
+                  label="自动购买外卖每日上限（每通道 1–20 份）"
+                  type="number"
+                  min="1"
+                  max="20"
+                  step="1"
+                />
+                <p class="m-0 text-xs text-[var(--ui-muted)]">
+                  预算护栏约束补货、研发、雇佣、扩建与家具升级的美食金币消耗；不花钱的结账、领工资与领奖不受影响。
+                </p>
+              </div>
+            </StrategySettingsCard>
+          </div>
+
           <div class="rst-strategy-pair">
             <StrategySettingsCard title="补货阈值" icon="i-carbon-restaurant" tone="amber">
               <BaseInput

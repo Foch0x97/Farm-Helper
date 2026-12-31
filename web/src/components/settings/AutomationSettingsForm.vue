@@ -121,7 +121,7 @@ const ranchCoreBenefitSwitches = [
 ] as const
 
 const ranchCoreShineSwitches = [
-  ['ranch_shine_research', '自动培育（仅松果档）'],
+  ['ranch_shine_research', '自动培育闪耀幼崽'],
   ['ranch_shine_stock', '自动放养闪耀幼崽'],
   ['ranch_shine_place', '自动放置闪耀动物'],
   ['ranch_shine_claim', '自动领取闪耀礼包'],
@@ -196,7 +196,10 @@ const activeRestaurantModule = shallowRef<RestaurantModuleKey>('restaurant-core'
 const restaurantDailySwitches = [
   ['restaurant_auto_orders', '自动上菜与结账'],
   ['restaurant_auto_restock', '低库存自动补货'],
-  ['restaurant_auto_use_takeout', '自动使用外卖道具'],
+  ['restaurant_auto_clean_trash', '自动打扫餐厅垃圾'],
+  ['restaurant_auto_shelf', '自动上架与换菜'],
+  ['restaurant_auto_recycle', '自动回收旧菜（按进货价无损退回后换菜）'],
+  ['restaurant_auto_use_takeout', '自动使用外卖道具（大份优先）'],
   ['restaurant_auto_tasks', '自动领取餐厅任务'],
   ['restaurant_auto_daily_gift', '自动领每日免费礼包'],
   ['restaurant_auto_share', '自动领每日分享礼包'],
@@ -877,8 +880,34 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
                     <BaseSwitch v-model="settings.automation[key]" :label="label" />
                   </div>
                 </div>
+                <div class="auto-subcard">
+                  <div class="auto-switch-item">
+                    <BaseSwitch
+                      v-model="settings.automation.restaurant_auto_buy_takeout"
+                      label="自动购买外卖道具"
+                    />
+                  </div>
+                  <div class="auto-inline-field" :class="{ 'is-dimmed': !settings.automation.restaurant_auto_buy_takeout }">
+                    <div class="auto-toggle-stack">
+                      <div class="auto-switch-item">
+                        <BaseSwitch
+                          v-model="settings.automation.restaurant_auto_buy_takeout_voucher"
+                          :disabled="!settings.automation.restaurant_auto_buy_takeout"
+                          label="用厨神券买小份外卖"
+                        />
+                      </div>
+                      <div class="auto-switch-item">
+                        <BaseSwitch
+                          v-model="settings.automation.restaurant_auto_buy_takeout_diamond"
+                          :disabled="!settings.automation.restaurant_auto_buy_takeout"
+                          label="用钻石买大/中/小份外卖"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
                 <p class="auto-meta">
-                  补货阈值与巡查间隔在「策略设置」中调整；限时餐厅活动自动领奖请在「餐厅活动」对应详情页顶部开启。
+                  选菜策略、金币预算、外卖每日限额与补货阈值在「策略设置」中调整；限时餐厅活动自动领奖请在「餐厅活动」对应详情页顶部开启。
                 </p>
               </section>
             </div>

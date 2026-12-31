@@ -1,9 +1,14 @@
 import { animalMap, cubMap } from './ranch-animals';
+import { shineCandidates } from './ranch-shine';
 import { quietMinutesRemaining } from '../utils/quiet-hours';
 
 const RANCH_FEED_STAGES = ['any', 'longest', 'to_production', 'near_harvest'] as const;
 export type RanchFeedStage = typeof RANCH_FEED_STAGES[number];
 export const RANCH_NEAR_HARVEST_MS = 10 * 60_000;
+export const RANCH_LAB_PLANS = ['illustrated', 'fixed'] as const;
+export type RanchLabPlan = typeof RANCH_LAB_PLANS[number];
+export const RANCH_LAB_MAX_TIER = 5;
+export const RANCH_LAB_COUPON_LIMIT_MAX = 3;
 
 export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_market_all_goods: false,
@@ -56,6 +61,11 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_share: true,
     ranch_daily_benefit: true,
     ranch_shine_research: false,
+    ranch_lab_allow_coupon: false,
+    ranch_lab_coupon_limit: 3,
+    ranch_lab_plan: 'illustrated' as RanchLabPlan,
+    ranch_lab_animals: [] as number[],
+    ranch_lab_animal: 0,
     ranch_shine_stock: false,
     ranch_shine_place: false,
     ranch_shine_claim: false,
@@ -84,7 +94,7 @@ export const RANCH_AUTOMATION_DEFAULTS = {
 
 export type RanchAutomationConfig = typeof RANCH_AUTOMATION_DEFAULTS;
 export const RANCH_SWITCH_KEYS = Object.keys(RANCH_AUTOMATION_DEFAULTS).filter(key =>
-    !key.startsWith('ranch_quiet_') && !['ranch_market_all_goods', 'ranch_market_budget_enabled', 'ranch_can_limits_enabled'].includes(key)
+    !key.startsWith('ranch_quiet_') && !['ranch_market_all_goods', 'ranch_market_budget_enabled', 'ranch_can_limits_enabled', 'ranch_lab_allow_coupon'].includes(key)
     && typeof RANCH_AUTOMATION_DEFAULTS[key as keyof RanchAutomationConfig] === 'boolean');
 
 const PATROL_INTERVAL_FIELDS = [
@@ -110,8 +120,40 @@ export function assertRanchPatrolIntervals(auto: Partial<RanchAutomationConfig>)
     }
 }
 export const RANCH_ANIMAL_OPTIONS = [...animalMap.values()].filter(animal => animal.enable_flag).map(animal => ({ value: animal.id, label: animal.name, kind: animal.husbandry_type }));
+export const RANCH_LAB_ANIMAL_OPTIONS = shineCandidates.map(candidate => ({
+    value: candidate.animalId,
+    label: candidate.config.name,
+    requiredLevel: candidate.level,
+}));
 
 export function normalizeRanchSetting(key: string, value: unknown): boolean | number | string | number[] {
+    if (key === 'ranch_lab_plan') {
+        const plan = String(value || '').trim() as RanchLabPlan;
+        if (!RANCH_LAB_PLANS.includes(plan)) {
+            throw Object.assign(new Error('请选择有效的闪耀培育方案'), { code: 'INVALID_CONFIG' });
+        }
+        return plan;
+    }
+    if (key === 'ranch_lab_animals') {
+        if (!Array.isArray(value) || value.some(id => !RANCH_LAB_ANIMAL_OPTIONS.some(animal => animal.value === Number(id)))) {
+            throw Object.assign(new Error('参与自动培育的动物只能包含可培育的闪耀动物'), { code: 'INVALID_CONFIG' });
+        }
+        return [...new Set<number>(value.map(Number))].sort((a, b) => a - b);
+    }
+    if (key === 'ranch_lab_animal') {
+        const id = Number(value);
+        if (!Number.isInteger(id) || (id !== 0 && !RANCH_LAB_ANIMAL_OPTIONS.some(animal => animal.value === id))) {
+            throw Object.assign(new Error('请选择可培育的闪耀动物'), { code: 'INVALID_CONFIG' });
+        }
+        return id;
+    }
+    if (key === 'ranch_lab_coupon_limit') {
+        const number = value === null || value === '' ? Number.NaN : Number(value);
+        if (!Number.isInteger(number) || number < 0 || number > RANCH_LAB_COUPON_LIMIT_MAX) {
+            throw Object.assign(new Error(`每周点券培育次数上限必须是 0–${RANCH_LAB_COUPON_LIMIT_MAX} 的整数`), { code: 'INVALID_CONFIG' });
+        }
+        return number;
+    }
     if (/^ranch_(?:market_(?:per_goods|daily_\w+|keep_\w+)|can_(?:daily|keep)_\w+)$/.test(key)) {
         const number = Number(value);
         if (!Number.isSafeInteger(number) || number < (key === 'ranch_market_per_goods' ? 1 : 0) || number > 1_000_000_000)

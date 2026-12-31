@@ -61,6 +61,11 @@ export interface AutomationConfig {
   ranch_illustrated?: boolean
   ranch_share?: boolean
   ranch_shine_research?: boolean
+  ranch_lab_allow_coupon?: boolean
+  ranch_lab_coupon_limit?: number
+  ranch_lab_plan?: 'illustrated' | 'fixed'
+  ranch_lab_animals?: number[]
+  ranch_lab_animal?: number
   ranch_shine_stock?: boolean
   ranch_shine_place?: boolean
   ranch_shine_claim?: boolean
@@ -189,6 +194,15 @@ export interface AutomationConfig {
   winter_wish_auto_reserve_stardust?: number
   restaurant_auto_orders?: boolean
   restaurant_auto_restock?: boolean
+  restaurant_auto_clean_trash?: boolean
+  restaurant_auto_shelf?: boolean
+  restaurant_auto_recycle?: boolean
+  restaurant_dish_strategy?: 'level' | 'exp' | 'profit' | 'preferred'
+  restaurant_fallback_strategy?: 'level' | 'exp' | 'profit'
+  restaurant_main_dish?: number
+  restaurant_side_dish?: number
+  restaurant_allow_stock_loss?: boolean
+  restaurant_shelf_slot_mode?: 'all' | 'single_best'
   restaurant_auto_research?: boolean
   restaurant_auto_speed_research?: boolean
   restaurant_auto_study?: boolean
@@ -198,6 +212,10 @@ export interface AutomationConfig {
   restaurant_auto_staff_claim?: boolean
   restaurant_auto_hire?: boolean
   restaurant_auto_trust_check?: boolean
+  restaurant_auto_buy_takeout?: boolean
+  restaurant_auto_buy_takeout_diamond?: boolean
+  restaurant_auto_buy_takeout_voucher?: boolean
+  restaurant_auto_buy_takeout_count?: number
   restaurant_auto_use_takeout?: boolean
   restaurant_event_claim?: boolean
   restaurant_auto_tasks?: boolean
@@ -220,6 +238,9 @@ export interface AutomationConfig {
   restaurant_action_delay_seconds?: number
   restaurant_study_delay_seconds?: number
   restaurant_restock_threshold_percent?: number
+  restaurant_coin_budget_enabled?: boolean
+  restaurant_coin_daily_limit?: number
+  restaurant_coin_reserve?: number
 }
 
 export interface IntervalsConfig {

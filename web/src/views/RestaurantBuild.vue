@@ -92,6 +92,7 @@ const layoutCovers = computed<any[]>(() => data.value?.layout?.layout?.covers ||
 const ownedSkinIds = computed<number[]>(() => (data.value?.inventory?.skin_ids || []).map(Number).filter(Boolean))
 const activeLayoutName = computed(() => String(data.value?.layout?.layout?.name || layoutBriefs.value.find((b: any) => Number(b.layout_id) === activeLayoutId.value)?.name || ''))
 const roomPreviewResult = ref<any>(null)
+const pendingApplySchemeId = ref<number | null>(null)
 
 const layoutSet = computed(() => data.value?.layoutSet?.layout_set || null)
 const layoutBriefs = computed<any[]>(() => layoutSet.value?.briefs || [])
@@ -409,7 +410,7 @@ async function handleRoomPreview(payload: { layoutId: number, change: any }) {
   }
 }
 
-async function handleRoomSave(payload: { layoutId: number, change: any, name: string }) {
+async function handleRoomSave(payload: { layoutId: number, change: any, name: string, allowDiamond?: boolean }) {
   const id = String(currentAccountId.value || '')
   if (!id)
     return
@@ -419,8 +420,13 @@ async function handleRoomSave(payload: { layoutId: number, change: any, name: st
     toast.success('餐厅布局已保存生效')
   }
   else {
-    toast.error(res.error || '保存布局失败，请检查家具坐标或冲突')
+    toast.error(res.error || '保存布局失败，请检查家具坐标、朝向或冲突')
   }
+}
+
+function applySchemeInRoom(schemeId: number) {
+  pendingApplySchemeId.value = Number(schemeId)
+  activeTab.value = 'room'
 }
 </script>
 
@@ -454,12 +460,15 @@ async function handleRoomSave(payload: { layoutId: number, change: any, name: st
           :inventory-furnitures="inventoryFurnitures"
           :owned-skin-ids="ownedSkinIds"
           :furniture-configs="data?.furniture || []"
+          :schemes="presetSchemes"
           :expansion="expansion"
           :busy="busy"
           :preview-result="roomPreviewResult"
+          :initial-scheme-id="pendingApplySchemeId"
           @preview="handleRoomPreview"
           @save="handleRoomSave"
           @clear-preview="roomPreviewResult = null"
+          @clear-initial-scheme="pendingApplySchemeId = null"
         />
       </template>
 
@@ -633,6 +642,11 @@ async function handleRoomSave(payload: { layoutId: number, change: any, name: st
               <p class="rst-muted">
                 包含 {{ schemeFurnitureCount(scheme) }} 项摆件配置 · 地图 #{{ scheme.mapId || 1 }}
               </p>
+              <div class="rst-actions">
+                <BaseButton variant="secondary" size="sm" :disabled="busy || !placedFurnitures.length" @click="applySchemeInRoom(Number(scheme.id))">
+                  在房间布置中套用
+                </BaseButton>
+              </div>
             </article>
           </div>
         </section>

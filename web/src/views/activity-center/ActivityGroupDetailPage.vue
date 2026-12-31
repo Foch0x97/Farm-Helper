@@ -253,6 +253,51 @@ function formatRewards(list: any[]) {
   return list.map(x => `${x.name || `物品 #${x.id}`} ×${Number(x.count || 0).toLocaleString('zh-CN')}`).join('、')
 }
 
+// 开业大吉按天分组折叠：全领完的天默认折叠，未完成的天默认展开，支持手动点击切换
+const dayExpandedOverrides = ref<Record<string, boolean>>({})
+
+interface TaskDayGroup {
+  day: number
+  key: string
+  tasks: any[]
+  allDone: boolean
+  claimableCount: number
+}
+
+function taskGroupsByDay(ev: any): TaskDayGroup[] {
+  const rows = Array.isArray(ev?.tasks) ? ev.tasks : []
+  if (!rows.length || !rows.some((t: any) => Number(t?.unlockDay || 0) > 0))
+    return []
+  const map = new Map<number, any[]>()
+  for (const row of rows) {
+    const day = Number(row?.unlockDay || 0)
+    const bucket = map.get(day) || []
+    bucket.push(row)
+    map.set(day, bucket)
+  }
+  return Array.from(map.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([day, list]) => ({
+      day,
+      key: `${ev.id}-day-${day}`,
+      tasks: list,
+      allDone: list.every((t: any) => Number(t?.status) === 3),
+      claimableCount: list.filter((t: any) => Number(t?.status) === 2).length,
+    }))
+}
+
+function isDayExpanded(group: TaskDayGroup): boolean {
+  const override = dayExpandedOverrides.value[group.key]
+  return override !== undefined ? override : !group.allDone
+}
+
+function toggleDayExpanded(group: TaskDayGroup) {
+  dayExpandedOverrides.value = {
+    ...dayExpandedOverrides.value,
+    [group.key]: !isDayExpanded(group),
+  }
+}
+
 async function claimTaskItem(activityId: number, task: any) {
   const id = String(accountStore.currentAccountId || '')
   const taskId = Number(task?.taskId || 0)
@@ -445,7 +490,55 @@ watch(() => [accountStore.currentAccountId, props.activity.id, props.space, isOn
           </article>
         </div>
 
-        <div v-if="(ev.tasks || []).length" class="rst-detail-grid">
+        <template v-if="taskGroupsByDay(ev).length">
+          <div class="rst-day-groups">
+            <div v-for="grp in taskGroupsByDay(ev)" :key="grp.key" class="rst-day-group">
+              <button
+                type="button"
+                class="rst-day-group__head"
+                :aria-expanded="isDayExpanded(grp)"
+                @click="toggleDayExpanded(grp)"
+              >
+                <span class="rst-day-group__title">
+                  <span :class="isDayExpanded(grp) ? 'i-carbon-chevron-down' : 'i-carbon-chevron-right'" />
+                  <strong>{{ grp.day > 0 ? `第 ${grp.day} 天` : '常规任务' }}</strong>
+                  <span class="feature-muted">
+                    （{{ grp.tasks.filter(t => Number(t.status) === 3).length }}/{{ grp.tasks.length }} 已领）
+                  </span>
+                </span>
+                <span class="rst-detail-pill" :class="{ 'is-ready': grp.claimableCount > 0 }">
+                  {{ grp.claimableCount > 0 ? `${grp.claimableCount} 项可领` : grp.allDone ? '已完成' : '进行中' }}
+                </span>
+              </button>
+              <div v-if="isDayExpanded(grp)" class="rst-detail-grid">
+                <article v-for="task in grp.tasks" :key="task.taskId" class="rst-detail-card">
+                  <div class="rst-detail-card__top">
+                    <strong>{{ task.desc || `任务 #${task.taskId}` }}</strong>
+                    <span class="rst-detail-num">{{ task.progress || 0 }} / {{ task.target || 0 }}</span>
+                  </div>
+                  <div class="rst-detail-bar">
+                    <div
+                      class="rst-detail-bar__fill"
+                      :style="{ width: `${Number(task.target) > 0 ? Math.min(100, (Number(task.progress || 0) / Number(task.target)) * 100) : 0}%` }"
+                    />
+                  </div>
+                  <div class="rst-detail-card__foot">
+                    <p class="feature-muted min-w-0 flex-1 truncate">
+                      {{ formatRewards(task.rewards) }}
+                    </p>
+                    <BaseButton v-if="Number(task.status) === 2" variant="primary" size="sm" :disabled="busy" @click="claimTaskItem(Number(ev.id), task)">
+                      领取
+                    </BaseButton>
+                    <span v-else class="rst-detail-pill">
+                      {{ Number(task.status) === 3 ? '已领取' : '进行中' }}
+                    </span>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </div>
+        </template>
+        <div v-else-if="(ev.tasks || []).length" class="rst-detail-grid">
           <article v-for="task in ev.tasks" :key="task.taskId" class="rst-detail-card">
             <div class="rst-detail-card__top">
               <strong>{{ task.desc || `任务 #${task.taskId}` }}</strong>
@@ -489,7 +582,7 @@ watch(() => [accountStore.currentAccountId, props.activity.id, props.space, isOn
         <div v-if="(fund.tiers || []).length" class="rst-detail-grid">
           <article v-for="tier in fund.tiers" :key="`${tier.groupId || 0}-${tier.tierId}`" class="rst-detail-card">
             <div class="rst-detail-card__top">
-              <strong>{{ tier.groupId ? `第 ${tier.groupId} 期 · 档位 ${tier.tierId}` : `档位 ${tier.tierId}` }}</strong>
+              <strong>档位 {{ tier.tierId }}</strong>
               <span class="rst-detail-pill" :class="{ 'is-ready': tier.claimable }">
                 {{ growthTierStatusLabel(tier) }}
               </span>
@@ -720,6 +813,43 @@ watch(() => [accountStore.currentAccountId, props.activity.id, props.space, isOn
   height: 100%;
   border-radius: 999px;
   background: var(--progress-fill);
+}
+
+.rst-day-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rst-day-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface-soft);
+}
+
+.rst-day-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.rst-day-group__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
 }
 
 .showcase-grid {

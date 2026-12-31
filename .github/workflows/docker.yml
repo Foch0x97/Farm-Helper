@@ -80,6 +80,8 @@ jobs:
       - name: 构建 Docker 镜像
         run: |
           docker buildx build --load --platform "linux/$ARCH" -f core/Dockerfile \
+            --cache-from "type=gha,scope=docker-$ARCH" \
+            --cache-to "type=gha,mode=max,scope=docker-$ARCH" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             --label "org.opencontainers.image.version=$VERSION" \

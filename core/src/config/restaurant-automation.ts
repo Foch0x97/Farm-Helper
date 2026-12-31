@@ -1,8 +1,24 @@
 import { quietMinutesRemaining } from '../utils/quiet-hours';
 
+export const RESTAURANT_DISH_STRATEGIES = ['level', 'exp', 'profit', 'preferred'] as const;
+export type RestaurantDishStrategy = typeof RESTAURANT_DISH_STRATEGIES[number];
+export const RESTAURANT_FALLBACK_STRATEGIES = ['level', 'exp', 'profit'] as const;
+export type RestaurantFallbackStrategy = typeof RESTAURANT_FALLBACK_STRATEGIES[number];
+export const RESTAURANT_SHELF_SLOT_MODES = ['all', 'single_best'] as const;
+export type RestaurantShelfSlotMode = typeof RESTAURANT_SHELF_SLOT_MODES[number];
+
 export const RESTAURANT_AUTOMATION_DEFAULTS = {
     restaurant_auto_orders: true,
     restaurant_auto_restock: true,
+    restaurant_auto_clean_trash: true,
+    restaurant_auto_shelf: false,
+    restaurant_auto_recycle: false,
+    restaurant_dish_strategy: 'profit' as RestaurantDishStrategy,
+    restaurant_fallback_strategy: 'profit' as RestaurantFallbackStrategy,
+    restaurant_main_dish: 0,
+    restaurant_side_dish: 0,
+    restaurant_allow_stock_loss: false,
+    restaurant_shelf_slot_mode: 'all' as RestaurantShelfSlotMode,
     restaurant_auto_research: false,
     restaurant_auto_speed_research: false,
     restaurant_auto_study: false,
@@ -12,6 +28,10 @@ export const RESTAURANT_AUTOMATION_DEFAULTS = {
     restaurant_auto_staff_claim: true,
     restaurant_auto_hire: false,
     restaurant_auto_trust_check: true,
+    restaurant_auto_buy_takeout: false,
+    restaurant_auto_buy_takeout_diamond: false,
+    restaurant_auto_buy_takeout_voucher: true,
+    restaurant_auto_buy_takeout_count: 1,
     restaurant_auto_use_takeout: false,
     restaurant_event_claim: true,
     restaurant_auto_tasks: true,
@@ -34,6 +54,9 @@ export const RESTAURANT_AUTOMATION_DEFAULTS = {
     restaurant_action_delay_seconds: 0,
     restaurant_study_delay_seconds: 0,
     restaurant_restock_threshold_percent: 20,
+    restaurant_coin_budget_enabled: false,
+    restaurant_coin_daily_limit: 0,
+    restaurant_coin_reserve: 0,
 };
 
 export type RestaurantAutomationConfig = typeof RESTAURANT_AUTOMATION_DEFAULTS;
@@ -46,11 +69,15 @@ const PATROL_INTERVAL_FIELDS = [
 export const RESTAURANT_OWN_SWITCH_KEYS = [
     'restaurant_auto_orders',
     'restaurant_auto_restock',
+    'restaurant_auto_clean_trash',
+    'restaurant_auto_shelf',
+    'restaurant_auto_recycle',
     'restaurant_auto_research',
     'restaurant_auto_speed_research',
     'restaurant_auto_staff_claim',
     'restaurant_auto_hire',
     'restaurant_auto_trust_check',
+    'restaurant_auto_buy_takeout',
     'restaurant_auto_use_takeout',
     'restaurant_event_claim',
     'restaurant_auto_tasks',
@@ -159,6 +186,45 @@ export function normalizeRestaurantSetting(key: string, value: unknown): boolean
         const number = value === null || value === '' ? Number.NaN : Number(value);
         if (!Number.isInteger(number) || number < 1 || number > 100) {
             throw Object.assign(new Error('餐厅低库存补货阈值必须是 1–100 的整数百分比'), { code: 'INVALID_CONFIG' });
+        }
+        return number;
+    }
+    if (key === 'restaurant_auto_buy_takeout_count') {
+        const number = value === null || value === '' ? Number.NaN : Number(value);
+        if (!Number.isInteger(number) || number < 1 || number > 20) {
+            throw Object.assign(new Error('餐厅每日外卖购买上限必须是 1–20 的整数'), { code: 'INVALID_CONFIG' });
+        }
+        return number;
+    }
+    if (key === 'restaurant_coin_daily_limit' || key === 'restaurant_coin_reserve') {
+        const number = value === null || value === '' ? Number.NaN : Number(value);
+        if (!Number.isSafeInteger(number) || number < 0) {
+            throw Object.assign(new Error('餐厅美食金币预算必须是非负整数'), { code: 'INVALID_CONFIG' });
+        }
+        return number;
+    }
+    if (key === 'restaurant_dish_strategy' || key === 'restaurant_fallback_strategy') {
+        const allowed = key === 'restaurant_fallback_strategy'
+            ? RESTAURANT_FALLBACK_STRATEGIES
+            : RESTAURANT_DISH_STRATEGIES;
+        const text = String(value || '').trim();
+        if (!(allowed as readonly string[]).includes(text)) {
+            throw Object.assign(new Error('请选择有效的餐厅选菜策略'), { code: 'INVALID_CONFIG' });
+        }
+        return text;
+    }
+    if (key === 'restaurant_shelf_slot_mode') {
+        const text = String(value || '').trim();
+        if (!(RESTAURANT_SHELF_SLOT_MODES as readonly string[]).includes(text)) {
+            throw Object.assign(new Error('请选择有效的餐厅槽位上架模式'), { code: 'INVALID_CONFIG' });
+        }
+        return text;
+    }
+    if (key === 'restaurant_main_dish' || key === 'restaurant_side_dish') {
+        if (value === null || value === undefined || value === '') return 0;
+        const number = Number(value);
+        if (!Number.isSafeInteger(number) || number < 0) {
+            throw Object.assign(new Error('餐厅指定菜品编号必须是非负整数'), { code: 'INVALID_CONFIG' });
         }
         return number;
     }

@@ -60,6 +60,20 @@ RUN --mount=type=cache,id=farm-helper-pnpm-store,target=/pnpm/store,sharing=lock
     && rm -f /app/node_modules/.modules.yaml /app/node_modules/.pnpm/lock.yaml \
     && find /app/node_modules /app/core/node_modules -exec touch -h -t 202001010000.00 {} +
 
+# Normalize static asset timestamps & permissions so CI checkout wall-clock mtimes never bust
+# the ~70 MB static config/image layers across routine code-only releases.
+FROM ${NODE_IMAGE} AS static-assets
+
+WORKDIR /assets
+
+COPY core/src/gameConfig ./gameConfig
+COPY web/public/activity-assets ./activity-assets
+COPY web/public/restaurant ./restaurant
+COPY core/src/utils/tsdk.wasm core/src/utils/tsdk-wx.wasm ./utils/
+
+RUN chmod -R a+rX,go-w /assets \
+    && find /assets -exec touch -h -t 202001010000.00 {} +
+
 # ==========================================
 
 FROM ${NODE_IMAGE} AS runner
@@ -74,17 +88,18 @@ RUN apk add --no-cache tzdata && \
     echo "Asia/Shanghai" > /etc/timezone && \
     apk del tzdata && \
     mkdir -p src/utils data/logs ../web/dist && \
-    chmod -R 755 data
+    chmod -R 755 data && \
+    touch -h -t 202001010000.00 /etc/localtime /etc/timezone src src/utils data data/logs ../web ../web/dist
 
 # Stable runtime dependency layer (~20-25 MB, no web/dev packages)
 COPY --from=prod-deps /app/node_modules ../node_modules/
 COPY --from=prod-deps /app/core/node_modules ./node_modules/
 
-# Stable static asset layers placed below frequently changing compiled code so normal updates only pull ~2-4 MB
-COPY core/src/gameConfig ./src/gameConfig
-COPY web/public/activity-assets ../web/dist/activity-assets
-COPY web/public/restaurant ../web/dist/restaurant
-COPY core/src/utils/tsdk.wasm core/src/utils/tsdk-wx.wasm ./src/utils/
+# Stable static asset layers placed below frequently changing compiled code so normal updates only pull ~3-5 MB
+COPY --from=static-assets /assets/gameConfig ./src/gameConfig
+COPY --from=static-assets /assets/activity-assets ../web/dist/activity-assets
+COPY --from=static-assets /assets/restaurant ../web/dist/restaurant
+COPY --from=static-assets /assets/utils/tsdk.wasm /assets/utils/tsdk-wx.wasm ./src/utils/
 
 # Frequently changing application code & compiled frontend bundles (top layers)
 COPY --from=core-builder /app/package.json ../package.json

@@ -85,6 +85,35 @@ const masteredDishes = computed(() => dishes.value.filter(d => Number(d.recipeSt
 const mainSlots = computed<any[]>(() => restaurant.value?.dish_slots?.main_slot || [])
 const sideSlots = computed<any[]>(() => restaurant.value?.dish_slots?.side_slot || [])
 const openOrders = computed<any[]>(() => restaurant.value?.open_orders || [])
+const currentStudyRecord = computed<any>(() => {
+  const list = Array.isArray(overview.value?.study) ? overview.value.study : []
+  return list.find((r: any) => Number(r.state) === 2) || list.find((r: any) => Number(r.state) === 1) || null
+})
+const currentStudyLabel = computed(() => {
+  const rec = currentStudyRecord.value
+  if (!rec)
+    return ''
+  const dishName = dishMap.value.get(Number(rec.dish_id))?.name || `菜品 #${rec.dish_id}`
+  const cap = Number(rec.proficiencyCap || 0)
+  const acc = Number(rec.accumulatedProficiency ?? rec.dishProficiency ?? 0)
+  const prefix = Number(rec.state) === 2 ? '偷师完成待召回' : '偷师中'
+  return cap > 0 ? `${prefix}：${dishName}（${acc}/${cap}）` : `${prefix}：${dishName}`
+})
+
+async function recallCurrentStudy() {
+  const id = String(currentAccountId.value || '')
+  const rec = currentStudyRecord.value
+  if (!id || !rec?.dispatch_id)
+    return
+  const res = await restaurantStore.runAction(id, 'recallStudy', {
+    dispatchId: Number(rec.dispatch_id),
+    early: Number(rec.state) === 1,
+  }, ['overview', 'study'])
+  if (res.ok)
+    toast.success('已召回偷师分身')
+  else
+    toast.error(res.error || '召回偷师失败')
+}
 
 const renameOpen = ref(false)
 const renameDraft = ref('')
@@ -201,13 +230,15 @@ const replaceCandidates = computed(() => {
   if (!replaceSlotTarget.value)
     return []
   const wantSide = replaceSlotTarget.value.slotType === '副餐'
-  return masteredDishes.value.filter((d) => {
-    const t = String(d.type || '')
-    if (!t)
-      return true
-    const isSide = t.includes('副') || t.includes('配')
-    return wantSide ? isSide : !isSide
-  })
+  return masteredDishes.value
+    .filter((d) => {
+      const t = String(d.type || '')
+      if (!t)
+        return true
+      const isSide = t.includes('副') || t.includes('配')
+      return wantSide ? isSide : !isSide
+    })
+    .sort((a, b) => Number(b.exp || 0) - Number(a.exp || 0) || Number(a.dishId || 0) - Number(b.dishId || 0))
 })
 
 async function confirmReplaceDish(dishId: number) {
@@ -437,10 +468,16 @@ function slotPct(slot: any) {
               </div>
               <p class="rst-muted">
                 当前在桌订单 {{ openOrders.length }} 桌 · 美食金币 {{ Number(overview?.currencies?.foodCoin || 0).toLocaleString('zh-CN') }}
+                <template v-if="currentStudyLabel">
+                  · {{ currentStudyLabel }}
+                </template>
               </p>
             </div>
           </div>
           <div class="rst-banner__actions">
+            <BaseButton v-if="currentStudyRecord" variant="secondary" size="sm" :disabled="busy" @click="recallCurrentStudy">
+              {{ Number(currentStudyRecord.state) === 2 ? '收取偷师' : '召回偷师' }}
+            </BaseButton>
             <BaseButton v-if="roles.length > 1" variant="secondary" size="sm" :disabled="busy" @click="openRolePicker">
               切换形象
             </BaseButton>
@@ -476,7 +513,9 @@ function slotPct(slot: any) {
                     >
                     <div class="min-w-0">
                       <strong class="block truncate">{{ Number(slot.dish_id) > 0 ? (dishMap.get(Number(slot.dish_id))?.name || `菜品 #${slot.dish_id}`) : (slot.unlocked === false ? '未解锁' : '空槽位') }}</strong>
-                      <span class="rst-muted">主餐 #{{ slot.slot_id }}</span>
+                      <span class="rst-muted">
+                        主餐 #{{ slot.slot_id }}<template v-if="Number(slot.dish_id) > 0 && dishMap.get(Number(slot.dish_id))?.exp"> · 经验 {{ dishMap.get(Number(slot.dish_id))?.exp }}</template>
+                      </span>
                     </div>
                   </div>
                   <span class="rst-num">{{ slot.unlocked === false ? '未解锁' : `${slot.remaining || 0} / ${slot.capacity || 0}` }}</span>
@@ -534,7 +573,9 @@ function slotPct(slot: any) {
                     >
                     <div class="min-w-0">
                       <strong class="block truncate">{{ Number(slot.dish_id) > 0 ? (dishMap.get(Number(slot.dish_id))?.name || `菜品 #${slot.dish_id}`) : (slot.unlocked === false ? '未解锁' : '空槽位') }}</strong>
-                      <span class="rst-muted">副餐 #{{ slot.slot_id }}</span>
+                      <span class="rst-muted">
+                        副餐 #{{ slot.slot_id }}<template v-if="Number(slot.dish_id) > 0 && dishMap.get(Number(slot.dish_id))?.exp"> · 经验 {{ dishMap.get(Number(slot.dish_id))?.exp }}</template>
+                      </span>
                     </div>
                   </div>
                   <span class="rst-num">{{ slot.unlocked === false ? '未解锁' : `${slot.remaining || 0} / ${slot.capacity || 0}` }}</span>

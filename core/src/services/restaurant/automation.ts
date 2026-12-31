@@ -10,11 +10,14 @@ const {
     restaurantQuietMinutesRemaining,
 } = require('../../config/restaurant-automation');
 const { rpc, inScene, rpcActivity, withFriendRestaurant } = require('./transport');
-const { execute, executeActivity } = require('./actions');
+const { execute, executeActivity, normalizeRestaurantRewards } = require('./actions');
 const service = require('./service');
 const cfg = require('../../config/restaurantConfig');
 const tasks = require('./tasks');
 const mall = require('./mall');
+const { currentAutomaticSpending } = require('../automatic-spending');
+const { planShelfKind, parseDishCoinAmount } = require('./auto-shelf');
+import type { ShelfDish, ShelfPlan, ShelfSlot, ShelfSlotMode, ShelfStrategy, ShelfFallbackStrategy } from './auto-shelf';
 
 let nextOwnCheckAt = 0;
 let nextFriendCheckAt = 0;
@@ -37,6 +40,23 @@ const flowerBlockedDate = new Map<number, string>();
 const FLOWER_ITEM_IDS = [6021, 6022, 6023];
 const researchTrials = new Map<number, { guess: number[]; tried: Array<Set<number>>; requiredCount: number; triedCounts: Set<number> }>();
 const featureBlockedUntil = new Map<string, number>();
+const spendingNoticeAt = new Map<string, number>();
+const wageClaimCooldown = new Map<number, number>();
+const wageClaimSeen = new Set<number>();
+const wageClaimBlocked = new Map<number, number>();
+let takeoutBuyDate = '';
+let takeoutBuyCounts: Record<string, number> = {};
+const takeoutBuyBlockedUntil = new Map<string, number>();
+
+const TAKEOUT_ITEM_IDS = [80043, 80042, 80041];
+const TAKEOUT_CURRENCY_VOUCHER = 1036;
+const TAKEOUT_CURRENCY_DIAMOND = 1004;
+const TAKEOUT_MALL_SLOTS = { gift: 8, limited: 9 } as const;
+const WAGE_NO_CLAIMABLE_CODE = 1054321;
+const WAGE_SETTLE_BUFFER_SEC = 60;
+const WAGE_RETRY_COOLDOWN_MS = 30 * 60_000;
+const WAGE_TERMINAL_AFTER_END_MS = 2 * 3600_000;
+const WAGE_BLOCKED_TTL_MS = 7 * 86400_000;
 
 const MAX_STUDY_PROBE_PER_CYCLE = 3;
 const MAX_FRIEND_INTERACT_PER_CYCLE = 3;
@@ -124,6 +144,74 @@ function blockFeature(key: string, message: string, minutes: number = 30): void 
     if (prev <= now) {
         log('餐厅', `${message}（${durationMin} 分钟后重试）`, { module: 'restaurant', event: 'restaurant_locked', result: 'warn' });
     }
+}
+
+function restaurantCoinBudget(): { enabled: boolean; dailyLimit: number; reserve: number } {
+    const auto: any = getAutomation();
+    return {
+        enabled: auto?.restaurant_coin_budget_enabled === true,
+        dailyLimit: Math.max(0, Math.trunc(toNum(auto?.restaurant_coin_daily_limit))),
+        reserve: Math.max(0, Math.trunc(toNum(auto?.restaurant_coin_reserve))),
+    };
+}
+
+function foodCoinCost(text: string | null | undefined): number {
+    const row = cfg.parseRestaurantCosts(text).find((entry: any) => entry.id === 1034);
+    return row ? Math.max(0, toNum(row.count)) : 0;
+}
+
+function isSpendingBlockedError(error: any): boolean {
+    return error?.code === 'AUTO_SPENDING_BLOCKED';
+}
+
+function canSpendUnpricedFoodCoin(): boolean {
+    const budget = restaurantCoinBudget();
+    if (!budget.enabled || budget.dailyLimit <= 0) return true;
+    return Number(currentAutomaticSpending().usage('restaurant', '1034')) < budget.dailyLimit;
+}
+
+async function spendFoodCoin<T>(target: string, cost: number, balance: number, run: () => Promise<T>): Promise<T> {
+    const budget = restaurantCoinBudget();
+    if (!budget.enabled || !(cost > 0) || balance < 0) return run();
+    return currentAutomaticSpending().spend({
+        scope: 'restaurant',
+        target,
+        costs: { 1034: cost },
+        balances: { 1034: balance },
+        limits: budget.dailyLimit > 0 ? { 1034: budget.dailyLimit } : undefined,
+        reserves: { 1034: budget.reserve },
+    }, run);
+}
+
+async function spendFoodCoinByReceipt<T>(target: string, run: () => Promise<T>, actual: (result: T) => number): Promise<T> {
+    const budget = restaurantCoinBudget();
+    if (!budget.enabled) return run();
+    if (!canSpendUnpricedFoodCoin()) throw Object.assign(new Error('今日自动消费预算不足'), { code: 'AUTO_SPENDING_BLOCKED' });
+    const balance = await getItemBalance(1034).catch(() => -1);
+    if (balance < 0) return run();
+    return currentAutomaticSpending().spend({
+        scope: 'restaurant',
+        target,
+        costs: { 1034: 1 },
+        balances: { 1034: balance },
+        limits: budget.dailyLimit > 0 ? { 1034: budget.dailyLimit } : undefined,
+        reserves: { 1034: budget.reserve },
+    }, run, result => ({ 1034: Math.max(0, Math.trunc(actual(result))) }));
+}
+
+function noteSpendingBlock(label: string, error: any): void {
+    const message = String(error?.message || '今日预算不足');
+    const key = `${label}:${message}`;
+    const now = Date.now();
+    if ((spendingNoticeAt.get(key) || 0) > now) return;
+    spendingNoticeAt.set(key, now + 30 * 60_000);
+    log('餐厅', `${label}已按美食金币预算跳过：${message}`, { module: 'restaurant', event: 'restaurant_budget', result: 'skip' });
+}
+
+function isNoClaimableWageError(error: any): boolean {
+    if (Number(error?.code) === WAGE_NO_CLAIMABLE_CODE) return true;
+    const text = String(error?.message || error || '');
+    return /\bcode=1054321\b/.test(text) || text.includes('无待领工资');
 }
 
 function noteBusy(label: string): void {
@@ -220,6 +308,13 @@ function resetSchedule(): void {
     flowerBlockedDate.clear();
     researchTrials.clear();
     featureBlockedUntil.clear();
+    spendingNoticeAt.clear();
+    wageClaimCooldown.clear();
+    wageClaimSeen.clear();
+    wageClaimBlocked.clear();
+    takeoutBuyDate = '';
+    takeoutBuyCounts = {};
+    takeoutBuyBlockedUntil.clear();
     if (typeof mall.resetShareGiftState === 'function') mall.resetShareGiftState();
 }
 
@@ -294,6 +389,8 @@ async function autoOrders(restaurant: any, delayMs = 0): Promise<number> {
 async function autoRestock(restaurant: any, thresholdPercent: number, delayMs = 0): Promise<number> {
     if (isFeatureBlocked('restock')) return 0;
     const slots = [...(restaurant?.dish_slots?.main_slot || []), ...(restaurant?.dish_slots?.side_slot || [])];
+    const budgetOn = restaurantCoinBudget().enabled;
+    let balance = budgetOn ? await getItemBalance(1034).catch(() => -1) : -1;
     let count = 0;
     for (const slot of slots) {
         if (busyUntil > Date.now()) break;
@@ -302,11 +399,23 @@ async function autoRestock(restaurant: any, thresholdPercent: number, delayMs = 
         const remaining = toNum(slot.remaining);
         if (capacity <= 0 || remaining > Math.ceil(capacity * thresholdPercent / 100)) continue;
         const need = Math.max(1, capacity - remaining);
+        const unitCost = budgetOn ? foodCoinCost(cfg.getRestaurantDish(toNum(slot.dish_id))?.buy_price) : 0;
+        const cost = unitCost * need;
         try {
             await waitOwnDelay(delayMs);
-            await execute('restockDish', { slotId: toNum(slot.slot_id), dishId: toNum(slot.dish_id), count: need });
+            await spendFoodCoin(
+                `restock:${toNum(slot.slot_id)}:${toNum(slot.dish_id)}`,
+                cost,
+                balance,
+                () => execute('restockDish', { slotId: toNum(slot.slot_id), dishId: toNum(slot.dish_id), count: need }),
+            );
+            if (budgetOn && balance >= 0 && cost > 0) balance = Math.max(0, balance - cost);
             count++;
         } catch (error) {
+            if (isSpendingBlockedError(error)) {
+                noteSpendingBlock('补货', error);
+                break;
+            }
             if (isNotOpenError(error)) {
                 blockFeature('restock', '餐厅补货功能暂未开启，暂停自动补货', 10);
                 break;
@@ -316,6 +425,158 @@ async function autoRestock(restaurant: any, thresholdPercent: number, delayMs = 
                 break;
             }
             noteError('补货', error);
+        }
+    }
+    return count;
+}
+
+async function recycleSlotStock(plan: ShelfPlan, remaining: number, delayMs: number): Promise<boolean> {
+    const fromName = cfg.getRestaurantDish(plan.fromDishId)?.name || String(plan.fromDishId);
+    try {
+        await waitOwnDelay(delayMs);
+        const reply: any = await execute('recycleDish', { slotId: plan.slotId, dishId: plan.fromDishId, count: remaining });
+        const refund = normalizeRestaurantRewards(reply?.refund || reply?.rewards || reply?.items);
+        if (refund.length) {
+            const { recordAccountReceipt } = require('../account-ledger');
+            recordAccountReceipt('餐厅 · 回收菜品', refund.map((item: any) => ({ id: item.id, count: String(item.count) })));
+        }
+        const refundText = refund.map((item: any) => `${item.name} ×${item.count.toLocaleString('zh-CN')}`).join('、');
+        log('餐厅', `自动回收旧菜：槽${plan.slotId} ${fromName} ×${remaining}${refundText ? ` → ${refundText}` : ''}`, {
+            module: 'restaurant',
+            event: 'restaurant_auto_recycle',
+            result: 'ok',
+            slotId: plan.slotId,
+            dishId: plan.fromDishId,
+            count: remaining,
+        });
+        return true;
+    } catch (error) {
+        if (isBusyError(error)) { noteBusy('回收菜品'); return false; }
+        if (isNotOpenError(error)) {
+            blockFeature('recycle', '餐厅回收旧菜暂未开启，暂停自动回收', 30);
+            return false;
+        }
+        noteError('回收菜品', error);
+        return false;
+    }
+}
+
+async function autoShelf(restaurant: any, auto: any, delayMs = 0): Promise<number> {
+    if (isFeatureBlocked('shelf')) return 0;
+    const slotsRaw = restaurant?.dish_slots || {};
+    const mapSlot = (row: any, kind: 1 | 2): ShelfSlot => ({
+        slotId: toNum(row?.slot_id),
+        kind,
+        unlocked: row?.unlocked !== false,
+        dishId: toNum(row?.dish_id),
+        remaining: toNum(row?.remaining),
+        capacity: toNum(row?.capacity),
+    });
+    const mainSlots: ShelfSlot[] = (Array.isArray(slotsRaw.main_slot) ? slotsRaw.main_slot : []).map((r: any) => mapSlot(r, 1));
+    const sideSlots: ShelfSlot[] = (Array.isArray(slotsRaw.side_slot) ? slotsRaw.side_slot : []).map((r: any) => mapSlot(r, 2));
+    const allSlots = [...mainSlots, ...sideSlots];
+    if (!allSlots.some(s => s.unlocked)) return 0;
+
+    const level = toNum(restaurant?.profile?.level);
+    const decorLevel = toNum(restaurant?.score?.decor_level);
+    const statusById = new Map<number, number>();
+    try {
+        const overview = await service.getRecipeRaw();
+        for (const row of service.recipeList(overview)) {
+            const id = toNum(row?.dish_id);
+            if (id > 0) statusById.set(id, toNum(row?.recipe_state));
+        }
+    } catch {
+        return 0;
+    }
+
+    const dishById = new Map<number, ShelfDish>();
+    const candidates: ShelfDish[] = [];
+    for (const raw of (Array.isArray(cfg.dishes) ? cfg.dishes : [])) {
+        const dishId = toNum(raw?.dish_id);
+        if (!dishId) continue;
+        const kind: 1 | 2 = raw?.dish_type === '配餐' ? 2 : 1;
+        const buyPrice = parseDishCoinAmount(raw?.buy_price, cfg.parseRestaurantCosts);
+        const sellPrice = parseDishCoinAmount(raw?.sell_price, cfg.parseRestaurantCosts);
+        const parsedCond = cfg.parseRestaurantCondition(raw?.cond);
+        const info: ShelfDish = {
+            dishId,
+            kind,
+            name: String(raw?.name || `菜品 #${dishId}`),
+            requiredLevel: toNum(parsedCond?.restaurantLevel),
+            exp: toNum(raw?.exp),
+            buyPrice,
+            sellPrice,
+            profit: Math.max(0, sellPrice - buyPrice),
+        };
+        dishById.set(dishId, info);
+        // 主餐需已掌握（recipe_state === 2），配餐按餐厅等级条件解锁即可直接上架
+        const unlocked = kind === 2
+            ? conditionMet(raw?.cond, level, decorLevel)
+            : statusById.get(dishId) === 2;
+        if (unlocked) candidates.push(info);
+    }
+    if (!candidates.length) return 0;
+
+    const occupied = new Set<number>(allSlots.filter(s => s.dishId > 0).map(s => s.dishId));
+    const strategy = String(auto?.restaurant_dish_strategy || 'profit') as ShelfStrategy;
+    const fallbackStrategy = String(auto?.restaurant_fallback_strategy || 'profit') as ShelfFallbackStrategy;
+    const slotMode = String(auto?.restaurant_shelf_slot_mode || 'all') as ShelfSlotMode;
+    const allowStockLoss = auto?.restaurant_allow_stock_loss === true;
+    const autoRecycle = auto?.restaurant_auto_recycle === true && !isFeatureBlocked('recycle');
+    const mainPreferred = toNum(auto?.restaurant_main_dish);
+    const sidePreferred = toNum(auto?.restaurant_side_dish);
+
+    const plans: ShelfPlan[] = [];
+    for (const kind of [1, 2] as const) {
+        const plan = planShelfKind({
+            kind,
+            slots: kind === 1 ? mainSlots : sideSlots,
+            candidates,
+            occupied,
+            strategy,
+            fallbackStrategy,
+            preferredId: kind === 1 ? mainPreferred : sidePreferred,
+            allowStockLoss: allowStockLoss || autoRecycle,
+            slotMode,
+        }, dishById);
+        if (plan) {
+            plans.push(plan);
+            occupied.add(plan.toDishId);
+        }
+    }
+    if (!plans.length) return 0;
+
+    let count = 0;
+    for (const plan of plans) {
+        if (busyUntil > Date.now()) break;
+        const slot = allSlots.find(s => s.kind === plan.kind && s.slotId === plan.slotId);
+        const remaining = toNum(slot?.remaining);
+        if (remaining > 0) {
+            if (!autoRecycle && !allowStockLoss) continue;
+            if (autoRecycle && !(await recycleSlotStock(plan, remaining, delayMs))) continue;
+        }
+        const toName = dishById.get(plan.toDishId)?.name || String(plan.toDishId);
+        const fromName = plan.fromDishId ? (dishById.get(plan.fromDishId)?.name || String(plan.fromDishId)) : '';
+        try {
+            await waitOwnDelay(delayMs);
+            await execute('replaceDish', { slotId: plan.slotId, dishId: plan.toDishId });
+            count++;
+            log('餐厅', `自动上架：${plan.kind === 1 ? '主餐' : '配餐'}槽${plan.slotId} ${fromName ? `${fromName} → ` : ''}${toName}（${plan.reason}）`, {
+                module: 'restaurant',
+                event: 'restaurant_auto_shelf',
+                result: 'ok',
+                slotId: plan.slotId,
+                fromDishId: plan.fromDishId,
+                toDishId: plan.toDishId,
+            });
+        } catch (error) {
+            if (isBusyError(error)) { noteBusy('自动上架'); break; }
+            if (isNotOpenError(error)) {
+                blockFeature('shelf', '餐厅自动上架/换菜暂未开启，暂停自动上架', 30);
+                break;
+            }
+            noteError('自动上架', error);
         }
     }
     return count;
@@ -472,12 +733,18 @@ async function autoResearch(restaurant: any, delayMs = 0): Promise<string> {
         if (!matched) continue;
         try {
             await waitOwnDelay(delayMs);
-            const reply = await execute('researchRecipe', { dishId });
+            const reply: any = await spendFoodCoin(
+                `research:${dishId}`,
+                cost,
+                balance,
+                () => execute('researchRecipe', { dishId }),
+            );
             const stateCode = toNum(reply?.recipe?.recipe_state);
             researchTrials.delete(dishId);
             log('餐厅', `开始研发 ${dish.name}${stateCode && stateCode !== 4 ? `（状态 ${stateCode}）` : ''}`, { module: 'restaurant', event: 'restaurant_research', result: 'ok' });
             return dish.name;
         } catch (error) {
+            if (isSpendingBlockedError(error)) { noteSpendingBlock('研发', error); return ''; }
             if (isBusyError(error)) { noteBusy('研发'); return ''; }
             if (isResearchInProgressError(error)) {
                 blockFeature('research', '当前已有菜品正在研发，暂缓自动研发', 5);
@@ -865,28 +1132,42 @@ async function autoSendFlower(auto: any, studyDelayMs = 0, sliceDeadline = Date.
     return { count: sent, resumeAt };
 }
 
-async function autoCleanSocial(restaurant: any, delayMs = 0): Promise<number> {
-    let total = 0;
-    const items = Array.isArray(restaurant?.social?.social_items) ? restaurant.social.social_items : [];
-    const ids = items.map((row: any) => toNum(row?.instance_id)).filter((id: number) => id > 0);
-    if (ids.length) {
-        await waitOwnDelay(delayMs);
-        const reply = await execute('cleanSocialItems', { instanceIds: ids });
-        const cleaned = toNum(reply?.cleaned_count) || ids.length;
-        total += cleaned;
-        log('餐厅', `自动清理餐厅社交物品 ×${cleaned}`, { module: 'restaurant', event: 'restaurant_clean_social', result: 'ok' });
-    }
-    // 清理自家垃圾前必须确认服务端允许（can_clean_trash === true），避免无权清理时每轮空撞报错
+async function autoCleanTrash(restaurant: any, delayMs = 0): Promise<number> {
+    if (isFeatureBlocked('clean_trash')) return 0;
     const trashes = Array.isArray(restaurant?.social?.trashes) ? restaurant.social.trashes : [];
     const trashIds = trashes.map((row: any) => toNum(row?.trash_id)).filter((id: number) => id > 0);
-    if (trashIds.length && restaurant?.social?.can_clean_trash === true) {
-        await waitOwnDelay(delayMs);
+    if (!trashIds.length) return 0;
+    await waitOwnDelay(delayMs);
+    try {
+        // 自家餐厅 GetRestaurant 返回的 social.can_clean_trash 为好友视角字段，可能恒为 false，直接按 trashes 清理
         const reply = await execute('cleanTrash', { hostGid: 0, trashIds });
-        const cleaned = toNum(reply?.cleaned_count) || trashIds.length;
-        total += cleaned;
-        log('餐厅', `自动清理自家餐厅垃圾 ×${cleaned}`, { module: 'restaurant', event: 'restaurant_clean_social', result: 'ok' });
+        const cleaned = reply && reply.cleaned_count !== undefined ? toNum(reply.cleaned_count) : trashIds.length;
+        if (cleaned > 0) {
+            log('餐厅', `自动打扫自家餐厅垃圾 ×${cleaned}`, { module: 'restaurant', event: 'restaurant_clean_trash', result: 'ok' });
+            return cleaned;
+        }
+        // 服务端返回实际清理 0 时短冷却 10 分钟，避免无效垃圾 ID 每轮反复空扫
+        featureBlockedUntil.set('clean_trash', Date.now() + 10 * 60_000);
+        return 0;
+    } catch (error) {
+        if (isBusyError(error)) { noteBusy('打扫餐厅垃圾'); return 0; }
+        if (isNotOpenError(error)) {
+            blockFeature('clean_trash', '餐厅打扫垃圾暂未开启，暂停自动打扫', 10);
+            return 0;
+        }
+        throw error;
     }
-    return total;
+}
+
+async function autoCleanSocial(restaurant: any, delayMs = 0): Promise<number> {
+    const items = Array.isArray(restaurant?.social?.social_items) ? restaurant.social.social_items : [];
+    const ids = items.map((row: any) => toNum(row?.instance_id)).filter((id: number) => id > 0);
+    if (!ids.length) return 0;
+    await waitOwnDelay(delayMs);
+    const reply = await execute('cleanSocialItems', { instanceIds: ids });
+    const cleaned = toNum(reply?.cleaned_count) || ids.length;
+    log('餐厅', `自动清理餐厅社交物品 ×${cleaned}`, { module: 'restaurant', event: 'restaurant_clean_social', result: 'ok' });
+    return cleaned;
 }
 
 /**
@@ -1038,7 +1319,11 @@ async function autoSpeedResearch(delayMs = 0): Promise<string> {
         if (!(endAt > now)) continue;
         try {
             await waitOwnDelay(delayMs);
-            const reply = await execute('speedUpResearch', { dishId, count: 1 });
+            const reply: any = await spendFoodCoinByReceipt(
+                `speed-research:${dishId}`,
+                () => execute('speedUpResearch', { dishId, count: 1 }),
+                (result: any) => toNum((Array.isArray(result?.costs) ? result.costs : []).find((c: any) => toNum(c?.id) === 1034)?.count),
+            );
             const name = cfg.getRestaurantDish(dishId)?.name || String(dishId);
             const costs = (Array.isArray(reply?.costs) ? reply.costs : [])
                 .filter((c: any) => toNum(c?.count) > 0)
@@ -1047,6 +1332,7 @@ async function autoSpeedResearch(delayMs = 0): Promise<string> {
             log('餐厅', `自动加速研发：${name}${costs ? `（消耗 ${costs}）` : ''}`, { module: 'restaurant', event: 'restaurant_speed_research', result: 'ok' });
             return name;
         } catch (error: any) {
+            if (isSpendingBlockedError(error)) { noteSpendingBlock('研发加速', error); return ''; }
             if (isBusyError(error)) { noteBusy('研发加速'); return ''; }
             blockedSpeedResearch.set(dishId, now + 30 * 60_000);
             const text = String(error?.message || error || '');
@@ -1129,68 +1415,422 @@ async function autoStaffClaim(delayMs = 0): Promise<number> {
         if (isLockedError(error)) { blockFeature('staff', '员工功能未解锁，暂停自动雇佣与领工资'); return 0; }
         throw error;
     }
-    const active = reply?.employee_state?.active || [];
-    const ids = active
-        .filter((row: any) => toNum(row.status) === 2 && toNum(row.employment_id) > 0)
-        .map((row: any) => toNum(row.employment_id));
-    if (!ids.length) return 0;
-    await waitOwnDelay(delayMs);
-    await execute('claimWage', { employmentIds: ids });
-    return ids.length;
+    const active = Array.isArray(reply?.employee_state?.active) ? reply.employee_state.active : [];
+    const nowMs = Date.now();
+    const nowSec = getServerTimeSec();
+    const candidates = active.filter((row: any) => {
+        const id = toNum(row?.employment_id);
+        if (id <= 0 || toNum(row?.status) !== 2) return false;
+        if ((wageClaimBlocked.get(id) || 0) > nowMs) return false;
+        if ((wageClaimCooldown.get(id) || 0) > nowMs) return false;
+        const endAt = toNum(row?.end_at);
+        // 刚到期的兼职记录预留 60 秒结算缓冲期，避免提前撞上 1054321
+        if (endAt > 0 && endAt + WAGE_SETTLE_BUFFER_SEC > nowSec) return false;
+        return true;
+    });
+    if (!candidates.length) return 0;
+
+    let claimed = 0;
+    for (const row of candidates) {
+        if (busyUntil > Date.now()) break;
+        const id = toNum(row.employment_id);
+        try {
+            await waitOwnDelay(delayMs);
+            await execute('claimWage', { employmentIds: [id] });
+            wageClaimCooldown.delete(id);
+            wageClaimSeen.delete(id);
+            wageClaimBlocked.delete(id);
+            claimed++;
+        } catch (error) {
+            if (isBusyError(error)) { noteBusy('领取兼职工资'); break; }
+            if (isNoClaimableWageError(error)) {
+                const endAt = toNum(row?.end_at);
+                const endMs = endAt > 0 ? endAt * 1000 : 0;
+                const pastSettleWindow = endMs > 0 && (nowSec * 1000 - endMs) >= WAGE_TERMINAL_AFTER_END_MS;
+                if (wageClaimSeen.has(id) || pastSettleWindow) {
+                    wageClaimBlocked.set(id, Date.now() + WAGE_BLOCKED_TTL_MS);
+                    wageClaimCooldown.delete(id);
+                    wageClaimSeen.delete(id);
+                    log('餐厅', `兼职记录 #${id} 无待领工资（code=1054321），已跳过后续自动领取`, {
+                        module: 'restaurant',
+                        event: 'restaurant_staff_claim',
+                        result: 'skip',
+                        employmentId: id,
+                    });
+                } else {
+                    wageClaimCooldown.set(id, Date.now() + WAGE_RETRY_COOLDOWN_MS);
+                    wageClaimSeen.add(id);
+                    log('餐厅', `兼职记录 #${id} 暂未结算或无待领工资（code=1054321），30 分钟后复查一次`, {
+                        module: 'restaurant',
+                        event: 'restaurant_staff_claim',
+                        result: 'skip',
+                        employmentId: id,
+                    });
+                }
+                continue;
+            }
+            noteError('员工工资', error);
+        }
+    }
+    return claimed;
 }
 
-const STAFF_JOB_NAMES: Record<number, string> = { 1: '服务员', 2: '厨师', 3: '安保' };
+const STAFF_JOB_NAMES: Record<number, string> = { 1: '厨师', 2: '服务员', 3: '保安' };
+type StaffJobId = 1 | 2 | 3;
+const STAFF_JOB_IDS: readonly StaffJobId[] = [1, 2, 3];
+
+export interface RoleTargets {
+    1: number;
+    2: number;
+    3: number;
+    stoveCount: number;
+}
+
+export interface StaffRebalanceStep {
+    employmentId: number;
+    name: string;
+    from: StaffJobId;
+    to: StaffJobId;
+}
+
+/** 统计餐厅当前布局中已摆放的灶台数量；未读取到布局时返回 null。 */
+function countRestaurantStoves(restaurant: any): number | null {
+    const furnitures = Array.isArray(restaurant?.layout?.furnitures) ? restaurant.layout.furnitures : [];
+    if (!furnitures.length) return null;
+    let count = 0;
+    for (const item of furnitures) {
+        const itemId = toNum(item?.item_id);
+        const fCfg = cfg.getRestaurantFurniture(itemId);
+        const type = String(fCfg?.furniture_type || '');
+        if (type === '灶台' || itemId === 18020001) {
+            count++;
+        }
+    }
+    return count > 0 ? count : null;
+}
+
+function quotaMaxOfJob(quotas: any[], job: StaffJobId): number {
+    const row = Array.isArray(quotas) ? quotas.find((q: any) => toNum(q?.job) === job) : null;
+    if (!row) return 0;
+    const raw = toNum(row?.max);
+    return raw > 0 ? raw : 0;
+}
 
 /**
- * 服务端 StaffQuota.max === 0 表示该岗位（如服务员/厨师）无单岗硬上限，仅受总人数 max_staffs 限制；
- * 只有 max > 0（如安保 max=1）才受单岗配额限制。
+ * 按餐厅当前灶台数严格计算各岗位目标人数：
+ * - 厨师(1) <= 灶台数（1 个灶台最多配 1 名厨师，避免闲置厨师白领工资）
+ * - 保安(3) = 1 人（总编制 >= 2 且服务端配额允许时）
+ * - 服务员(2) = 剩余全部名额（同时预留厨师与保安空位，防止服务员挤占）
  */
-function getOpenJobs(overview: any): number[] {
+function computeHireRoleTargets(overview: any, restaurant: any, forRebalance = false): RoleTargets | null {
+    const employer = overview?.employer_state || {};
+    const capacity = toNum(employer.max_staffs);
+    if (capacity <= 0) return null;
+    const stoveCount = countRestaurantStoves(restaurant);
+    if (stoveCount === null) return null;
+
+    const staffs = Array.isArray(employer.staffs) ? employer.staffs : [];
+    const quotas = Array.isArray(employer.quotas) ? employer.quotas : [];
+    const curChef = staffs.filter((s: any) => toNum(s?.job) === 1).length;
+    const curGuard = staffs.filter((s: any) => toNum(s?.job) === 3).length;
+
+    const guardMax = quotaMaxOfJob(quotas, 3);
+    const guardTarget = capacity >= 2 ? (guardMax > 0 ? Math.min(1, guardMax) : 1) : 0;
+    const reservedGuard = forRebalance ? guardTarget : Math.max(curGuard, guardTarget);
+
+    const chefMax = quotaMaxOfJob(quotas, 1);
+    let chefTarget = Math.min(stoveCount, Math.max(0, capacity - reservedGuard));
+    if (chefMax > 0) chefTarget = Math.min(chefTarget, chefMax);
+    const reservedChef = forRebalance ? chefTarget : Math.max(curChef, chefTarget);
+
+    const waiterMax = quotaMaxOfJob(quotas, 2);
+    let waiterTarget = Math.max(0, capacity - reservedChef - reservedGuard);
+    if (waiterMax > 0) waiterTarget = Math.min(waiterTarget, waiterMax);
+
+    return { 1: chefTarget, 2: waiterTarget, 3: guardTarget, stoveCount };
+}
+
+/**
+ * 服务端 StaffQuota.max === 0 表示该岗位（如厨师/服务员）无单岗硬上限，仅受总人数 max_staffs 限制；
+ * 只有 max > 0（如保安 max=1）才受单岗配额限制。
+ * 若已读取到灶台目标配比 targets，则严格卡死单岗人数不超过 targets[job]。
+ */
+function getOpenJobs(overview: any, targets: RoleTargets | null = null): StaffJobId[] {
     const employer = overview?.employer_state || {};
     const staffs = Array.isArray(employer.staffs) ? employer.staffs : [];
     const maxStaffs = toNum(employer.max_staffs);
     if (maxStaffs > 0 && staffs.length >= maxStaffs) return [];
     const quotas = Array.isArray(employer.quotas) ? employer.quotas : [];
-    const open: number[] = [];
-    for (const job of [1, 2, 3]) {
+    const open: StaffJobId[] = [];
+    for (const job of STAFF_JOB_IDS) {
         const quota = quotas.find((row: any) => toNum(row?.job) === job);
         const current = staffs.filter((row: any) => toNum(row?.job) === job).length;
         const max = quota ? toNum(quota.max) : 0;
-        if (!quota || max === 0 || current < max) open.push(job);
+        if (quota && max > 0 && current >= max) continue;
+        if (targets && current >= targets[job]) continue;
+        open.push(job);
     }
     return open;
 }
 
-function scoreCandidateForJob(candidate: any, job: number): { score: number; matchedSpecialty: boolean; bestGrade: number } {
+function getJobPriorityTierMap(overview: any, openJobs: StaffJobId[], stoveCount = 0): Map<number, number> {
+    const tiers = new Map<number, number>();
+    if (!openJobs.length) return tiers;
+    const employer = overview?.employer_state || {};
+    const staffs = Array.isArray(employer.staffs) ? employer.staffs : [];
+    const maxStaffs = toNum(employer.max_staffs);
+    const chefs = staffs.filter((s: any) => toNum(s?.job) === 1).length;
+    const waiters = staffs.filter((s: any) => toNum(s?.job) === 2).length;
+    const guards = staffs.filter((s: any) => toNum(s?.job) === 3).length;
+
+    const buckets: StaffJobId[][] = [];
+    const assigned = new Set<StaffJobId>();
+    const addBucket = (jobs: StaffJobId[]) => {
+        const valid = jobs.filter(j => openJobs.includes(j) && !assigned.has(j));
+        if (valid.length) {
+            buckets.push(valid);
+            for (const j of valid) assigned.add(j);
+        }
+    };
+
+    const zeroCore: StaffJobId[] = [];
+    if (chefs === 0) zeroCore.push(1);
+    if (waiters === 0) zeroCore.push(2);
+    if (zeroCore.length) addBucket(zeroCore);
+
+    if (guards === 0 && (maxStaffs === 0 || maxStaffs >= 2)) {
+        addBucket([3]);
+    }
+
+    if (waiters < chefs) {
+        addBucket([2]);
+        addBucket([1]);
+    } else if (chefs < waiters) {
+        addBucket([1]);
+        addBucket([2]);
+    } else if (stoveCount > 0 && chefs >= stoveCount) {
+        addBucket([2]);
+        addBucket([1]);
+    } else {
+        addBucket([1, 2]);
+    }
+
+    addBucket([3]);
+    addBucket([...openJobs]);
+
+    buckets.forEach((group, tier) => {
+        for (const job of group) tiers.set(job, tier);
+    });
+    return tiers;
+}
+
+function prioritizeOpenJobs(overview: any, openJobs: StaffJobId[], stoveCount = 0): StaffJobId[] {
+    const tiers = getJobPriorityTierMap(overview, openJobs, stoveCount);
+    return [...openJobs].sort((a, b) => (tiers.get(a) ?? 99) - (tiers.get(b) ?? 99) || a - b);
+}
+
+function roleSpecificBuffScore(buffs: any[], job: StaffJobId): number {
+    let score = 0;
+    for (const b of Array.isArray(buffs) ? buffs : []) {
+        const scopeRole = toNum(b?.scope_role);
+        const scopeKind = toNum(b?.scope_kind);
+        if (scopeKind === 1 || scopeRole !== job) continue;
+        const grade = Math.max(1, toNum(b?.grade) || 1);
+        const effect = Math.max(0, toNum(b?.effect_value));
+        score += grade * 1_000_000 + Math.min(effect, 999_999);
+    }
+    return score;
+}
+
+/**
+ * 为在职员工规划无损调岗方案（仅调整可换岗的在职员工，不解雇不扣违约金）：
+ * 1. 先消除超出灶台配比上限的岗位（例如厨师人数 > 灶台数时，优先把最不带厨师特长/更适合目标岗位的员工调去服务员或保安）；
+ * 2. 调入顺序遵守服务端单岗配额上限，避免目标岗满员时先调入后调出。
+ */
+function planStaffRoleRebalance(overview: any, restaurant: any): StaffRebalanceStep[] {
+    const targets = computeHireRoleTargets(overview, restaurant, true);
+    if (!targets) return [];
+    const employer = overview?.employer_state || {};
+    const staffs = Array.isArray(employer.staffs) ? employer.staffs : [];
+    const quotas = Array.isArray(employer.quotas) ? employer.quotas : [];
+    if (!staffs.length) return [];
+
+    interface StaffItem {
+        employmentId: number;
+        name: string;
+        original: StaffJobId;
+        assigned: StaffJobId;
+        movable: boolean;
+        scores: Record<StaffJobId, number>;
+    }
+    const counts: Record<StaffJobId, number> = { 1: 0, 2: 0, 3: 0 };
+    const items: StaffItem[] = [];
+    for (const s of staffs) {
+        const job = toNum(s?.job) as StaffJobId;
+        if (job !== 1 && job !== 2 && job !== 3) continue;
+        counts[job]++;
+        const employmentId = toNum(s?.employment_id);
+        items.push({
+            employmentId,
+            name: String(s?.profile?.name || `员工 #${employmentId || s?.staff_id || 0}`),
+            original: job,
+            assigned: job,
+            movable: employmentId > 0 && s?.can_change_job !== false,
+            scores: {
+                1: roleSpecificBuffScore(s?.buffs, 1),
+                2: roleSpecificBuffScore(s?.buffs, 2),
+                3: roleSpecificBuffScore(s?.buffs, 3),
+            },
+        });
+    }
+    if (!items.some(i => i.movable)) return [];
+
+    // 1. 消除超标岗位（尤其是厨师 > 灶台数）
+    for (const overRole of STAFF_JOB_IDS) {
+        while (counts[overRole] > targets[overRole]) {
+            const underRoles = STAFF_JOB_IDS.filter(r => counts[r] < targets[r]);
+            if (!underRoles.length) break;
+            const candidates = items.filter(i => i.movable && i.assigned === overRole);
+            if (!candidates.length) break;
+            let bestMove: { item: StaffItem; to: StaffJobId; delta: number } | null = null;
+            for (const item of candidates) {
+                for (const to of underRoles) {
+                    const delta = item.scores[to] - item.scores[overRole];
+                    if (!bestMove || delta > bestMove.delta) {
+                        bestMove = { item, to, delta };
+                    }
+                }
+            }
+            if (!bestMove) break;
+            counts[overRole]--;
+            counts[bestMove.to]++;
+            bestMove.item.assigned = bestMove.to;
+        }
+    }
+
+    // 2. 在维持目标人数的情况下，交换岗位特长更对口的两名可换岗员工
+    for (let pass = 0; pass < 6; pass++) {
+        let improved = false;
+        for (let i = 0; i < items.length; i++) {
+            const a = items[i];
+            if (!a.movable) continue;
+            for (let j = i + 1; j < items.length; j++) {
+                const b = items[j];
+                if (!b.movable || a.assigned === b.assigned) continue;
+                const before = a.scores[a.assigned] + b.scores[b.assigned];
+                const after = a.scores[b.assigned] + b.scores[a.assigned];
+                if (after > before) {
+                    const tmp = a.assigned;
+                    a.assigned = b.assigned;
+                    b.assigned = tmp;
+                    improved = true;
+                }
+            }
+        }
+        if (!improved) break;
+    }
+
+    // 3. 按单岗配额排序输出可执行换岗步骤（优先执行目标岗位尚有空余的步骤）
+    const pending = items.filter(i => i.assigned !== i.original);
+    if (!pending.length) return [];
+    const simCounts: Record<StaffJobId, number> = { 1: 0, 2: 0, 3: 0 };
+    for (const item of items) simCounts[item.original]++;
+    const ordered: StaffRebalanceStep[] = [];
+    const remaining = [...pending];
+    while (remaining.length) {
+        const idx = remaining.findIndex(item => {
+            const qMax = quotaMaxOfJob(quotas, item.assigned);
+            return qMax === 0 || simCounts[item.assigned] < qMax;
+        });
+        if (idx < 0) break;
+        const [step] = remaining.splice(idx, 1);
+        simCounts[step.original]--;
+        simCounts[step.assigned]++;
+        ordered.push({
+            employmentId: step.employmentId,
+            name: step.name,
+            from: step.original,
+            to: step.assigned,
+        });
+    }
+    return ordered;
+}
+
+function collectActiveBuffsByType(overview: any): Map<number, { grade: number; effectValue: number }> {
+    const active = new Map<number, { grade: number; effectValue: number }>();
+    const record = (buff: any) => {
+        const type = toNum(buff?.type);
+        if (type <= 0) return;
+        const grade = Math.max(0, toNum(buff?.grade));
+        const effectValue = Math.max(0, toNum(buff?.effect_value));
+        const prev = active.get(type);
+        if (!prev || grade > prev.grade || (grade === prev.grade && effectValue > prev.effectValue)) {
+            active.set(type, { grade, effectValue });
+        }
+    };
+    for (const b of Array.isArray(overview?.active_buffs) ? overview.active_buffs : []) record(b);
+    for (const s of Array.isArray(overview?.employer_state?.staffs) ? overview.employer_state.staffs : []) {
+        const job = toNum(s?.job);
+        for (const b of Array.isArray(s?.buffs) ? s.buffs : []) {
+            const scopeRole = toNum(b?.scope_role);
+            const scopeKind = toNum(b?.scope_kind);
+            if (scopeKind === 1 || scopeRole === 0 || scopeRole === job) record(b);
+        }
+    }
+    return active;
+}
+
+function scoreCandidateForJob(
+    candidate: any,
+    job: number,
+    activeBuffs?: Map<number, { grade: number; effectValue: number }>,
+): { score: number; matchedSpecialty: boolean; bestGrade: number } {
     const workingJob = toNum(candidate?.working_job);
     const buffs = Array.isArray(candidate?.buffs) ? candidate.buffs : [];
     let matchedSpecialty = workingJob > 0 && workingJob === job;
     let bestGrade = 0;
-    let effectSum = 0;
+    let newTypeBonus = 0;
+    let gradeGainBonus = 0;
     let roleBuffBonus = 0;
+    let fallbackBuffBonus = 0;
 
     for (const buff of buffs) {
-        const grade = toNum(buff?.grade);
-        const effect = toNum(buff?.effect_value);
+        const type = toNum(buff?.type);
+        const grade = Math.max(1, toNum(buff?.grade) || 1);
+        const effect = Math.max(0, toNum(buff?.effect_value));
         const scopeRole = toNum(buff?.scope_role);
+        const scopeKind = toNum(buff?.scope_kind);
+        const isUniversal = scopeKind === 1 || scopeRole === 0;
+        const isExactRole = !isUniversal && scopeRole === job;
+        if (!isUniversal && !isExactRole) continue;
+
         if (grade > bestGrade) bestGrade = grade;
-        if (scopeRole === job) {
-            matchedSpecialty = true;
-            roleBuffBonus += 5000 + grade * 400 + effect;
-        } else if (scopeRole === 0) {
-            // 通用增益（无岗位限制）
-            effectSum += grade * 200 + effect;
+        if (isExactRole) matchedSpecialty = true;
+
+        // 同类型增益在游戏内取最高值不叠加：优先能补新特长类型或提升现有最高品阶的候选人
+        const existing = activeBuffs && type > 0 ? activeBuffs.get(type) : undefined;
+        if (!existing) {
+            newTypeBonus += 30_000;
+            gradeGainBonus += grade * 12_000 + effect;
+            if (isExactRole) roleBuffBonus += 25_000 + grade * 1000;
+        } else if (grade > existing.grade) {
+            gradeGainBonus += (grade - existing.grade) * 12_000 + effect;
+            if (isExactRole) roleBuffBonus += 15_000 + (grade - existing.grade) * 800;
+        } else if (grade === existing.grade && effect > existing.effectValue) {
+            gradeGainBonus += 3000 + (effect - existing.effectValue);
+        } else {
+            // 已有同类型同阶/更高阶增益时仅保留微弱兜底分，避免压过能带来新增益的好友
+            fallbackBuffBonus += grade * 150 + (isExactRole ? 500 : 0);
         }
     }
 
     const source = toNum(candidate?.target?.source) || 1;
-    // 岗位对口优先 > 特长品阶与增益数值 > 好友优先于普通 NPC（同等品阶下）
     let score = 0;
     if (workingJob > 0) {
         score += workingJob === job ? 100_000 : -20_000;
     }
-    if (matchedSpecialty) score += 50_000;
-    score += bestGrade * 10_000 + roleBuffBonus + effectSum;
+    if (matchedSpecialty) score += 20_000;
+    score += newTypeBonus + gradeGainBonus + roleBuffBonus + fallbackBuffBonus;
     if (source === 2) score += 1000;
     return { score, matchedSpecialty, bestGrade };
 }
@@ -1204,7 +1844,7 @@ function pickBestHireCost(candidate: any, balance: number): any {
     return affordable || null;
 }
 
-async function autoHire(delayMs = 0): Promise<number> {
+async function autoHire(delayMs = 0, restaurant: any = null): Promise<number> {
     if (isFeatureBlocked('staff')) return 0;
     let overview: any;
     try {
@@ -1213,14 +1853,54 @@ async function autoHire(delayMs = 0): Promise<number> {
         if (isLockedError(error)) { blockFeature('staff', '员工功能未解锁，暂停自动雇佣与领工资'); return 0; }
         throw error;
     }
-    const openJobs = getOpenJobs(overview);
-    if (!openJobs.length) return 0;
+
+    // 1. 先按灶台配比对已在职的可换岗员工做无损调岗纠偏（例如厨师超灶台数时自动转服务员/保安）
+    let rebalanced = 0;
+    if (restaurant) {
+        const moves = planStaffRoleRebalance(overview, restaurant);
+        for (const step of moves) {
+            if (busyUntil > Date.now()) break;
+            try {
+                await waitOwnDelay(delayMs);
+                await execute('changeStaffJob', { employmentId: step.employmentId, job: step.to });
+                rebalanced++;
+                log('餐厅', `自动调岗：${step.name} ${STAFF_JOB_NAMES[step.from]} → ${STAFF_JOB_NAMES[step.to]}（按灶台配比纠偏）`, {
+                    module: 'restaurant',
+                    event: 'restaurant_staff',
+                    result: 'ok',
+                    employmentId: step.employmentId,
+                    from: step.from,
+                    to: step.to,
+                });
+            } catch (error) {
+                if (isBusyError(error)) { noteBusy('员工调岗'); break; }
+                noteError('员工调岗', error);
+                break;
+            }
+        }
+        if (rebalanced > 0) {
+            try {
+                overview = await execute('getEmployOverview');
+            } catch {
+                return rebalanced;
+            }
+        }
+    }
+
+    // 2. 按灶台数硬控各岗位上限，过滤出真正还有缺口的岗位
+    const roleTargets = restaurant ? computeHireRoleTargets(overview, restaurant, false) : null;
+    const openJobs = getOpenJobs(overview, roleTargets);
+    if (!openJobs.length) return rebalanced;
+    const stoveCount = roleTargets?.stoveCount ?? (countRestaurantStoves(restaurant) || 0);
+    const jobTierMap = getJobPriorityTierMap(overview, openJobs, stoveCount);
+    const prioritizedJobs = prioritizeOpenJobs(overview, openJobs, stoveCount);
+    const activeBuffs = collectActiveBuffsByType(overview);
 
     let reply: any;
     try {
         reply = await execute('getStaffCandidates', {});
     } catch (error) {
-        if (isLockedError(error)) { blockFeature('staff', '员工功能未解锁，暂停自动雇佣与领工资'); return 0; }
+        if (isLockedError(error)) { blockFeature('staff', '员工功能未解锁，暂停自动雇佣与领工资'); return rebalanced; }
         throw error;
     }
     const staffs = Array.isArray(overview?.employer_state?.staffs) ? overview.employer_state.staffs : [];
@@ -1234,6 +1914,7 @@ async function autoHire(delayMs = 0): Promise<number> {
         job: number;
         tier: any;
         score: number;
+        jobRank: number;
         bestGrade: number;
         source: number;
         targetId: number;
@@ -1245,7 +1926,6 @@ async function autoHire(delayMs = 0): Promise<number> {
         const source = toNum(row?.target?.source) || (toNum(row?.target?.gid) > 0 ? 2 : 1);
         const targetId = source === 2 ? toNum(row?.target?.gid) : 0;
         const cfgId = toNum(row?.cfg_id);
-        // 好友候选必须有合法 gid 且未被雇佣；NPC 候选允许 target.gid=0，必须有合法 cfg_id 且未被雇佣
         if (source === 2) {
             if (!targetId || hiredFriendGids.has(targetId)) continue;
         } else if (source === 1) {
@@ -1257,15 +1937,17 @@ async function autoHire(delayMs = 0): Promise<number> {
         if (!tier) continue;
         const workingJob = toNum(row?.working_job);
         const candidateJobs = source === 1 && workingJob > 0
-            ? openJobs.filter(j => j === workingJob)
-            : openJobs;
+            ? prioritizedJobs.filter(j => j === workingJob)
+            : prioritizedJobs;
         for (const job of candidateJobs) {
-            const evalRes = scoreCandidateForJob(row, job);
+            const evalRes = scoreCandidateForJob(row, job, activeBuffs);
+            const jobRank = jobTierMap.get(job) ?? 99;
             plans.push({
                 candidate: row,
                 job,
                 tier,
                 score: evalRes.score,
+                jobRank,
                 bestGrade: evalRes.bestGrade,
                 source,
                 targetId,
@@ -1274,8 +1956,8 @@ async function autoHire(delayMs = 0): Promise<number> {
         }
     }
 
-    if (!plans.length) return 0;
-    plans.sort((a, b) => b.score - a.score || toNum(a.tier.wage) - toNum(b.tier.wage));
+    if (!plans.length) return rebalanced;
+    plans.sort((a, b) => a.jobRank - b.jobRank || b.score - a.score || toNum(a.tier.wage) - toNum(b.tier.wage));
     const best = plans[0];
     const target = {
         source: best.source,
@@ -1286,28 +1968,160 @@ async function autoHire(delayMs = 0): Promise<number> {
         cfg_id: best.cfgId,
     };
     await waitOwnDelay(delayMs);
-    await execute('hireStaff', { targets: [target] });
+    try {
+        await spendFoodCoin(
+            `hire:${best.source}:${best.targetId || best.cfgId}:${best.job}`,
+            Math.max(0, toNum(best.tier.wage)),
+            balance,
+            () => execute('hireStaff', { targets: [target] }),
+        );
+    } catch (error) {
+        if (isSpendingBlockedError(error)) { noteSpendingBlock('雇佣', error); return rebalanced; }
+        throw error;
+    }
     const name = String(best.candidate?.target?.name || (best.source === 2 ? `好友 ${best.targetId}` : `员工 #${best.cfgId}`));
     log('餐厅', `自动雇佣 ${name} 担任${STAFF_JOB_NAMES[best.job] || `岗位${best.job}`}${best.bestGrade > 0 ? `（品阶 ${best.bestGrade}）` : ''}`, {
         module: 'restaurant',
         event: 'restaurant_staff',
         result: 'ok',
     });
-    return 1;
+    return rebalanced + 1;
 }
 
+function clampTakeoutBuyCount(value: unknown): number {
+    const n = Math.floor(Number(value));
+    return Number.isFinite(n) && n > 0 ? Math.max(1, Math.min(20, n)) : 1;
+}
+
+/**
+ * 自动购买餐厅外卖道具：
+ * - 按用户货币开关分别放行「厨神券买小份 80041」与「钻石优先买大份无人机 80043 → 中份 80042 → 小份 80041」；
+ * - 每个通道受每日限额（restaurant_auto_buy_takeout_count，1–20）约束；
+ * - 余额不足/限购/已下架安静跳过，异常冷却 30 分钟。
+ */
+async function autoBuyTakeout(auto: any, delayMs = 0): Promise<string> {
+    if (isFeatureBlocked('buy_takeout')) return '';
+    const allowDiamond = auto?.restaurant_auto_buy_takeout_diamond === true;
+    const allowVoucher = auto?.restaurant_auto_buy_takeout_voucher !== false;
+    if (!allowDiamond && !allowVoucher) return '';
+
+    const today = getSystemDateKey();
+    if (takeoutBuyDate !== today) {
+        takeoutBuyDate = today;
+        takeoutBuyCounts = {};
+    }
+    const limitPerChannel = clampTakeoutBuyCount(auto?.restaurant_auto_buy_takeout_count);
+    const targets: Array<{ key: string; label: string; slot: number; currency: number; itemIds: number[] }> = [];
+    if (allowDiamond) {
+        targets.push(
+            { key: 'gift_diamond', label: '礼包商店钻石外卖', slot: TAKEOUT_MALL_SLOTS.gift, currency: TAKEOUT_CURRENCY_DIAMOND, itemIds: [80043, 80042, 80041] },
+            { key: 'limited_diamond', label: '限时商店钻石外卖', slot: TAKEOUT_MALL_SLOTS.limited, currency: TAKEOUT_CURRENCY_DIAMOND, itemIds: [80043, 80042, 80041] },
+        );
+    }
+    if (allowVoucher) {
+        targets.push(
+            { key: 'gift_voucher', label: '礼包商店厨神券外卖', slot: TAKEOUT_MALL_SLOTS.gift, currency: TAKEOUT_CURRENCY_VOUCHER, itemIds: [80041] },
+        );
+    }
+
+    const slotGoods = new Map<number, any[]>();
+    const bought: string[] = [];
+    for (const target of targets) {
+        if (busyUntil > Date.now()) break;
+        const now = Date.now();
+        if ((takeoutBuyBlockedUntil.get(target.key) || 0) > now) continue;
+        if (limitPerChannel - (takeoutBuyCounts[target.key] || 0) <= 0) continue;
+
+        let goods = slotGoods.get(target.slot);
+        if (!goods) {
+            try {
+                const reply = await mall.getMallList(target.slot, false);
+                goods = Array.isArray(reply?.goods_list) ? reply.goods_list : [];
+                slotGoods.set(target.slot, goods);
+            } catch (error: any) {
+                takeoutBuyBlockedUntil.set(target.key, now + 30 * 60_000);
+                log('餐厅', `${target.label}读取商城失败：${error?.message || error}`, { module: 'restaurant', event: 'restaurant_buy_takeout', result: 'warn' });
+                continue;
+            }
+        }
+        const rankOf = (g: any) => {
+            const rewards = Array.isArray(g?.reward_items) ? g.reward_items : [];
+            const hit = rewards.find((r: any) => target.itemIds.includes(toNum(r?.id)));
+            return hit ? target.itemIds.indexOf(toNum(hit.id)) : 99;
+        };
+        const candidates = goods.filter((g: any) => {
+            if (!g || !toNum(g?.goods_id) || g.is_free || g.ad_only) return false;
+            if (g.share?.share_only && toNum(g.share?.share_status) !== 2) return false;
+            if (g.is_available === false) return false;
+            if (toNum(g?.price?.id) !== target.currency || toNum(g?.price?.count) <= 0) return false;
+            const limit = g?.purchase_limit;
+            const limitCount = toNum(limit?.limit_count);
+            if (limitCount > 0 && toNum(limit?.bought_count) >= limitCount) return false;
+            const rewards = Array.isArray(g?.reward_items) ? g.reward_items : [];
+            return rewards.some((r: any) => target.itemIds.includes(toNum(r?.id)));
+        }).sort((a: any, b: any) => rankOf(a) - rankOf(b));
+        if (!candidates.length) continue;
+
+        let balance = await service.getRestaurantItemBalance(target.currency);
+        let boughtHere = 0;
+        for (const g of candidates) {
+            const remainingQuota = limitPerChannel - (takeoutBuyCounts[target.key] || 0);
+            if (remainingQuota <= 0) break;
+            const priceCount = toNum(g?.price?.count);
+            if (priceCount <= 0 || balance < priceCount) continue;
+            const limit = g?.purchase_limit;
+            const limitCount = toNum(limit?.limit_count);
+            const limitLeft = limitCount > 0 ? limitCount - toNum(limit?.bought_count) : remainingQuota;
+            const times = Math.min(remainingQuota, Math.max(0, limitLeft));
+            for (let i = 0; i < times; i++) {
+                try {
+                    await waitOwnDelay(delayMs);
+                    await execute('buyMallGoods', { goodsId: toNum(g.goods_id), count: 1 });
+                    balance -= priceCount;
+                    takeoutBuyCounts[target.key] = (takeoutBuyCounts[target.key] || 0) + 1;
+                    boughtHere++;
+                    const reward = (Array.isArray(g.reward_items) ? g.reward_items : []).find((r: any) => target.itemIds.includes(toNum(r?.id)));
+                    bought.push(`${g.name || `商品 #${toNum(g.goods_id)}`}${reward && toNum(reward.count) > 1 ? `×${toNum(reward.count)}` : ''}`);
+                } catch (error: any) {
+                    if (isBusyError(error)) { noteBusy('购买外卖'); break; }
+                    const text = String(error?.message || error || '');
+                    if (/不足|限购|上限|下架|不可购买|已售/.test(text)) break;
+                    takeoutBuyBlockedUntil.set(target.key, Date.now() + 30 * 60_000);
+                    noteError('购买外卖', error);
+                    break;
+                }
+                await sleep(300);
+            }
+            if (boughtHere > 0) break;
+        }
+    }
+    if (!bought.length) return '';
+    log('餐厅', `自动购买外卖：${bought.join('、')}`, { module: 'restaurant', event: 'restaurant_buy_takeout', result: 'ok' });
+    return `购买外卖${bought.length}`;
+}
+
+/** 按大份无人机(80043) → 中份(80042) → 小份(80041) 优先使用，每次巡查每种最多使用 1 个，避免一次吞空库存。 */
 async function autoUseTakeout(delayMs = 0): Promise<number> {
     const items = await service.getUsableItems();
+    const takeouts = items
+        .filter((usable: any) => usable.effect === '餐厅外卖' && toNum(usable.count) > 0)
+        .sort((a: any, b: any) => {
+            const ra = TAKEOUT_ITEM_IDS.indexOf(toNum(a.itemId));
+            const rb = TAKEOUT_ITEM_IDS.indexOf(toNum(b.itemId));
+            return (ra < 0 ? 99 : ra) - (rb < 0 ? 99 : rb);
+        });
     let used = 0;
-    for (const usable of items) {
+    for (const usable of takeouts.slice(0, 3)) {
         if (busyUntil > Date.now()) break;
-        if (usable.effect !== '餐厅外卖' || toNum(usable.count) <= 0) continue;
         try {
             await waitOwnDelay(delayMs);
-            await execute('useItem', { itemId: usable.itemId, uid: usable.uid, count: toNum(usable.count), useConfigId: usable.useId });
+            await execute('useItem', { itemId: toNum(usable.itemId), uid: usable.uid, count: 1, useConfigId: usable.useId });
             used++;
+            await sleep(250);
         } catch (error) {
+            if (isBusyError(error)) { noteBusy('使用外卖道具'); break; }
             noteError('使用外卖道具', error);
+            break;
         }
     }
     return used;
@@ -1369,11 +2183,17 @@ async function autoBuild(restaurant: any, delayMs = 0): Promise<number> {
             for (const cells of [{ xCells: size, yCells: 0 }, { xCells: 0, yCells: size }]) {
                 try {
                     await waitOwnDelay(delayMs);
-                    await execute('expandLayout', cells);
+                    await spendFoodCoin(
+                        `expand:${toNum(expansion.count) + 1}:${size}`,
+                        cost,
+                        balance,
+                        () => execute('expandLayout', cells),
+                    );
                     featureBlockedUntil.delete('place_tables');
                     log('餐厅', `自动扩建餐厅 ×${size}`, { module: 'restaurant', event: 'restaurant_build', result: 'ok' });
                     return 1;
                 } catch (error) {
+                    if (isSpendingBlockedError(error)) { noteSpendingBlock('扩建', error); break; }
                     if (isBusyError(error)) throw error;
                     const text = String((error as any)?.message || error || '');
                     if (text.includes('1054429') || text.includes('扩建所需餐厅等级不足') || text.includes('等级不足') || isLockedError(error)) {
@@ -1404,10 +2224,16 @@ async function autoBuild(restaurant: any, delayMs = 0): Promise<number> {
         if (cost > balance) continue;
         try {
             await waitOwnDelay(delayMs);
-            await execute('upgradeFurniture', { instanceId: toNum(item.instance_id) });
+            await spendFoodCoin(
+                `furniture:${toNum(item.instance_id)}:${nextLevel}`,
+                cost,
+                balance,
+                () => execute('upgradeFurniture', { instanceId: toNum(item.instance_id) }),
+            );
             log('餐厅', `自动升级家具 ${config.furniture_type} Lv.${currentLevel}→${nextLevel}`, { module: 'restaurant', event: 'restaurant_build', result: 'ok' });
             return 1;
         } catch (error) {
+            if (isSpendingBlockedError(error)) { noteSpendingBlock('家具升级', error); return 0; }
             if (isLockedError(error)) { blockFeature('build', '装修功能未解锁，暂停自动装修与换肤'); return 0; }
             if (isBusyError(error)) throw error;
         }
@@ -1444,17 +2270,23 @@ async function claimGrowthFunds(): Promise<{ claimed: number; rewards: Array<{ i
             const tierId = toNum(tier?.tierId);
             if (!tierId || claimedIds.has(tierId) || tier?.claimable !== true) continue;
             claimedIds.add(tierId);
-            try {
-                const opReply = await rpcActivity('Operate', 'OperateRequest', 'OperateReply', {
-                    id,
-                    cmd: 76,
-                    growth_fund_claim: { tier_id: tierId },
-                });
-                const rewards = collectOperateAwards(opReply, 'growth_fund_claim');
-                if (rewards.length) rawRewards.push(...rewards);
-                total++;
-            } catch (error) {
-                noteError('成长基金领奖', error);
+            // 免费/进阶双轨均在同一 tierId 可领时，逐轨调用一次领奖
+            const tracks = Math.max(1, (tier.freeCanClaim ? 1 : 0) + (tier.paidCanClaim ? 1 : 0));
+            for (let t = 0; t < tracks; t++) {
+                try {
+                    const opReply = await rpcActivity('Operate', 'OperateRequest', 'OperateReply', {
+                        id,
+                        cmd: 76,
+                        growth_fund_claim: { tier_id: tierId },
+                    });
+                    const rewards = collectOperateAwards(opReply, 'growth_fund_claim');
+                    if (rewards.length) rawRewards.push(...rewards);
+                    total++;
+                } catch (error) {
+                    if (t > 0) break;
+                    noteError('成长基金领奖', error);
+                    break;
+                }
             }
         }
     }
@@ -1639,8 +2471,14 @@ async function run(): Promise<void> {
                     try { const n = await autoOrders(restaurant, ownDelayMs); if (n) actions.push(`上菜/结账${n}`); } catch (error) { noteError('上菜', error); }
                 }
                 if (busyUntil > Date.now()) return;
+                if (enabled('restaurant_auto_shelf')) {
+                    try { const n = await autoShelf(restaurant, auto, ownDelayMs); if (n) actions.push(`上架换菜${n}`); } catch (error) { noteError('自动上架', error); }
+                }
                 if (enabled('restaurant_auto_restock')) {
                     try { const n = await autoRestock(restaurant, Number(auto?.restaurant_restock_threshold_percent) || 20, ownDelayMs); if (n) actions.push(`补货${n}`); } catch (error) { noteError('补货', error); }
+                }
+                if (enabled('restaurant_auto_clean_trash')) {
+                    try { const n = await autoCleanTrash(restaurant, ownDelayMs); if (n) actions.push(`打扫垃圾${n}`); } catch (error) { noteError('打扫餐厅垃圾', error); }
                 }
                 if (enabled('restaurant_auto_clean_social')) {
                     try { const n = await autoCleanSocial(restaurant, ownDelayMs); if (n) actions.push(`清理社交${n}`); } catch (error) { noteError('清理社交物品', error); }
@@ -1658,7 +2496,10 @@ async function run(): Promise<void> {
                     try { const n = await autoTrustCheck(ownDelayMs); if (n) actions.push(`信任应答${n}`); } catch (error) { noteError('信任检查应答', error); }
                 }
                 if (!quietNonSpending && enabled('restaurant_auto_hire')) {
-                    try { const n = await autoHire(ownDelayMs); if (n) actions.push(`雇佣${n}`); } catch (error) { noteError('雇佣', error); }
+                    try { const n = await autoHire(ownDelayMs, restaurant); if (n) actions.push(`雇佣${n}`); } catch (error) { noteError('雇佣', error); }
+                }
+                if (!quietNonSpending && enabled('restaurant_auto_buy_takeout')) {
+                    try { const msg = await autoBuyTakeout(auto, ownDelayMs); if (msg) actions.push(msg); } catch (error) { noteError('购买外卖', error); }
                 }
                 if (!quietNonSpending && enabled('restaurant_auto_use_takeout')) {
                     try { const n = await autoUseTakeout(ownDelayMs); if (n) actions.push(`使用外卖${n}`); } catch (error) { noteError('使用外卖', error); }
@@ -1755,5 +2596,11 @@ module.exports = {
     computeFriendInteractCooldownMs,
     computeStudyEmptyCooldownMs,
     hasUnmasteredDishForCuisineLevel,
+    prioritizeOpenJobs,
+    countRestaurantStoves,
+    computeHireRoleTargets,
+    planStaffRoleRebalance,
+    collectActiveBuffsByType,
+    scoreCandidateForJob,
     SWITCH_KEYS,
 };

@@ -5,8 +5,8 @@ import { getRanchFriendList, refreshRanchFriendStatus } from './friend-roster';
 import { postToMaster } from '../friend/gid-manager';
 import { openStockingRotation, selectRotatingAnimal } from './stocking-rotation';
 import { getShinePanel } from './shine';
-import { getLab } from './lab';
-import { SHINE_GIFT_ITEM_ID } from '../../config/ranch-shine';
+import { getLab, ranchLevel, usableLabCount, isLabBookTargetComplete, selectLabAutoAnimal } from './lab';
+import { SHINE_GIFT_ITEM_ID, SHINE_REQUIRED_LEVEL } from '../../config/ranch-shine';
 export {};
 
 const { RANCH_SWITCH_KEYS, RANCH_MARKET_ALL_KEYS, RANCH_MARKET_SWITCH_BY_CURRENCY, RANCH_MARKET_DISCOUNT_PINECONE_KEY, RANCH_NEAR_HARVEST_MS, isRanchMarketEnabled, ranchPatrolBounds, ranchQuietMinutesRemaining } = require('../../config/ranch-automation');
@@ -96,6 +96,19 @@ let marketCheckPending = true;
 let marketRunId = 0;
 let lastMarketRotation: MarketRotation | null = null;
 const lastMarketBalances = new Map<number, bigint>();
+let labAutoPausedUntilMs = 0;
+let labAutoPauseSig = '';
+
+function currentLabConfigSignature(auto: any): string {
+    const animals = Array.isArray(auto?.ranch_lab_animals) ? [...auto.ranch_lab_animals].sort((a, b) => a - b).join(',') : '';
+    return [
+        auto?.ranch_lab_plan || 'illustrated',
+        animals,
+        Number(auto?.ranch_lab_animal || 0),
+        auto?.ranch_lab_allow_coupon === true ? '1' : '0',
+        Number(auto?.ranch_lab_coupon_limit ?? 3),
+    ].join('|');
+}
 
 function resetCycle(keepFriendProgress = false): void {
     completedPhases.clear();
@@ -739,13 +752,82 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                     await act('ranch_feed_organic', 'feed', { all: true, bucketType: 1 });
                 });
                 await phase('shine-research', async () => {
-                    if (!ownAllowed(getAutomation()) || !enabled('ranch_shine_research') || isOwnQuietInventoryOnly(getAutomation())) return;
+                    const autoNow = getAutomation();
+                    if (!ownAllowed(autoNow) || !enabled('ranch_shine_research') || isOwnQuietInventoryOnly(autoNow)) return;
+                    const cfgSig = currentLabConfigSignature(autoNow);
+                    if (labAutoPauseSig === cfgSig && labAutoPausedUntilMs > Date.now()) return;
                     checkpoint();
                     try {
+                        const allowCoupon = autoNow.ranch_lab_allow_coupon === true;
+                        const couponLimit = Number(autoNow.ranch_lab_coupon_limit ?? 3);
+                        const planMode = String(autoNow.ranch_lab_plan || 'illustrated');
+                        const level = ranchLevel(raw);
+                        if (level < SHINE_REQUIRED_LEVEL) return;
+
+                        let shineBook: any = null;
+                        if (planMode !== 'fixed') {
+                            shineBook = await require('./book').getShineBook(level);
+                            if (shineBook && isLabBookTargetComplete(autoNow, shineBook)) {
+                                labAutoPauseSig = cfgSig;
+                                labAutoPausedUntilMs = Date.now() + 24 * 3600_000;
+                                log('牧场', '自动培育目标已完成：所选闪耀动物五色图鉴已全部极曜，暂停培育查询（修改方案或动物后立即重评）', {
+                                    module: 'ranch',
+                                    event: 'ranch_shine_research',
+                                    result: 'skipped',
+                                });
+                                return;
+                            }
+                        }
+
                         const lab = await getLab(raw);
-                        const animal = lab?.animals.filter(entry => entry.available).at(-1);
-                        if (lab?.pineconeRemaining && animal)
-                            await act('ranch_shine_research', 'research', { animalId: animal.id, pineconeOnly: true }, undefined, String(lab.pineconeRemaining));
+                        if (!lab) return;
+                        const usable = usableLabCount(lab, allowCoupon, couponLimit);
+                        if (usable <= 0) {
+                            labAutoPauseSig = cfgSig;
+                            const resetTarget = Number(lab.resetAt) > Date.now()
+                                ? Number(lab.resetAt) + Math.floor(Math.random() * 5 * 60_000)
+                                : Date.now() + 60 * 60_000;
+                            labAutoPausedUntilMs = resetTarget;
+                            const reason = !allowCoupon
+                                ? '松果培育次数已用完（未允许使用点券）'
+                                : couponLimit <= 0
+                                    ? '松果培育次数已用完（点券上限为 0）'
+                                    : '本周可用培育次数已用完';
+                            log('牧场', `自动培育暂停：${reason}（松果余 ${lab.pineconeRemaining}、点券已用 ${lab.info?.coupon_used || 0}/${couponLimit}）`, {
+                                module: 'ranch',
+                                event: 'ranch_shine_research',
+                                result: 'skipped',
+                            });
+                            return;
+                        }
+
+                        const choice = selectLabAutoAnimal(autoNow, lab.animals, shineBook);
+                        if (!choice.target) {
+                            log('牧场', `自动培育跳过：${choice.reason || '暂无可培育目标'}`, {
+                                module: 'ranch',
+                                event: 'ranch_shine_research',
+                                result: 'skipped',
+                            });
+                            return;
+                        }
+
+                        const needHint = choice.need
+                            ? `（最低成色 ${choice.need.minTierName}，距极曜 ${choice.need.tierGap} 档，已极曜 ${choice.need.maxedColors}/${choice.need.colors} 色）`
+                            : '（固定培育）';
+                        log('牧场', `自动培育：选择 ${choice.target.name}${needHint}`, {
+                            module: 'ranch',
+                            event: 'ranch_shine_research',
+                            result: 'ok',
+                            animalId: choice.target.id,
+                        });
+                        labAutoPausedUntilMs = 0;
+                        await act(
+                            'ranch_shine_research',
+                            'research',
+                            { animalId: choice.target.id, allowCoupon, couponLimit },
+                            undefined,
+                            `${lab.pineconeRemaining}:${lab.couponRemaining}:${choice.target.id}`,
+                        );
                     } catch (cause: any) {
                         if (cause.code === 'RANCH_PATROL_YIELD' || cause.code === 'RANCH_RESULT_UNKNOWN' || cause.outcomeUnknown) throw cause;
                         log('牧场', `自动培育暂未执行：${cause.errorMessage || cause.message}`, { module: 'ranch', event: 'ranch_shine_research', result: 'error' });

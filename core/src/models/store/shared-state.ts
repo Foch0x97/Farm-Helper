@@ -495,6 +495,10 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation[key] = normalizeRestaurantSetting(key, srcAutomation[key]);
             continue;
         }
+        if (key === 'ranch_lab_animals') {
+            automation[key] = Array.isArray(srcAutomation[key]) ? [...srcAutomation[key]] : [];
+            continue;
+        }
         if (key === 'close_friend_auto_interval_minutes') {
             automation[key] = normalizeCloseFriendAutoInterval(srcAutomation[key]);
             continue;

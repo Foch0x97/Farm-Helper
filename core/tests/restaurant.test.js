@@ -716,7 +716,7 @@ test('餐厅 useItem 未传 uid 时自动补查场景 3 背包 uid，遇到 1000
     }
 });
 
-test('餐厅自动偷师跳过上次派驻好友、遇 1054105 立即收手，且自家垃圾清理检查 can_clean_trash', async () => {
+test('餐厅自动偷师跳过上次派驻好友、遇 1054105 立即收手，且自家垃圾清理独立于 can_clean_trash', async () => {
     const { CONFIG } = require('../dist/config/config');
     const network = require('../dist/utils/network');
     const store = require('../dist/models/store');
@@ -820,7 +820,7 @@ test('餐厅自动偷师跳过上次派驻好友、遇 1054105 立即收手，�
         rstAuto.resetSchedule();
         await rstAuto.run();
 
-        assert.equal(cleanTrashCalls, 0, 'can_clean_trash 为 false 时不应尝试清理自家垃圾');
+        assert.equal(cleanTrashCalls, 1, 'can_clean_trash 为 false 时仍应按 restaurant_auto_clean_trash 清理自家垃圾');
         assert.deepEqual(enteredHosts, [3002], '应跳过上次偷师好友 3001，且在 3002 收到 1054105 后立刻停止不再探访 3003');
     } finally {
         CONFIG.platform = prevPlatform;

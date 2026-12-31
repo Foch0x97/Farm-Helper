@@ -1,3 +1,7 @@
+import http from 'node:http';
+import https from 'node:https';
+import { isDoHFallbackEnabled, lookupDoHIpv4, resolveHostFallbackIp } from './doh';
+
 export {};
 
 const DEFAULT_UA = 'Mozilla/5.0';
@@ -115,6 +119,113 @@ export interface RequestOptions {
     followRedirects?: boolean;
 }
 
+function headersToObject(headers: Headers): Record<string, string> {
+    const out: Record<string, string> = {};
+    headers.forEach((value, key) => { out[key] = value; });
+    return out;
+}
+
+function requestViaDirectIp(
+    rawUrl: string,
+    ip: string,
+    method: string,
+    headersObj: Record<string, string>,
+    body: string | Buffer | Uint8Array | undefined,
+    timeoutMs: number,
+): Promise<HttpResult> {
+    return new Promise((resolve, reject) => {
+        const parsed = new URL(rawUrl);
+        const isHttps = parsed.protocol === 'https:';
+        const mod = isHttps ? https : http;
+        const req = mod.request(parsed, {
+            method,
+            headers: headersObj,
+            timeout: timeoutMs,
+            ...(isHttps ? { servername: parsed.hostname } : {}),
+            lookup: ((_hostname: string, opts: any, cb: any) => {
+                const callback = typeof opts === 'function' ? opts : cb;
+                if (opts && typeof opts === 'object' && opts.all) {
+                    callback(null, [{ address: ip, family: 4 }]);
+                } else {
+                    callback(null, ip, 4);
+                }
+            }) as any,
+        }, (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+            res.on('end', () => {
+                const responseHeaders = new Headers();
+                for (const [key, val] of Object.entries(res.headers)) {
+                    if (val === undefined) continue;
+                    if (Array.isArray(val)) {
+                        for (const item of val) responseHeaders.append(key, item);
+                    } else {
+                        responseHeaders.set(key, String(val));
+                    }
+                }
+                resolve({
+                    status: res.statusCode || 0,
+                    body: Buffer.concat(chunks),
+                    headers: responseHeaders,
+                    url: rawUrl,
+                });
+            });
+        });
+        req.on('timeout', () => req.destroy(new Error('HTTP request timeout')));
+        req.on('error', reject);
+        if (body !== undefined) req.write(body);
+        req.end();
+    });
+}
+
+async function performSingleHop(
+    currentUrl: string,
+    jar: CookieJar | null,
+    method: string,
+    rawHeaders: Record<string, string> | undefined,
+    body: string | Buffer | Uint8Array | undefined,
+    signal: AbortSignal,
+    timeoutMs: number,
+): Promise<HttpResult> {
+    const headers = new Headers(rawHeaders);
+    if (!headers.has('User-Agent')) headers.set('User-Agent', DEFAULT_UA);
+    const cookie = jar ? jar.header(currentUrl) : '';
+    if (cookie) headers.set('Cookie', cookie);
+
+    const hasExplicitProxy = Boolean(process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy);
+    let hostname = '';
+    try { hostname = new URL(currentUrl).hostname; } catch {}
+
+    // 仅在未配置全局代理且开启 DoH 回退时检测系统 DNS 是否被广告过滤/fake-IP 污染
+    const preFallbackIp = (!hasExplicitProxy && hostname) ? await resolveHostFallbackIp(hostname) : null;
+    if (preFallbackIp) {
+        const res = await requestViaDirectIp(currentUrl, preFallbackIp, method, headersToObject(headers), body, timeoutMs);
+        if (jar) jar.absorb(currentUrl, res.headers);
+        return res;
+    }
+
+    try {
+        const response = await fetch(currentUrl, { method, body: body as any, headers, redirect: 'manual', signal });
+        if (jar) jar.absorb(currentUrl, response.headers);
+        return {
+            status: response.status,
+            body: Buffer.from(await response.arrayBuffer()),
+            headers: response.headers,
+            url: currentUrl,
+        };
+    } catch (error) {
+        if (!hasExplicitProxy && hostname && isDoHFallbackEnabled() && !signal.aborted) {
+            const dohIps = await lookupDoHIpv4(hostname).catch(() => []);
+            if (dohIps.length) {
+                const res = await requestViaDirectIp(currentUrl, dohIps[0], method, headersToObject(headers), body, timeoutMs);
+                if (jar) jar.absorb(currentUrl, res.headers);
+                return res;
+            }
+        }
+        throw error;
+    }
+}
+
 /**
  * 发一个请求并按需跟随重定向。返回最终状态码与原始字节，
  * 让调用方自己判断业务码，不要把 4xx 当成网络失败。
@@ -130,34 +241,18 @@ export async function httpRequest(
     try {
         let currentUrl = url;
         let method = options.method || 'GET';
-        let body = options.body as any;
+        let body = options.body;
         if (options.followRedirects === false) {
-            const headers = new Headers(options.headers);
-            if (!headers.has('User-Agent')) headers.set('User-Agent', DEFAULT_UA);
-            const cookie = jar ? jar.header(currentUrl) : '';
-            if (cookie) headers.set('Cookie', cookie);
-            const response = await fetch(currentUrl, { method, body, headers, redirect: 'manual', signal: controller.signal });
-            if (jar) jar.absorb(currentUrl, response.headers);
-            return { status: response.status, body: Buffer.from(await response.arrayBuffer()), headers: response.headers, url: currentUrl };
+            return await performSingleHop(currentUrl, jar, method, options.headers, body, controller.signal, timeout);
         }
         for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-            const headers = new Headers(options.headers);
-            if (!headers.has('User-Agent')) headers.set('User-Agent', DEFAULT_UA);
-            const cookie = jar ? jar.header(currentUrl) : '';
-            if (cookie) headers.set('Cookie', cookie);
-            const response = await fetch(currentUrl, { method, body, headers, redirect: 'manual', signal: controller.signal });
-            if (jar) jar.absorb(currentUrl, response.headers);
-            const location = response.headers.get('location');
-            if (response.status < 300 || response.status >= 400 || !location) {
-                return {
-                    status: response.status,
-                    body: Buffer.from(await response.arrayBuffer()),
-                    headers: response.headers,
-                    url: currentUrl,
-                };
+            const result = await performSingleHop(currentUrl, jar, method, options.headers, body, controller.signal, timeout);
+            const location = result.headers.get('location');
+            if (result.status < 300 || result.status >= 400 || !location) {
+                return result;
             }
             const next = new URL(location, currentUrl).toString();
-            if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === 'POST')) {
+            if (result.status === 303 || ((result.status === 301 || result.status === 302) && method === 'POST')) {
                 method = 'GET';
                 body = undefined;
             }

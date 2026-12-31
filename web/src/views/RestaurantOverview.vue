@@ -151,6 +151,17 @@ const allSlots = computed<any[]>(() => [
 ])
 
 const openOrders = computed<any[]>(() => restaurant.value?.open_orders || [])
+const offlineSettlement = computed<any>(() => overview.value?.offlineSettlement || null)
+function formatOfflineDuration(sec: number) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (h > 0)
+    return m > 0 ? `${h} 小时 ${m} 分钟` : `${h} 小时`
+  if (m > 0)
+    return `${m} 分钟`
+  return `${s} 秒`
+}
 const actionableOrders = computed(() => {
   const now = clock.value.getTime()
   const place = openOrders.value
@@ -159,7 +170,8 @@ const actionableOrders = computed(() => {
   const checkout = openOrders.value
     .filter(row => Number(row.order_id) > 0 && Number(row.checkout_at_ms) > 0 && Number(row.checkout_at_ms) <= now + 1000)
     .map(row => Number(row.order_id))
-  return { place, checkout, total: place.length + checkout.length }
+  const dining = Math.max(0, openOrders.value.length - place.length - checkout.length)
+  return { place, checkout, dining, total: place.length + checkout.length }
 })
 
 const lowStockSlotsCount = computed(() =>
@@ -180,9 +192,13 @@ const claimableWageIds = computed<number[]>(() =>
 const studyRecords = computed<any[]>(() => overview.value?.study || [])
 const activeStudyCount = computed(() => studyRecords.value.filter(r => Number(r.state) === 1).length)
 const readyStudyCount = computed(() => studyRecords.value.filter(r => Number(r.state) === 2).length)
+const currentStudyRecord = computed<any>(() =>
+  studyRecords.value.find(r => Number(r.state) === 2)
+  || studyRecords.value.find(r => Number(r.state) === 1)
+  || null,
+)
 const activeStudySummary = computed(() => {
-  const current = studyRecords.value.find(r => Number(r.state) === 2)
-    || studyRecords.value.find(r => Number(r.state) === 1)
+  const current = currentStudyRecord.value
   if (!current)
     return ''
   const dishName = dishNameMap.value.get(Number(current.dish_id)) || `菜品 #${current.dish_id}`
@@ -191,6 +207,22 @@ const activeStudySummary = computed(() => {
   const prefix = Number(current.state) === 2 ? '已完成待召回' : '偷师中'
   return cap > 0 ? `${prefix}：${dishName}（累计熟练度 ${acc} / ${cap}）` : `${prefix}：${dishName}`
 })
+
+async function handleRecallStudy() {
+  const id = String(currentAccountId.value || '')
+  const rec = currentStudyRecord.value
+  if (!id || !rec?.dispatch_id)
+    return
+  const early = Number(rec.state) === 1
+  const res = await restaurantStore.runAction(id, 'recallStudy', {
+    dispatchId: Number(rec.dispatch_id),
+    early,
+  }, ['overview', 'study'])
+  if (res.ok)
+    toast.success('已召回偷师分身')
+  else
+    toast.error(res.error || '召回偷师失败')
+}
 
 const decorLevel = computed(() => Number(restaurant.value?.score?.decor_level || 0))
 const decorScore = computed(() => Number(restaurant.value?.score?.total_score || restaurant.value?.score?.score || 0))
@@ -447,8 +479,20 @@ onBeforeUnmount(() => {
                 </div>
               </article>
             </div>
+            <div v-if="offlineSettlement" class="rst-offline-summary">
+              <span>
+                最近离线结算（{{ formatOfflineDuration(offlineSettlement.offlineSeconds) }}）：
+                售出主餐 {{ offlineSettlement.mainSoldCount }} / 配餐 {{ offlineSettlement.sideSoldCount }} 份
+                · +{{ formatCount(offlineSettlement.coin) }} 美食金币
+                <template v-if="offlineSettlement.exp > 0">
+                  · +{{ formatCount(offlineSettlement.exp) }} 经验
+                </template>
+              </span>
+            </div>
             <footer class="rst-mod__foot">
-              <span>在桌订单 {{ openOrders.length }} 桌 · 可结算 {{ actionableOrders.checkout.length }}</span>
+              <span>
+                在桌 {{ openOrders.length }} 桌（待上菜 {{ actionableOrders.place.length }} · 用餐中 {{ actionableOrders.dining }} · 待结账 {{ actionableOrders.checkout.length }}）
+              </span>
               <BaseButton to="/restaurant/personal" variant="text" size="sm">
                 进入我的餐厅 →
               </BaseButton>
@@ -562,10 +606,21 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <footer class="rst-mod__foot">
-              <span>{{ activeStudySummary || `基础时薪 ${formatCount(profile?.baseWagePerHour || 0)} 美食金币` }}</span>
-              <BaseButton to="/restaurant/friends" variant="text" size="sm">
-                前往好友餐厅 →
-              </BaseButton>
+              <span class="min-w-0 truncate">{{ activeStudySummary || `基础时薪 ${formatCount(profile?.baseWagePerHour || 0)} 美食金币` }}</span>
+              <div class="rst-mod__actions">
+                <BaseButton
+                  v-if="currentStudyRecord"
+                  variant="secondary"
+                  size="sm"
+                  :disabled="busy"
+                  @click="handleRecallStudy"
+                >
+                  {{ Number(currentStudyRecord.state) === 2 ? '收取偷师' : '召回偷师' }}
+                </BaseButton>
+                <BaseButton to="/restaurant/friends" variant="text" size="sm">
+                  前往好友餐厅 →
+                </BaseButton>
+              </div>
             </footer>
           </section>
 
@@ -887,6 +942,16 @@ onBeforeUnmount(() => {
 .rst-offline-box span {
   font-size: var(--text-caption, 12px);
   color: var(--ui-muted);
+}
+
+.rst-offline-summary {
+  padding: 8px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--ui-surface-soft);
+  font-size: var(--text-caption, 12px);
+  color: var(--ui-ink);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 639px) {
