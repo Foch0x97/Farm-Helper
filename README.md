@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="https://foch0x97.github.io/Farm-Helper/">
-    <img src="docs/images/current/preview-cover-glass.jpg" alt="点击进入经典农场助手在线交互预览" width="100%">
+    <img src="docs/images/current/preview-cover-liquid.jpg" alt="点击进入经典农场助手在线交互预览" width="100%">
   </a>
 </p>
 
