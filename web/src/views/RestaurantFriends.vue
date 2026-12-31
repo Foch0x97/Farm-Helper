@@ -175,7 +175,7 @@ async function openStudyModal(friend: any) {
   studyCandidates.value = []
   loadingCandidates.value = true
   try {
-    const res = await restaurantStore.runAction(id, 'getStudyCandidates', { hostGid: Number(friend.gid), hostType: 0 })
+    const res = await restaurantStore.runAction(id, 'getStudyCandidates', { hostGid: Number(friend.gid), hostType: Number(friend.hostType || 0) })
     if (res.ok)
       studyCandidates.value = res.data?.candidates || []
     else
@@ -192,7 +192,7 @@ async function dispatchStudy(candidate: any) {
   if (!id || !friend)
     return
   const dishId = Number(candidate.dish_id)
-  const res = await restaurantStore.runAction(id, 'dispatchStudy', { hostGid: Number(friend.gid), dishId, hostType: 0 }, ['study', 'overview'])
+  const res = await restaurantStore.runAction(id, 'dispatchStudy', { hostGid: Number(friend.gid), dishId, hostType: Number(friend.hostType || 0) }, ['study', 'overview'])
   if (res.ok) {
     toast.success(`已派遣偷师「${dishMeta(dishId).name}」`)
     studyModalFriend.value = null

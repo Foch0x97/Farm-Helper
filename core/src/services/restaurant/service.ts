@@ -234,12 +234,23 @@ async function getActivityTaskEvents(): Promise<any[]> {
 }
 
 function filterValidFriends(friends: any[]): any[] {
+    const selfGid = toNum(getUserState()?.gid);
     return list(friends).filter((friend: any) => {
         const gid = toNum(friend?.gid);
         if (!gid) return false;
+        if (selfGid > 0 && gid === selfGid) return false;
         if (friend?.blocked || friend?.is_blocked) return false;
         return true;
     });
+}
+
+/**
+ * 系统分配好友的 open_id 为短标识（实测 5 位，正常微信好友为 28 位），
+ * 进场与偷师接口需要使用 host_type=1；普通玩家好友使用 host_type=0。
+ */
+function restaurantFriendHostType(friend: any): number {
+    const openId = String(friend?.open_id || '').trim();
+    return openId.length > 0 && openId.length < 16 ? 1 : 0;
 }
 
 function enrichFriendRow(friend: any): any {
@@ -644,6 +655,7 @@ async function getStudyData(sceneRestaurant?: any): Promise<any> {
             name: String(friend.name || ''),
             remark: String(friend.remark || ''),
             avatarUrl: String(friend.avatar_url || ''),
+            hostType: restaurantFriendHostType(friend),
             restaurant: friend.restaurant ? {
                 name: friend.restaurant.restaurant?.name || '',
                 level: toNum(friend.restaurant.restaurant?.level),
@@ -1291,5 +1303,5 @@ module.exports = {
     getRestaurantRaw, getRecipeRaw, getEmployRaw, getStudyRaw, getStaffCandidatesRaw,
     getBuilderRaw, getActivityTaskEvents, getFriendsRaw, getFriendsPlain,
     getOverviewData, getRecipesData, getStaffData, getBuildData, getStudyData, getEventsData, getRestaurantBagData, getRestaurantItemBalance, readRestaurantCurrencies, getUsableItems, getPage, getGrowthFundEvents, getInviteGiftEvents,
-    flattenActivityGroups, taskEventsFromReply, growthFundsFromReply, mapOfflineSettlement, decorateDish, recipeList, plain, list, ms, toNum, cfg, errText,
+    flattenActivityGroups, taskEventsFromReply, growthFundsFromReply, mapOfflineSettlement, decorateDish, recipeList, plain, list, ms, toNum, cfg, errText, restaurantFriendHostType,
 };

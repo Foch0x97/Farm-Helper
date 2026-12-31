@@ -88,7 +88,8 @@ function isNotOpenError(error: any): boolean {
 
 function isNonMutualFriendError(error: any): boolean {
     const text = String(error?.code || error?.message || error || '');
-    return text.includes('1054102') || text.includes('非双向好友') || text.includes('已拉黑');
+    return text.includes('1002002') || text.includes('1054102')
+        || text.includes('不是好友') || text.includes('非双向好友') || text.includes('已拉黑');
 }
 
 function isStudyAlreadyDispatchedError(error: any): boolean {
@@ -985,15 +986,16 @@ async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_S
         lastStudyActionAt = Date.now();
         probed++;
         studyCursorGid = hostGid;
+        const hostType = service.restaurantFriendHostType(friend);
         try {
-            const dispatched = await withFriendRestaurant(hostGid, 0, async () => {
-                const reply = await rpc('getStudyCandidates', { host_gid: hostGid, host_type: 0 });
+            const dispatched = await withFriendRestaurant(hostGid, hostType, async () => {
+                const reply = await rpc('getStudyCandidates', { host_gid: hostGid, host_type: hostType });
                 const candidates = (Array.isArray(reply?.candidates) ? reply.candidates : [])
                     .filter((row: any) => toNum(row.dish_id) > 0 && toNum(row.total_proficiency) < toNum(row.proficiency_cap))
                     .sort((a: any, b: any) => compareStudyCandidate(a, b, fastStudy));
                 const candidate = candidates[0];
                 if (!candidate) return null;
-                await rpc('dispatchStudy', { host_gid: hostGid, dish_id: toNum(candidate.dish_id), host_type: 0 }, true);
+                await rpc('dispatchStudy', { host_gid: hostGid, dish_id: toNum(candidate.dish_id), host_type: hostType }, true);
                 return candidate;
             });
             if (!dispatched) {
@@ -2589,6 +2591,7 @@ module.exports = {
     getPatrolStatus,
     nextRunAt,
     run,
+    isNonMutualFriendError,
     claimEvents,
     claimEventsManual,
     getCheckIntervalMs,

@@ -1494,3 +1494,172 @@ test('自动偷师按好友菜系与餐厅等级剪枝，该等级下菜谱已�
     const highLevel = rstCfg.parseRestaurantCondition(higherDish.cond).restaurantLevel;
     assert.equal(rstAuto.hasUnmasteredDishForCuisineLevel(cuisineId, highLevel, myProf), true, '好友升级解锁新菜后应自动恢复查看');
 });
+
+test('餐厅 EnterScene 1002002 按非好友错误归类', () => {
+    const rstAuto = require('../dist/services/restaurant/automation');
+    assert.equal(
+        rstAuto.isNonMutualFriendError(new Error('gamepb.visitpb.VisitService.EnterScene 错误: code=1002002 不是好友无法拜访')),
+        true,
+    );
+    assert.equal(rstAuto.isNonMutualFriendError(new Error('code=1054102 非双向好友')), true);
+    assert.equal(rstAuto.isNonMutualFriendError(new Error('code=1020002 网络繁忙')), false);
+});
+
+test('餐厅好友列表过滤玩家自己的 GID', async () => {
+    const { CONFIG } = require('../dist/config/config');
+    const network = require('../dist/utils/network');
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+
+    const prevPlatform = CONFIG.platform;
+    const prevSend = network.sendMsgAsync;
+    const prevGetUserState = network.getUserState;
+    try {
+        CONFIG.platform = 'wx';
+        network.getUserState = () => ({ gid: 10001, globalSceneId: 3, unlockedSceneIds: [1, 2, 3] });
+        network.sendMsgAsync = async (service, method) => {
+            if (method === 'GetAll') {
+                return {
+                    body: types.GetAllFriendsReply.encode({
+                        game_friends: [
+                            { gid: 20002, name: '好友', restaurant: { study: { can_study: true } } },
+                            { gid: 10001, name: '自己', restaurant: { study: { can_study: true } } },
+                        ],
+                    }).finish(),
+                };
+            }
+            throw new Error(`unexpected ${service}.${method}`);
+        };
+
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        const service = require('../dist/services/restaurant/service');
+        const friends = await service.getFriendsPlain();
+        assert.deepEqual(friends.map((friend) => Number(friend.gid)), [20002]);
+    } finally {
+        CONFIG.platform = prevPlatform;
+        network.sendMsgAsync = prevSend;
+        network.getUserState = prevGetUserState;
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+    }
+});
+
+test('餐厅系统分配好友使用 host_type=1，普通好友使用 0', () => {
+    const service = require('../dist/services/restaurant/service');
+    assert.equal(service.restaurantFriendHostType({ open_id: '12345' }), 1);
+    assert.equal(service.restaurantFriendHostType({ open_id: 'a'.repeat(28) }), 0);
+    assert.equal(service.restaurantFriendHostType({}), 0);
+});
+
+test('餐厅自动偷师对短 open_id 系统好友使用 host_type=1', async () => {
+    const { CONFIG } = require('../dist/config/config');
+    const network = require('../dist/utils/network');
+    const store = require('../dist/models/store');
+    const cfg = require('../dist/config/restaurant-automation');
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+
+    const prevPlatform = CONFIG.platform;
+    const prevSend = network.sendMsgAsync;
+    const prevLoginScene = network.loginGameScene;
+    const prevGetUserState = network.getUserState;
+    const prevGetWs = network.getWs;
+    const prevGetAuto = store.getAutomation;
+    const seen = { enter: null, candidates: null, dispatch: null };
+
+    try {
+        CONFIG.platform = 'wx';
+        const fakeWs = { readyState: 1 };
+        const fakeUser = { gid: 10001, globalSceneId: 1, unlockedSceneIds: [1, 2, 3] };
+        network.getWs = () => fakeWs;
+        network.getUserState = () => fakeUser;
+        network.loginGameScene = async (id) => {
+            fakeUser.globalSceneId = id;
+            return { global_scene_id: id };
+        };
+        const auto = { ...cfg.RESTAURANT_AUTOMATION_DEFAULTS };
+        for (const key of cfg.RESTAURANT_OWN_SWITCH_KEYS) auto[key] = false;
+        Object.assign(auto, {
+            restaurant_auto_study: true,
+            restaurant_auto_friend_interact: false,
+            restaurant_auto_send_flower: false,
+            restaurant_check_min_seconds: 300,
+            restaurant_check_max_seconds: 300,
+            restaurant_friend_check_min_seconds: 300,
+            restaurant_friend_check_max_seconds: 300,
+            restaurant_study_delay_seconds: 0,
+        });
+        store.getAutomation = () => auto;
+        network.sendMsgAsync = async (service, method, body) => {
+            if (method === 'GetRestaurant') {
+                return { body: types.RstGetRestaurantReply.encode({ restaurant: { profile: { level: 10, name: '测试餐厅' } } }).finish() };
+            }
+            if (method === 'GetStudyDispatches') {
+                return { body: types.RstGetStudyDispatchesReply.encode({ records: [] }).finish() };
+            }
+            if (method === 'GetAll') {
+                return {
+                    body: types.GetAllFriendsReply.encode({
+                        game_friends: [{
+                            gid: 21055,
+                            open_id: '12345',
+                            name: '阿芹',
+                            restaurant: {
+                                restaurant: { name: '阿芹', level: 26, cuisine_id: 1 },
+                                study: { can_study: true, reception_free: 1 },
+                            },
+                        }],
+                    }).finish(),
+                };
+            }
+            if (method === 'EnterScene') {
+                const req = types.RstEnterSceneRequest.decode(body);
+                seen.enter = { hostGid: Number(req.host_gid), hostType: Number(req.host_type) };
+                return { body: types.RstEnterSceneReply.encode({ global_scene_id: 3 }).finish() };
+            }
+            if (method === 'LeaveScene') {
+                return { body: types.RstLeaveSceneReply.encode({}).finish() };
+            }
+            if (method === 'GetStudyCandidates') {
+                const req = types.RstGetStudyCandidatesRequest.decode(body);
+                seen.candidates = { hostGid: Number(req.host_gid), hostType: Number(req.host_type) };
+                return {
+                    body: types.RstGetStudyCandidatesReply.encode({
+                        candidates: [{ dish_id: 1901003, total_proficiency: 0, proficiency_cap: 100 }],
+                    }).finish(),
+                };
+            }
+            if (method === 'DispatchStudy') {
+                const req = types.RstDispatchStudyRequest.decode(body);
+                seen.dispatch = { hostGid: Number(req.host_gid), hostType: Number(req.host_type) };
+                return { body: types.RstDispatchStudyReply.encode({ dispatch_id: 1 }).finish() };
+            }
+            if (method === 'GetAllRecipeProgress') {
+                throw new Error('recipe overview not needed');
+            }
+            throw new Error(`unexpected ${service}.${method}`);
+        };
+
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        delete require.cache[require.resolve('../dist/services/restaurant/automation')];
+        const rstAuto = require('../dist/services/restaurant/automation');
+        rstAuto.resetSchedule();
+        await rstAuto.run();
+
+        assert.deepEqual(seen.enter, { hostGid: 21055, hostType: 1 });
+        assert.deepEqual(seen.candidates, { hostGid: 21055, hostType: 1 });
+        assert.deepEqual(seen.dispatch, { hostGid: 21055, hostType: 1 });
+    } finally {
+        CONFIG.platform = prevPlatform;
+        network.sendMsgAsync = prevSend;
+        network.loginGameScene = prevLoginScene;
+        network.getUserState = prevGetUserState;
+        network.getWs = prevGetWs;
+        store.getAutomation = prevGetAuto;
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        delete require.cache[require.resolve('../dist/services/restaurant/automation')];
+    }
+});
