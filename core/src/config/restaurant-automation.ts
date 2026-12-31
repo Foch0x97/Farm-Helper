@@ -3,6 +3,7 @@ import { quietMinutesRemaining } from '../utils/quiet-hours';
 export const RESTAURANT_AUTOMATION_DEFAULTS = {
     restaurant_auto_orders: true,
     restaurant_auto_restock: true,
+    restaurant_auto_clean_trash: true,
     restaurant_auto_research: false,
     restaurant_auto_speed_research: false,
     restaurant_auto_study: false,
@@ -46,6 +47,7 @@ const PATROL_INTERVAL_FIELDS = [
 export const RESTAURANT_OWN_SWITCH_KEYS = [
     'restaurant_auto_orders',
     'restaurant_auto_restock',
+    'restaurant_auto_clean_trash',
     'restaurant_auto_research',
     'restaurant_auto_speed_research',
     'restaurant_auto_staff_claim',

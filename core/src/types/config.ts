@@ -134,6 +134,7 @@ export interface AutomationConfig extends RanchAutomationConfig {
   winter_wish_auto_reserve_stardust?: number;
   restaurant_auto_orders?: boolean;
   restaurant_auto_restock?: boolean;
+  restaurant_auto_clean_trash?: boolean;
   restaurant_auto_research?: boolean;
   restaurant_auto_speed_research?: boolean;
   restaurant_auto_study?: boolean;

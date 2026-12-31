@@ -46,6 +46,7 @@ test('restaurant automation defaults keep spending actions opt-in and clamp nume
     const auto = getAutomation();
     assert.equal(auto.restaurant_auto_orders, true);
     assert.equal(auto.restaurant_auto_restock, true);
+    assert.equal(auto.restaurant_auto_clean_trash, true);
     assert.equal(auto.restaurant_auto_tasks, true);
     assert.equal(auto.restaurant_auto_daily_gift, true);
     assert.equal(auto.restaurant_event_claim, true);
@@ -716,7 +717,7 @@ test('餐厅 useItem 未传 uid 时自动补查场景 3 背包 uid，遇到 1000
     }
 });
 
-test('餐厅自动偷师跳过上次派驻好友、遇 1054105 立即收手，且自家垃圾清理检查 can_clean_trash', async () => {
+test('餐厅自动偷师跳过上次派驻好友、遇 1054105 立即收手，且自家垃圾清理不受 can_clean_trash 限制', async () => {
     const { CONFIG } = require('../dist/config/config');
     const network = require('../dist/utils/network');
     const store = require('../dist/models/store');
@@ -732,6 +733,7 @@ test('餐厅自动偷师跳过上次派驻好友、遇 1054105 立即收手，�
     const prevGetAuto = store.getAutomation;
     const enteredHosts = [];
     let cleanTrashCalls = 0;
+    let cleanTrashRequest = null;
 
     try {
         CONFIG.platform = 'wx';
@@ -769,6 +771,11 @@ test('餐厅自动偷师跳过上次派驻好友、遇 1054105 立即收手，�
             }
             if (method === 'CleanTrash') {
                 cleanTrashCalls++;
+                const req = types.RstCleanTrashRequest.decode(body);
+                cleanTrashRequest = {
+                    hostGid: Number(req.host_gid),
+                    trashIds: Array.from(req.trash_ids || []).map(id => Number(id)),
+                };
                 return { body: types.RstCleanTrashReply.encode({ cleaned_count: 1 }).finish() };
             }
             if (method === 'GetStudyDispatches') {
@@ -820,7 +827,8 @@ test('餐厅自动偷师跳过上次派驻好友、遇 1054105 立即收手，�
         rstAuto.resetSchedule();
         await rstAuto.run();
 
-        assert.equal(cleanTrashCalls, 0, 'can_clean_trash 为 false 时不应尝试清理自家垃圾');
+        assert.equal(cleanTrashCalls, 1, '启用自动打扫餐厅垃圾后，即使 can_clean_trash 为 false 也应清理自家垃圾');
+        assert.deepEqual(cleanTrashRequest, { hostGid: 0, trashIds: [1] }, '应使用 host_gid=0 与自家垃圾 ID 调用 CleanTrash');
         assert.deepEqual(enteredHosts, [3002], '应跳过上次偷师好友 3001，且在 3002 收到 1054105 后立刻停止不再探访 3003');
     } finally {
         CONFIG.platform = prevPlatform;

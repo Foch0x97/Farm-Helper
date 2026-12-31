@@ -196,6 +196,7 @@ const activeRestaurantModule = shallowRef<RestaurantModuleKey>('restaurant-core'
 const restaurantDailySwitches = [
   ['restaurant_auto_orders', '自动上菜与结账'],
   ['restaurant_auto_restock', '低库存自动补货'],
+  ['restaurant_auto_clean_trash', '自动打扫餐厅垃圾'],
   ['restaurant_auto_use_takeout', '自动使用外卖道具'],
   ['restaurant_auto_tasks', '自动领取餐厅任务'],
   ['restaurant_auto_daily_gift', '自动领每日免费礼包'],

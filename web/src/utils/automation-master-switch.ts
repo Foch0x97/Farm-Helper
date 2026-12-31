@@ -74,6 +74,7 @@ export const AUTOMATION_SPACE_SWITCH_KEYS: Record<AutomationSpace, readonly stri
   restaurant: [
     'restaurant_auto_orders',
     'restaurant_auto_restock',
+    'restaurant_auto_clean_trash',
     'restaurant_auto_tasks',
     'restaurant_auto_daily_gift',
     'restaurant_auto_share',
@@ -118,6 +119,7 @@ export const AUTOMATION_SPACE_SAFE_DEFAULTS: Record<AutomationSpace, readonly st
   restaurant: [
     'restaurant_auto_orders',
     'restaurant_auto_restock',
+    'restaurant_auto_clean_trash',
     'restaurant_auto_tasks',
     'restaurant_auto_daily_gift',
     'restaurant_auto_share',

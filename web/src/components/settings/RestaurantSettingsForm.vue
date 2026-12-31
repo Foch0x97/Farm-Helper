@@ -45,6 +45,7 @@ const patrolFields = [
 const automationKeys = new Set([
   'restaurant_auto_orders',
   'restaurant_auto_restock',
+  'restaurant_auto_clean_trash',
   'restaurant_auto_tasks',
   'restaurant_auto_daily_gift',
   'restaurant_auto_share',
@@ -67,6 +68,7 @@ const automationKeys = new Set([
 const DEFAULTS: Record<string, boolean | number | string | string[]> = {
   restaurant_auto_orders: true,
   restaurant_auto_restock: true,
+  restaurant_auto_clean_trash: true,
   restaurant_auto_tasks: true,
   restaurant_auto_daily_gift: true,
   restaurant_auto_share: true,

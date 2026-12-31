@@ -78,6 +78,7 @@ test('RestaurantSettingsForm persists every restaurant automation toggle without
   const requiredKeys = [
     'restaurant_auto_orders',
     'restaurant_auto_restock',
+    'restaurant_auto_clean_trash',
     'restaurant_auto_tasks',
     'restaurant_auto_daily_gift',
     'restaurant_auto_share',
@@ -100,6 +101,15 @@ test('RestaurantSettingsForm persists every restaurant automation toggle without
     assert.ok(formSrc.includes(`'${key}'`), `RestaurantSettingsForm.vue missing automationKeys entry: ${key}`)
     assert.ok(formSrc.includes(`${key}:`), `RestaurantSettingsForm.vue missing DEFAULTS entry: ${key}`)
   }
+})
+
+test('餐厅日常经营将自动打扫餐厅垃圾放在低库存自动补货下方', () => {
+  const src = readFileSync(path.resolve(webRoot, 'src/components/settings/AutomationSettingsForm.vue'), 'utf8')
+  const restockAt = src.indexOf("['restaurant_auto_restock', '低库存自动补货']")
+  const cleanTrashAt = src.indexOf("['restaurant_auto_clean_trash', '自动打扫餐厅垃圾']")
+  const takeoutAt = src.indexOf("['restaurant_auto_use_takeout', '自动使用外卖道具']")
+  assert.ok(restockAt >= 0, '未找到低库存自动补货开关')
+  assert.ok(cleanTrashAt > restockAt && (takeoutAt < 0 || cleanTrashAt < takeoutAt), '自动打扫餐厅垃圾应紧跟在低库存自动补货之后')
 })
 
 test('all 5 restaurant views use formatClaimToast for actual received reward toasts', () => {

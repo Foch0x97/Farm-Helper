@@ -865,6 +865,32 @@ async function autoSendFlower(auto: any, studyDelayMs = 0, sliceDeadline = Date.
     return { count: sent, resumeAt };
 }
 
+async function autoCleanTrash(restaurant: any, delayMs = 0): Promise<number> {
+    if (isFeatureBlocked('clean_trash')) return 0;
+    const trashes = Array.isArray(restaurant?.social?.trashes) ? restaurant.social.trashes : [];
+    const trashIds = trashes.map((row: any) => toNum(row?.trash_id)).filter((id: number) => id > 0);
+    if (!trashIds.length) return 0;
+    await waitOwnDelay(delayMs);
+    try {
+        const reply = await execute('cleanTrash', { hostGid: 0, trashIds });
+        const cleaned = toNum(reply?.cleaned_count);
+        if (cleaned > 0) {
+            log('餐厅', `自动打扫餐厅垃圾 ×${cleaned}`, {
+                module: 'restaurant',
+                event: 'restaurant_clean_trash',
+                result: 'ok',
+            });
+        }
+        return cleaned;
+    } catch (error) {
+        if (isNotOpenError(error)) {
+            blockFeature('clean_trash', '餐厅打扫垃圾功能暂未开启，暂停自动打扫', 10);
+            return 0;
+        }
+        throw error;
+    }
+}
+
 async function autoCleanSocial(restaurant: any, delayMs = 0): Promise<number> {
     let total = 0;
     const items = Array.isArray(restaurant?.social?.social_items) ? restaurant.social.social_items : [];
@@ -875,16 +901,6 @@ async function autoCleanSocial(restaurant: any, delayMs = 0): Promise<number> {
         const cleaned = toNum(reply?.cleaned_count) || ids.length;
         total += cleaned;
         log('餐厅', `自动清理餐厅社交物品 ×${cleaned}`, { module: 'restaurant', event: 'restaurant_clean_social', result: 'ok' });
-    }
-    // 清理自家垃圾前必须确认服务端允许（can_clean_trash === true），避免无权清理时每轮空撞报错
-    const trashes = Array.isArray(restaurant?.social?.trashes) ? restaurant.social.trashes : [];
-    const trashIds = trashes.map((row: any) => toNum(row?.trash_id)).filter((id: number) => id > 0);
-    if (trashIds.length && restaurant?.social?.can_clean_trash === true) {
-        await waitOwnDelay(delayMs);
-        const reply = await execute('cleanTrash', { hostGid: 0, trashIds });
-        const cleaned = toNum(reply?.cleaned_count) || trashIds.length;
-        total += cleaned;
-        log('餐厅', `自动清理自家餐厅垃圾 ×${cleaned}`, { module: 'restaurant', event: 'restaurant_clean_social', result: 'ok' });
     }
     return total;
 }
@@ -1641,6 +1657,9 @@ async function run(): Promise<void> {
                 if (busyUntil > Date.now()) return;
                 if (enabled('restaurant_auto_restock')) {
                     try { const n = await autoRestock(restaurant, Number(auto?.restaurant_restock_threshold_percent) || 20, ownDelayMs); if (n) actions.push(`补货${n}`); } catch (error) { noteError('补货', error); }
+                }
+                if (enabled('restaurant_auto_clean_trash')) {
+                    try { const n = await autoCleanTrash(restaurant, ownDelayMs); if (n) actions.push(`打扫垃圾${n}`); } catch (error) { noteError('打扫餐厅垃圾', error); }
                 }
                 if (enabled('restaurant_auto_clean_social')) {
                     try { const n = await autoCleanSocial(restaurant, ownDelayMs); if (n) actions.push(`清理社交${n}`); } catch (error) { noteError('清理社交物品', error); }
