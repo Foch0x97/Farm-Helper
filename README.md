@@ -10,16 +10,15 @@
 </p>
 
 <p align="center">
-  <a href="https://foch0x97.github.io/Farm-Helper/"><strong>在线交互预览</strong></a>
-  &nbsp;·&nbsp; <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载最新正式版</strong></a>
+  <a href="https://github.com/Foch0x97/Farm-Helper/releases/latest"><strong>下载最新正式版</strong></a>
   &nbsp;·&nbsp; <a href="#docker-compose">Docker 部署</a>
   &nbsp;·&nbsp; <a href="https://hub.docker.com/r/foch0x97/farm-helper">Docker Hub</a>
   &nbsp;·&nbsp; <a href="docs/features.md">功能与截图</a>
   &nbsp;·&nbsp; <a href="CHANGELOG.md">更新日志</a>
 </p>
 
-> **在线交互预览**：[https://foch0x97.github.io/Farm-Helper/](https://foch0x97.github.io/Farm-Helper/)
-> 无需部署与登录，浏览器直接体验农场 / 牧场 / 餐厅三空间、2.5D 可视化房间布置、自动控制开关、4 套玻璃材质与深浅色主题，并支持一键切换管理员 / 普通用户视角（内置纯前端匿名演示数据，每次正式版发布后自动更新）。
+> **在线交互预览**：[https://foch0x97.github.io/Farm-Helper/](https://foch0x97.github.io/Farm-Helper/)<br>
+> 无需部署与登录，浏览器直接体验农场 / 牧场 / 餐厅三空间、2.5D 可视化房间布置、自动控制开关、4 套玻璃材质与深浅色主题，并支持一键切换管理员 / 普通用户视角。
 
 ## 功能概览
 
