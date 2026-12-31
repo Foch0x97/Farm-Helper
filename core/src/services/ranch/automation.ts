@@ -5,7 +5,7 @@ import { getRanchFriendList, refreshRanchFriendStatus } from './friend-roster';
 import { postToMaster } from '../friend/gid-manager';
 import { openStockingRotation, selectRotatingAnimal } from './stocking-rotation';
 import { getShinePanel } from './shine';
-import { getLab, ranchLevel, usableLabCount, isLabBookTargetComplete, selectLabAutoAnimal } from './lab';
+import { getLab, ranchLevel, usableLabCount, isLabBookTargetComplete, selectLabAutoAnimal, selectShineStockCub } from './lab';
 import { SHINE_GIFT_ITEM_ID, SHINE_REQUIRED_LEVEL } from '../../config/ranch-shine';
 export {};
 
@@ -547,7 +547,11 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                                 && (discountedOnly
                                     ? entry.discounted === true && rewardPriority.includes(Number(entry.reward.id))
                                     : (getAutomation().ranch_market_all_goods || rewardPriority.includes(Number(entry.reward.id)))));
-                            goods.sort((a: any, b: any) => rewardPriority.indexOf(Number(a.reward.id)) - rewardPriority.indexOf(Number(b.reward.id)));
+                            const priorityRank = (rewardId: number) => {
+                                const idx = rewardPriority.indexOf(rewardId);
+                                return idx >= 0 ? idx : rewardPriority.length;
+                            };
+                            goods.sort((a: any, b: any) => priorityRank(Number(a.reward.id)) - priorityRank(Number(b.reward.id)));
                             for (const good of goods) {
                                 while (enabled(key) && good.remaining !== 0 && marketIsOpen(rotation)) {
                                     const stock = available(currencyId);
@@ -617,9 +621,14 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
                     if (!ownAllowed(getAutomation()) || !enabled('ranch_shine_stock')) return;
                     const stock = inventory(raw).filter((item: any) => item.shineCub && !item.locked && available(item.id) > 0n);
                     const facilities = raw.cells.facilities.filter((row: any) => row.state === 1 && row.ranch?.animal_count < row.ranch?.capacity);
+                    const currentAuto = getAutomation();
                     for (const facility of facilities) {
                         const type = facility.ranch.husbandry_type === 1 ? '窝' : '棚';
-                        const cub = stock.find((item: any) => item.husbandryType === type && available(item.id) > 0n);
+                        const cub: any = selectShineStockCub(
+                            stock.filter((item: any) => available(item.id) > 0n),
+                            type,
+                            currentAuto,
+                        );
                         if (cub) await act('ranch_shine_stock', 'place', { ranchId: quantity(facility.instance_id), itemId: cub.id, uid: cub.uid, count: 1 });
                     }
                 });

@@ -132,11 +132,31 @@ function requestViaDirectIp(
     headersObj: Record<string, string>,
     body: string | Buffer | Uint8Array | undefined,
     timeoutMs: number,
+    signal?: AbortSignal,
 ): Promise<HttpResult> {
+    if (signal?.aborted) {
+        return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error('HTTP request aborted'));
+    }
     return new Promise((resolve, reject) => {
         const parsed = new URL(rawUrl);
         const isHttps = parsed.protocol === 'https:';
         const mod = isHttps ? https : http;
+        let settled = false;
+        const cleanup = () => {
+            if (signal) signal.removeEventListener('abort', onAbort);
+        };
+        const finishResolve = (result: HttpResult) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            resolve(result);
+        };
+        const finishReject = (err: unknown) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            reject(err instanceof Error ? err : new Error(String(err || 'HTTP request failed')));
+        };
         const req = mod.request(parsed, {
             method,
             headers: headersObj,
@@ -153,6 +173,8 @@ function requestViaDirectIp(
         }, (res) => {
             const chunks: Buffer[] = [];
             res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+            res.on('error', finishReject);
+            res.on('aborted', () => finishReject(new Error('HTTP response aborted')));
             res.on('end', () => {
                 const responseHeaders = new Headers();
                 for (const [key, val] of Object.entries(res.headers)) {
@@ -163,7 +185,7 @@ function requestViaDirectIp(
                         responseHeaders.set(key, String(val));
                     }
                 }
-                resolve({
+                finishResolve({
                     status: res.statusCode || 0,
                     body: Buffer.concat(chunks),
                     headers: responseHeaders,
@@ -171,8 +193,14 @@ function requestViaDirectIp(
                 });
             });
         });
+        const onAbort = () => {
+            const err = signal?.reason instanceof Error ? signal.reason : new Error('HTTP request aborted');
+            req.destroy(err);
+            finishReject(err);
+        };
+        if (signal) signal.addEventListener('abort', onAbort, { once: true });
         req.on('timeout', () => req.destroy(new Error('HTTP request timeout')));
-        req.on('error', reject);
+        req.on('error', finishReject);
         if (body !== undefined) req.write(body);
         req.end();
     });
@@ -199,7 +227,7 @@ async function performSingleHop(
     // 仅在未配置全局代理且开启 DoH 回退时检测系统 DNS 是否被广告过滤/fake-IP 污染
     const preFallbackIp = (!hasExplicitProxy && hostname) ? await resolveHostFallbackIp(hostname) : null;
     if (preFallbackIp) {
-        const res = await requestViaDirectIp(currentUrl, preFallbackIp, method, headersToObject(headers), body, timeoutMs);
+        const res = await requestViaDirectIp(currentUrl, preFallbackIp, method, headersToObject(headers), body, timeoutMs, signal);
         if (jar) jar.absorb(currentUrl, res.headers);
         return res;
     }
@@ -217,7 +245,7 @@ async function performSingleHop(
         if (!hasExplicitProxy && hostname && isDoHFallbackEnabled() && !signal.aborted) {
             const dohIps = await lookupDoHIpv4(hostname).catch(() => []);
             if (dohIps.length) {
-                const res = await requestViaDirectIp(currentUrl, dohIps[0], method, headersToObject(headers), body, timeoutMs);
+                const res = await requestViaDirectIp(currentUrl, dohIps[0], method, headersToObject(headers), body, timeoutMs, signal);
                 if (jar) jar.absorb(currentUrl, res.headers);
                 return res;
             }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useIntervalFn } from '@vueuse/core'
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
@@ -61,6 +62,70 @@ watch([currentAccountId, isOnline], ([id, online]) => {
 
 const friends = computed<any[]>(() => data.value?.friends || [])
 const records = computed<any[]>(() => data.value?.records || [])
+const studyClockNow = ref(Date.now())
+const studyClockBase = ref(Date.now())
+const activeStudyByHost = computed(() => {
+  const map = new Map<string, any>()
+  for (const rec of records.value) {
+    const state = Number(rec?.state)
+    if (state !== 1 && state !== 2)
+      continue
+    const key = `${Number(rec?.host_gid)}:${Number(rec?.host_type || 0)}`
+    const prev = map.get(key)
+    if (!prev || (state === 1 && Number(prev.state) !== 1))
+      map.set(key, rec)
+  }
+  return map
+})
+watch(records, () => {
+  studyClockBase.value = Date.now()
+}, { immediate: true })
+useIntervalFn(() => {
+  studyClockNow.value = Date.now()
+}, 1000)
+
+function studyRecordFor(friend: any) {
+  return activeStudyByHost.value.get(`${Number(friend?.gid)}:${Number(friend?.hostType || 0)}`) || null
+}
+
+function studyRemainingSec(rec: any) {
+  if (Number(rec?.state) !== 1)
+    return 0
+  const base = Math.max(0, Number(rec?.remainingSec) || 0)
+  const elapsed = Math.max(0, Math.floor((studyClockNow.value - studyClockBase.value) / 1000))
+  return Math.max(0, base - elapsed)
+}
+
+function studyProficiencyProgress(rec: any) {
+  const cap = Number(rec?.proficiencyCap || 0)
+  if (cap <= 0)
+    return 0
+  const accumulated = Number(rec?.accumulatedProficiency ?? rec?.dishProficiency ?? 0)
+  return Math.min(100, Math.max(0, (accumulated / cap) * 100))
+}
+
+function formatStudyCountdown(sec: unknown) {
+  const total = Math.max(0, Math.ceil(Number(sec) || 0))
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  const mm = String(m).padStart(2, '0')
+  const ss = String(s).padStart(2, '0')
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
+}
+
+function studyCountdownLabel(rec: any) {
+  if (Number(rec?.state) === 2)
+    return '已完成 · 待召回'
+  const remaining = studyRemainingSec(rec)
+  return remaining > 0 ? `剩余 ${formatStudyCountdown(remaining)}` : '已完成 · 待召回'
+}
+
+function studyCountdownTone(rec: any) {
+  const completed = Number(rec?.state) === 2 || studyRemainingSec(rec) <= 0
+  return completed ? 'is-done' : 'is-working'
+}
+
 const hostLearners = computed<any[]>(() => data.value?.hostLearners?.learners || [])
 const dailyTuitionEarned = computed(() => Number(data.value?.hostLearners?.daily_tuition_earned?.count || 0))
 const dailyTuitionCap = computed(() => Number(data.value?.hostLearners?.daily_tuition_cap?.count || 0))
@@ -129,9 +194,9 @@ const sortedStudyCandidates = computed(() =>
 
 const filteredFriends = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
-  return friends.value.filter((f) => {
+  const matched = friends.value.filter((f) => {
     const r = f.restaurant || {}
-    if (filterMode.value === 'study' && !r.canStudy)
+    if (filterMode.value === 'study' && !r.canStudy && !studyRecordFor(f))
       return false
     if (filterMode.value === 'mooch' && !r.canMooch)
       return false
@@ -144,7 +209,44 @@ const filteredFriends = computed(() => {
     }
     return true
   })
+  return matched.map(friend => ({ ...friend, activeStudy: studyRecordFor(friend) }))
 })
+
+const STAFF_JOB_NAMES: Record<number, string> = { 1: '厨师', 2: '服务员', 3: '保安' }
+
+function staffStatusLabel(staffInfo: any) {
+  if (!staffInfo)
+    return ''
+  if (staffInfo.status === 'employed')
+    return `本店在职 · ${STAFF_JOB_NAMES[Number(staffInfo.job)] || '员工'}`
+  if (staffInfo.status === 'available')
+    return '可雇佣'
+  if (staffInfo.status === 'working_elsewhere')
+    return '别处打工中'
+  return '暂不可雇'
+}
+
+function staffStatusTone(staffInfo: any) {
+  if (staffInfo?.status === 'employed')
+    return 'is-done'
+  if (staffInfo?.status === 'available')
+    return 'is-available'
+  if (staffInfo?.status === 'working_elsewhere')
+    return 'is-working'
+  return ''
+}
+
+function friendBuffBadges(staffInfo: any): Array<{ text: string, grade: number }> {
+  const buffs = Array.isArray(staffInfo?.buffs) ? staffInfo.buffs : []
+  return buffs
+    .filter((b: any) => b && (b.name || Number(b.type || 0) > 0))
+    .slice(0, 2)
+    .map((b: any) => {
+      const grade = Math.max(1, Number(b.grade || 1))
+      const name = String(b.name || `特长 #${b.type || 0}`)
+      return { text: `${name} · ${grade}级`, grade }
+    })
+}
 
 function safeAvatar(url?: string) {
   const s = String(url || '').trim()
@@ -175,7 +277,7 @@ async function openStudyModal(friend: any) {
   studyCandidates.value = []
   loadingCandidates.value = true
   try {
-    const res = await restaurantStore.runAction(id, 'getStudyCandidates', { hostGid: Number(friend.gid), hostType: 0 })
+    const res = await restaurantStore.runAction(id, 'getStudyCandidates', { hostGid: Number(friend.gid), hostType: Number(friend.hostType || 0) })
     if (res.ok)
       studyCandidates.value = res.data?.candidates || []
     else
@@ -192,7 +294,7 @@ async function dispatchStudy(candidate: any) {
   if (!id || !friend)
     return
   const dishId = Number(candidate.dish_id)
-  const res = await restaurantStore.runAction(id, 'dispatchStudy', { hostGid: Number(friend.gid), dishId, hostType: 0 }, ['study', 'overview'])
+  const res = await restaurantStore.runAction(id, 'dispatchStudy', { hostGid: Number(friend.gid), dishId, hostType: Number(friend.hostType || 0) }, ['study', 'overview'])
   if (res.ok) {
     toast.success(`已派遣偷师「${dishMeta(dishId).name}」`)
     studyModalFriend.value = null
@@ -366,8 +468,60 @@ async function evictLearner(learner: any) {
                     <span class="rst-muted block truncate">{{ friend.restaurant?.name || '未命名餐厅' }} · Lv.{{ friend.restaurant?.level || 0 }}</span>
                   </div>
                 </div>
+                <span
+                  v-if="friend.activeStudy"
+                  class="rst-state"
+                  :class="studyCountdownTone(friend.activeStudy)"
+                >
+                  {{ studyCountdownLabel(friend.activeStudy) }}
+                </span>
               </div>
-              <div class="rst-actions">
+              <div v-if="friend.staffInfo" class="rst-staff-tags">
+                <span class="rst-state" :class="staffStatusTone(friend.staffInfo)">
+                  {{ staffStatusLabel(friend.staffInfo) }}
+                </span>
+                <span
+                  v-for="(badge, idx) in friendBuffBadges(friend.staffInfo)"
+                  :key="idx"
+                  class="rst-pill rst-buff-pill"
+                  :data-grade="badge.grade"
+                >
+                  {{ badge.text }}
+                </span>
+              </div>
+              <div v-if="friend.activeStudy" class="rst-prof rst-friend-study">
+                <div class="rst-prof__row">
+                  <span>已获得熟练度</span>
+                  <span v-if="Number(friend.activeStudy.proficiencyCap || 0) > 0" class="rst-num">
+                    {{ Number(friend.activeStudy.accumulatedProficiency ?? friend.activeStudy.dishProficiency ?? 0) }} / {{ Number(friend.activeStudy.proficiencyCap) }}
+                  </span>
+                  <span v-else class="rst-num">{{ friend.activeStudy.gained_proficiency || 0 }}</span>
+                </div>
+                <div
+                  class="rst-bar"
+                  role="progressbar"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  :aria-valuenow="Math.round(studyProficiencyProgress(friend.activeStudy))"
+                >
+                  <div class="rst-bar__fill" :style="{ width: `${studyProficiencyProgress(friend.activeStudy)}%` }" />
+                </div>
+                <div class="rst-friend-study__foot">
+                  <span class="rst-muted min-w-0 truncate">偷师：{{ dishMeta(friend.activeStudy.dish_id).name }}</span>
+                  <BaseButton
+                    variant="primary"
+                    size="sm"
+                    :disabled="busy"
+                    @click="recallStudy(friend.activeStudy)"
+                  >
+                    召回
+                  </BaseButton>
+                </div>
+              </div>
+              <div
+                v-if="friend.activeStudy ? (friend.restaurant?.canStudy || friend.restaurant?.canMooch || friend.restaurant?.canCleanTrash) : true"
+                class="rst-actions"
+              >
                 <BaseButton
                   v-if="friend.restaurant?.canStudy"
                   variant="primary"
@@ -395,7 +549,7 @@ async function evictLearner(learner: any) {
                 >
                   打扫
                 </BaseButton>
-                <span v-if="!friend.restaurant?.canStudy && !friend.restaurant?.canMooch && !friend.restaurant?.canCleanTrash" class="rst-muted">
+                <span v-if="!friend.activeStudy && !friend.restaurant?.canStudy && !friend.restaurant?.canMooch && !friend.restaurant?.canCleanTrash" class="rst-muted">
                   暂无可互动项
                 </span>
               </div>
@@ -432,7 +586,7 @@ async function evictLearner(learner: any) {
                   </template>
                   <template v-if="Number(rec.state) === 1">
                     · 本次预计 +{{ Number(rec.liveProficiency || rec.pending_proficiency || 0) }}<template v-if="Number(rec.expected_proficiency || 0) > 0"> / {{ Number(rec.expected_proficiency) }}</template>
-                    <template v-if="Number(rec.remainingSec || 0) > 0"> · 剩余 {{ formatStudyDuration(rec.remainingSec) }}</template>
+                    · {{ studyCountdownLabel(rec) }}
                   </template>
                   <template v-else>
                     · 待结熟练度 {{ rec.pending_proficiency || 0 }}
@@ -444,7 +598,7 @@ async function evictLearner(learner: any) {
                 <div v-if="Number(rec.proficiencyCap || 0) > 0" class="rst-study-bar mt-1.5">
                   <div
                     class="rst-study-bar__fill"
-                    :style="{ width: `${Math.min(100, Math.max(0, (Number(rec.accumulatedProficiency ?? rec.dishProficiency ?? 0) / Number(rec.proficiencyCap)) * 100))}%` }"
+                    :style="{ width: `${studyProficiencyProgress(rec)}%` }"
                   />
                 </div>
               </div>
@@ -634,6 +788,7 @@ async function evictLearner(learner: any) {
 
 .rst-friend-id {
   display: flex;
+  flex: 1;
   min-width: 0;
   align-items: center;
   gap: 10px;
@@ -688,6 +843,118 @@ async function evictLearner(learner: any) {
   border-radius: 999px;
   background: var(--progress-fill, var(--ui-primary));
   transition: width 0.25s ease;
+}
+
+.rst-state {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ui-bg-soft);
+  color: var(--ui-muted);
+  font-size: 11px;
+  font-weight: var(--fw-600, 600);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.rst-state.is-done {
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+}
+
+.rst-state.is-working {
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning);
+}
+
+.rst-state.is-available {
+  background: color-mix(in srgb, var(--ui-info, #3b82f6) 14%, transparent);
+  color: var(--ui-info, #2563eb);
+}
+
+.rst-staff-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.rst-buff-pill {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rst-buff-pill[data-grade='4'],
+.rst-buff-pill[data-grade='5'] {
+  background: color-mix(in srgb, var(--ui-warning, #f59e0b) 16%, transparent);
+  color: var(--ui-warning, #b45309);
+}
+
+.rst-buff-pill[data-grade='3'] {
+  background: color-mix(in srgb, #8b5cf6 16%, transparent);
+  color: #7c3aed;
+}
+
+:global(.dark) .rst-state.is-available {
+  color: #60a5fa;
+}
+
+:global(.dark) .rst-buff-pill[data-grade='4'],
+:global(.dark) .rst-buff-pill[data-grade='5'] {
+  color: #fbbf24;
+}
+
+:global(.dark) .rst-buff-pill[data-grade='3'] {
+  color: #c4b5fd;
+}
+
+.rst-prof {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rst-prof__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--text-caption, 12px);
+  color: var(--ui-muted);
+}
+
+.rst-num {
+  flex-shrink: 0;
+  font-size: var(--text-caption, 12px);
+  font-weight: var(--fw-600, 600);
+  color: var(--ui-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rst-bar {
+  height: 6px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--progress-track, var(--ui-bg-soft));
+}
+
+.rst-bar__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--progress-fill, var(--ui-primary));
+  transition: width 0.25s ease;
+}
+
+.rst-friend-study {
+  gap: 6px;
+}
+
+.rst-friend-study__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .rst-cand-list {

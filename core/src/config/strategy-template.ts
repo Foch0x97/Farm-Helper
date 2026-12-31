@@ -1,5 +1,5 @@
 export const PORTABLE_SETTINGS = [
-    'plantingStrategy', 'preferredSeedId', 'automation', 'intervals', 'friendQuietHours',
+    'plantingStrategy', 'preferredSeedId', 'automation', 'intervals', 'friendQuietHours', 'friendStealQuietHours',
     'stealDelaySeconds', 'plantOrderRandom', 'plantDelaySeconds',
     'fertilizerBuyOrganicCount', 'fertilizerBuyOrganicThresholdHours',
     'fertilizerBuyNormalCount', 'fertilizerBuyNormalThresholdHours', 'fertilizerBuyCheckIntervalMinutes',

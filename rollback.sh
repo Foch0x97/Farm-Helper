@@ -9,7 +9,8 @@ command -v node >/dev/null 2>&1 || {
     exit 1
 }
 
-if [[ ! -f "$SCRIPT_DIR/packages/session-contract/dist/index.js" ]]; then
+RUNTIME_DIR="${FARM_RUNTIME_DIR:-$SCRIPT_DIR/runtime}"
+if [[ ! -f "$SCRIPT_DIR/packages/session-contract/dist/index.js" && ! -f "$RUNTIME_DIR/session-host.lock" && ! -f "$RUNTIME_DIR/active-releases.json" ]]; then
     echo "rollback.sh: packages/session-contract/dist/index.js not built." >&2
     exit 1
 fi

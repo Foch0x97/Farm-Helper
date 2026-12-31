@@ -99,7 +99,7 @@ function cleanCookieValue(value: unknown): string {
 }
 
 /**
- * 手游助手专用 loginBuffer 换取（对齐 YYB-Go-Enhanced v0.3.19）：
+ * 手游助手专用 loginBuffer 换取：
  * /v3/syzs_get_wx_login_buffer_auth，业务 syzslogin_auth，user_type=1。
  */
 export async function requestSyzsLoginBuffer(
@@ -322,6 +322,7 @@ export const gameassistChannel: ScanChannel = {
             providerData: { ...(credential.providerData || {}), refreshBusiness: SYZS_BUSINESS_ID },
         };
         if (renewed && ctx.onRotated) await ctx.onRotated(rotated);
+        if (ctx.skipLoginBuffer) return rotated;
         const { loginBuffer, hostAppId } = await requestSyzsLoginBuffer({ openid: rotated.openid, accessToken, refreshToken }, timeout);
         return { ...rotated, loginBuffer, hostAppId };
     },

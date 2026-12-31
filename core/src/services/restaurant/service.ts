@@ -70,6 +70,7 @@ const readCache: {
     restaurant?: TimedEntry<any>;
     recipe?: TimedEntry<any>;
     employ?: TimedEntry<any>;
+    staffCandidates?: TimedEntry<any>;
     study?: TimedEntry<any>;
     scene3Bag?: TimedEntry<any>;
     tasksData?: TimedEntry<any>;
@@ -95,6 +96,7 @@ function invalidateRestaurantCache(): void {
     delete readCache.restaurant;
     delete readCache.recipe;
     delete readCache.employ;
+    delete readCache.staffCandidates;
     delete readCache.study;
     delete readCache.scene3Bag;
     delete readCache.tasksData;
@@ -234,12 +236,23 @@ async function getActivityTaskEvents(): Promise<any[]> {
 }
 
 function filterValidFriends(friends: any[]): any[] {
+    const selfGid = toNum(getUserState()?.gid);
     return list(friends).filter((friend: any) => {
         const gid = toNum(friend?.gid);
         if (!gid) return false;
+        if (selfGid > 0 && gid === selfGid) return false;
         if (friend?.blocked || friend?.is_blocked) return false;
         return true;
     });
+}
+
+/**
+ * 系统分配好友的 open_id 为短标识（短于 16 位，普通微信好友为 28 位），
+ * 进场与偷师/互动接口需携带 host_type=1；普通好友使用 host_type=0。
+ */
+function restaurantFriendHostType(friend: any): number {
+    const openId = String(friend?.open_id ?? friend?.openId ?? '').trim();
+    return openId.length > 0 && openId.length < 16 ? 1 : 0;
 }
 
 function enrichFriendRow(friend: any): any {
@@ -313,9 +326,16 @@ function recipeList(overview: any): any[] {
     return entries.map((row: any) => row).filter(Boolean);
 }
 
+function dishCoinAmountFromText(text: any): number {
+    const rows = cfg.parseRestaurantCosts(text);
+    const coin = rows.find((entry: any) => Number(entry?.id) === 1034);
+    return coin ? Math.max(0, toNum(coin.count)) : 0;
+}
+
 function decorateDish(row: any, progress?: any, restaurantLevel = 0) {
     const idle = cfg.getRestaurantDish(toNum(row?.dish_id));
     const isSide = idle?.dish_type === '配餐';
+    const recyclePrice = dishCoinAmountFromText(idle?.recycle_price);
     const requiredLevel = toNum(String(idle?.cond || '').match(/餐厅等级\s*[:：]\s*(\d+)/)?.[1] || 0);
     // 配餐不通过试配/研发解锁，服务端 recipe_state 恒为 0；按餐厅等级换算为 2(已解锁) / 3(等级不足)
     const levelUnlocked = isSide
@@ -338,6 +358,8 @@ function decorateDish(row: any, progress?: any, restaurantLevel = 0) {
         ...(levelUnlocked !== undefined ? { levelUnlocked } : {}),
         buyPrice: idle?.buy_price || '',
         sellPrice: idle?.sell_price || '',
+        recyclePrice,
+        recyclable: recyclePrice > 0,
         researchCost: idle?.research_cost || '',
         ingredientCount: toNum(idle?.ingredient_count),
         candidateIngredients: String(idle?.candidate_ingredients || ''),
@@ -421,14 +443,16 @@ async function getStaffData(sceneRestaurant?: any, useCache = false): Promise<an
     }
     let candidatesError = '';
     const cachedEmploy = useCache ? getFreshCache('employ') : undefined;
+    const cachedCandidates = useCache ? getFreshCache('staffCandidates') : undefined;
     const [overview, candidates] = await Promise.all([
         cachedEmploy !== undefined ? Promise.resolve(cachedEmploy) : safe(getEmployRaw, null),
-        getStaffCandidatesRaw().catch((error: any) => {
+        cachedCandidates !== undefined ? Promise.resolve(cachedCandidates) : getStaffCandidatesRaw().catch((error: any) => {
             candidatesError = errText(error);
             return null;
         }),
     ]);
     if (overview) setFreshCache('employ', overview);
+    if (candidates && cachedCandidates === undefined) setFreshCache('staffCandidates', candidates);
     const records = await safe(() => rpc('getEmploymentRecords'), null);
     const overviewPlain = plain('GetEmployOverviewResponse', overview);
     const candidatesPlain = plain('GetStaffCandidatesResponse', candidates)?.candidates || [];
@@ -611,6 +635,22 @@ function enrichHostLearners(hostLearnersPlain: any, friends: any[]): any {
     };
 }
 
+function decorateFriendBuffs(buffs: any[]): Array<{ type: number; grade: number; name: string; effectValue: number; scopeRole: number }> {
+    return list(buffs).map((buff: any) => {
+        const type = toNum(buff?.type);
+        const grade = Math.max(1, toNum(buff?.grade) || 1);
+        const meta = type > 0 ? cfg.getRestaurantBuff(type) : undefined;
+        const name = String(buff?.name || meta?.name || (type > 0 ? `特长 #${type}` : '')).trim();
+        return {
+            type,
+            grade,
+            name,
+            effectValue: toNum(buff?.effect_value),
+            scopeRole: toNum(buff?.scope_role),
+        };
+    }).filter((entry) => entry.name.length > 0);
+}
+
 async function getStudyData(sceneRestaurant?: any): Promise<any> {
     const restaurant = sceneRestaurant || await getRestaurantRaw();
     if (!isRestaurantCreated(restaurant)) {
@@ -624,14 +664,45 @@ async function getStudyData(sceneRestaurant?: any): Promise<any> {
             roles: cfg.roles,
         };
     }
-    const [dispatches, hostLearners] = await Promise.all([
+    const cachedEmploy = getFreshCache('employ');
+    const cachedCandidates = getFreshCache('staffCandidates');
+    const [dispatches, hostLearners, employOverview, staffCandidates] = await Promise.all([
         safe(getStudyRaw, null),
         safe(() => rpc('getHostLearners'), null),
+        cachedEmploy !== undefined ? Promise.resolve(cachedEmploy) : safe(getEmployRaw, null),
+        cachedCandidates !== undefined ? Promise.resolve(cachedCandidates) : safe(getStaffCandidatesRaw, null),
     ]);
+    if (employOverview && cachedEmploy === undefined) setFreshCache('employ', employOverview);
+    if (staffCandidates && cachedCandidates === undefined) setFreshCache('staffCandidates', staffCandidates);
     const [friends, overview] = await Promise.all([
         safe(getFriendsPlain, []),
         safe(getRecipeRaw, null),
     ]);
+    const employedByGid = new Map<number, { status: 'employed'; job: number; expireAt: number; buffs: any[] }>();
+    for (const staff of list(plain('GetEmployOverviewResponse', employOverview)?.employer_state?.staffs)) {
+        const gid = toNum(staff?.profile?.gid);
+        if (gid > 0) {
+            employedByGid.set(gid, {
+                status: 'employed',
+                job: toNum(staff?.job),
+                expireAt: toNum(staff?.end_at ?? staff?.expire_at),
+                buffs: decorateFriendBuffs(staff?.buffs),
+            });
+        }
+    }
+    const candidateByGid = new Map<number, { status: 'available' | 'working_elsewhere' | 'cooldown'; state: number; workingJob: number; buffs: any[] }>();
+    for (const cand of list(plain('GetStaffCandidatesResponse', staffCandidates)?.candidates)) {
+        const gid = toNum(cand?.target?.gid);
+        if (gid <= 0) continue;
+        const state = toNum(cand?.state);
+        const status = state === 1 ? 'available' : state === 2 ? 'working_elsewhere' : 'cooldown';
+        candidateByGid.set(gid, {
+            status,
+            state,
+            workingJob: toNum(cand?.working_job),
+            buffs: decorateFriendBuffs(cand?.buffs),
+        });
+    }
     const rawRecords = plain('GetStudyDispatchesReply', dispatches)?.records || [];
     const records = enrichStudyRecords(rawRecords, friends, overview);
     const hostLearnersPlain = hostLearners ? enrichHostLearners(plain('GetHostLearnersReply', hostLearners), friends) : null;
@@ -639,23 +710,29 @@ async function getStudyData(sceneRestaurant?: any): Promise<any> {
         exists: true,
         records,
         hostLearners: hostLearnersPlain,
-        friends: friends.map((friend: any) => ({
-            gid: toNum(friend.gid),
-            name: String(friend.name || ''),
-            remark: String(friend.remark || ''),
-            avatarUrl: String(friend.avatar_url || ''),
-            restaurant: friend.restaurant ? {
-                name: friend.restaurant.restaurant?.name || '',
-                level: toNum(friend.restaurant.restaurant?.level),
-                exp: toNum(friend.restaurant.restaurant?.exp),
-                coin: toNum(friend.restaurant.restaurant?.coin),
-                canStudy: !!friend.restaurant.study?.can_study,
-                receptionFree: toNum(friend.restaurant.study?.reception_free),
-                canSocial: !!friend.restaurant.social?.can_social,
-                canMooch: !!friend.restaurant.social?.can_mooch,
-                canCleanTrash: !!friend.restaurant.social?.can_clean_trash,
-            } : null,
-        })).filter((friend: any) => friend.restaurant),
+        friends: friends.map((friend: any) => {
+            const gid = toNum(friend.gid);
+            const staffInfo = employedByGid.get(gid) || candidateByGid.get(gid) || null;
+            return {
+                gid,
+                name: String(friend.name || ''),
+                remark: String(friend.remark || ''),
+                avatarUrl: String(friend.avatar_url || ''),
+                hostType: restaurantFriendHostType(friend),
+                staffInfo,
+                restaurant: friend.restaurant ? {
+                    name: friend.restaurant.restaurant?.name || '',
+                    level: toNum(friend.restaurant.restaurant?.level),
+                    exp: toNum(friend.restaurant.restaurant?.exp),
+                    coin: toNum(friend.restaurant.restaurant?.coin),
+                    canStudy: !!friend.restaurant.study?.can_study,
+                    receptionFree: toNum(friend.restaurant.study?.reception_free),
+                    canSocial: !!friend.restaurant.social?.can_social,
+                    canMooch: !!friend.restaurant.social?.can_mooch,
+                    canCleanTrash: !!friend.restaurant.social?.can_clean_trash,
+                } : null,
+            };
+        }).filter((friend: any) => friend.restaurant),
         dishes: dishCatalog(overview, toNum(restaurant?.profile?.level)),
     };
 }
@@ -1291,5 +1368,5 @@ module.exports = {
     getRestaurantRaw, getRecipeRaw, getEmployRaw, getStudyRaw, getStaffCandidatesRaw,
     getBuilderRaw, getActivityTaskEvents, getFriendsRaw, getFriendsPlain,
     getOverviewData, getRecipesData, getStaffData, getBuildData, getStudyData, getEventsData, getRestaurantBagData, getRestaurantItemBalance, readRestaurantCurrencies, getUsableItems, getPage, getGrowthFundEvents, getInviteGiftEvents,
-    flattenActivityGroups, taskEventsFromReply, growthFundsFromReply, mapOfflineSettlement, decorateDish, recipeList, plain, list, ms, toNum, cfg, errText,
+    flattenActivityGroups, taskEventsFromReply, growthFundsFromReply, mapOfflineSettlement, decorateDish, recipeList, plain, list, ms, toNum, cfg, errText, restaurantFriendHostType,
 };

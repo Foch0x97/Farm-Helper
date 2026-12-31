@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { normalizeNotificationTypes  } from '../config/notification-types';
+import { normalizeLedgerPushIntervalMinutes, normalizeNotificationTypes } from '../config/notification-types';
 import type {NotificationTypes} from '../config/notification-types';
 import type { Account } from '../types/account';
 import { ADMIN_OWNER_ID } from './panel-users';
@@ -25,7 +25,7 @@ interface Notification extends NotificationInput {
     createdAt: number;
     readAt: number | null;
 }
-interface Preferences { offline: boolean; event: boolean; announcementPush?: boolean; notificationTypes?: NotificationTypes; }
+interface Preferences { offline: boolean; event: boolean; announcementPush?: boolean; notificationTypes?: NotificationTypes; ledgerPushIntervalMinutes?: number; }
 interface Inbox {
     announcements?: Array<{ requestId: string; title: string; text: string; recipients: string[] }>;
     activityReminders?: Record<string, number>;
@@ -62,10 +62,14 @@ export function createPanelNotificationStore(filePath = getDataFile('panel-notif
     function preferences(data: Inbox, ownerId: string): Preferences {
         const saved: Preferences = Object.hasOwn(data.preferences, ownerId) ? data.preferences[ownerId] : DEFAULT_PREFERENCES;
         const base = { ...DEFAULT_PREFERENCES, ...saved };
-        return { ...base, notificationTypes: normalizeNotificationTypes(saved.notificationTypes || {
-            offline: base.offline,
-            activityDeadline: base.event, dailyReport: base.event, mysteryArrival: base.event, mysteryPurchase: base.event,
-        }) };
+        return {
+            ...base,
+            notificationTypes: normalizeNotificationTypes(saved.notificationTypes || {
+                offline: base.offline,
+                activityDeadline: base.event, dailyReport: base.event, mysteryArrival: base.event, mysteryPurchase: base.event,
+            }),
+            ledgerPushIntervalMinutes: normalizeLedgerPushIntervalMinutes(saved.ledgerPushIntervalMinutes),
+        };
 
     }
 
@@ -140,8 +144,17 @@ export function createPanelNotificationStore(filePath = getDataFile('panel-notif
             if (typeof input.event === 'boolean') result.notificationTypes = { ...normalizeNotificationTypes(result.notificationTypes), activityDeadline:input.event, dailyReport:input.event, mysteryArrival:input.event, mysteryPurchase:input.event };
             if (input.notificationTypes && typeof input.notificationTypes === 'object' && !Array.isArray(input.notificationTypes)) {
                 const patch = input.notificationTypes as Partial<NotificationTypes>;
-                if (Object.values(patch).some(value => typeof value !== 'boolean')) throw new Error('通知类型设置无效');
+                if (Object.values(patch).some(value => typeof value !== 'boolean')) {
+                    throw Object.assign(new Error('通知类型设置无效'), { code: 'INVALID_CONFIG' });
+                }
                 result.notificationTypes = normalizeNotificationTypes({ ...result.notificationTypes, ...patch });
+            }
+            if (Object.hasOwn(input, 'ledgerPushIntervalMinutes')) {
+                const mins = Number(input.ledgerPushIntervalMinutes);
+                if (!Number.isInteger(mins) || mins < 15 || mins > 1440) {
+                    throw Object.assign(new Error('收支流水合并推送间隔需为 15–1440 的整数分钟'), { code: 'INVALID_CONFIG' });
+                }
+                result.ledgerPushIntervalMinutes = mins;
             }
             Object.defineProperty(data.preferences, ownerId, { value: result, enumerable: true, configurable: true, writable: true });
             writeJsonFileAtomic(filePath, data);

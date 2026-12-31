@@ -245,18 +245,24 @@ namespace FarmHelperLauncher
             lock (_lock)
             {
                 if (!File.Exists(_filePath)) return;
+                long ticks;
+                long len;
                 try
                 {
                     var fi = new FileInfo(_filePath);
-                    long ticks = fi.LastWriteTimeUtc.Ticks;
-                    long len = fi.Length;
+                    ticks = fi.LastWriteTimeUtc.Ticks;
+                    len = fi.Length;
                     if (ticks == _lastFileTicks && len == _lastFileLength) return;
-                    _lastFileTicks = ticks;
-                    _lastFileLength = len;
                 }
                 catch { return; }
 
-                newlyArrived = ReadNewUnread();
+                bool parsedOk;
+                newlyArrived = ReadNewUnread(out parsedOk);
+                if (parsedOk)
+                {
+                    _lastFileTicks = ticks;
+                    _lastFileLength = len;
+                }
             }
 
             if (newlyArrived != null && _onNewNotification != null)
@@ -268,14 +274,20 @@ namespace FarmHelperLauncher
             }
         }
 
+        private static bool IsAdminNotification(Dictionary<string, object> dict)
+        {
+            string ownerId = GetStr(dict, "ownerId");
+            return string.IsNullOrEmpty(ownerId) || string.Equals(ownerId, "admin", StringComparison.OrdinalIgnoreCase);
+        }
+
         private List<PanelNotificationItem> ReadAllUnreadAndAllIds(HashSet<string> sink)
         {
             if (!File.Exists(_filePath)) return null;
             try
             {
                 var fi = new FileInfo(_filePath);
-                _lastFileTicks = fi.LastWriteTimeUtc.Ticks;
-                _lastFileLength = fi.Length;
+                long ticks = fi.LastWriteTimeUtc.Ticks;
+                long len = fi.Length;
                 string json = ReadFileShared(_filePath);
                 if (string.IsNullOrEmpty(json)) return null;
                 var serializer = new JavaScriptSerializer();
@@ -291,13 +303,16 @@ namespace FarmHelperLauncher
                     string id = GetStr(dict, "id");
                     if (!string.IsNullOrEmpty(id)) sink.Add(id);
                 }
+                _lastFileTicks = ticks;
+                _lastFileLength = len;
             }
             catch { }
             return null;
         }
 
-        private List<PanelNotificationItem> ReadNewUnread()
+        private List<PanelNotificationItem> ReadNewUnread(out bool parsedOk)
         {
+            parsedOk = false;
             var result = new List<PanelNotificationItem>();
             try
             {
@@ -309,6 +324,7 @@ namespace FarmHelperLauncher
                 if (root == null || !root.ContainsKey("notifications")) return result;
                 var list = root["notifications"] as object[];
                 if (list == null) return result;
+                parsedOk = true;
                 for (int i = 0; i < list.Length; i++)
                 {
                     var dict = list[i] as Dictionary<string, object>;
@@ -316,6 +332,7 @@ namespace FarmHelperLauncher
                     string id = GetStr(dict, "id");
                     if (string.IsNullOrEmpty(id) || _seenIds.Contains(id)) continue;
                     _seenIds.Add(id);
+                    if (!IsAdminNotification(dict)) continue;
                     bool isRead = dict.ContainsKey("readAt") && dict["readAt"] != null;
                     if (isRead) continue;
 
@@ -508,84 +525,171 @@ namespace FarmHelperLauncher
                 && File.Exists(Path.Combine(info.CacheDir, "core", "client.js"));
         }
 
+        private static readonly object _lockSync = new object();
+        private static FileStream _cacheUsageLock;
+
+        private static string ComputeCacheHash(string path)
+        {
+            using (var sha = SHA256.Create())
+            {
+                byte[] bytes = sha.ComputeHash(Encoding.UTF8.GetBytes((path ?? "").ToLowerInvariant()));
+                var sb = new StringBuilder();
+                for (int i = 0; i < 8; i++) sb.Append(bytes[i].ToString("x2"));
+                return sb.ToString();
+            }
+        }
+
+        private static void AcquireCacheUsageLock(string cacheDir)
+        {
+            lock (_lockSync)
+            {
+                if (_cacheUsageLock != null) return;
+                try
+                {
+                    string lockFile = Path.Combine(cacheDir, ".in-use." + Process.GetCurrentProcess().Id);
+                    _cacheUsageLock = new FileStream(lockFile, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+                }
+                catch { }
+            }
+        }
+
         public static void EnsureExtracted(EmbeddedPayloadInfo info, Action<int> onProgress)
         {
             if (info == null) throw new InvalidOperationException("未检测到内置单文件运行时包。");
-            if (IsReady(info))
-            {
-                if (onProgress != null) onProgress(100);
-                return;
-            }
 
             string cacheRoot = GetCacheRoot();
             Directory.CreateDirectory(cacheRoot);
             string cacheDir = info.CacheDir;
-            // Extract directly into the final cacheDir instead of staging + Directory.Move,
-            // because antivirus real-time scanners may briefly hold extracted executables/DLLs open
-            // and cause Directory.Move to fail with "access denied". Readiness remains atomic via ".ready".
-            if (Directory.Exists(cacheDir))
+            string mutexName = "Global\\FarmHelperExtract_" + ComputeCacheHash(cacheDir);
+            bool acquired = false;
+            using (var mutex = new Mutex(false, mutexName))
             {
-                for (int attempt = 0; attempt < 20 && Directory.Exists(cacheDir); attempt++)
+                try
                 {
-                    try { Directory.Delete(cacheDir, true); } catch { }
-                    if (Directory.Exists(cacheDir)) Thread.Sleep(250);
-                }
-            }
-            if (Directory.Exists(cacheDir))
-            {
-                throw new IOException("无法清理未完成的运行环境缓存目录：" + cacheDir + "，请关闭占用该目录的安全软件后重试。");
-            }
-            Directory.CreateDirectory(cacheDir);
-
-            try
-            {
-                using (var fs = new FileStream(info.ExePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                using (var bounded = new BoundedReadStream(fs, info.PayloadOffset, info.PayloadLength))
-                using (var zip = new ZipArchive(bounded, ZipArchiveMode.Read, true))
-                {
-                    int total = Math.Max(1, zip.Entries.Count);
-                    int done = 0;
-                    int lastPct = -1;
-                    string cacheDirFull = Path.GetFullPath(cacheDir);
-
-                    foreach (ZipArchiveEntry entry in zip.Entries)
+                    try
                     {
-                        string relPath = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
-                        string targetPath = Path.GetFullPath(Path.Combine(cacheDir, relPath));
-                        if (!targetPath.StartsWith(cacheDirFull, StringComparison.OrdinalIgnoreCase)) continue;
+                        acquired = mutex.WaitOne(TimeSpan.FromMinutes(3));
+                    }
+                    catch (AbandonedMutexException)
+                    {
+                        acquired = true;
+                    }
+                    if (!acquired)
+                    {
+                        throw new TimeoutException("等待其他实例完成运行环境解压超时，请稍后重试。");
+                    }
 
-                        if (string.IsNullOrEmpty(entry.Name) || relPath.EndsWith(Path.DirectorySeparatorChar.ToString()))
-                        {
-                            Directory.CreateDirectory(targetPath);
-                        }
-                        else
-                        {
-                            string dir = Path.GetDirectoryName(targetPath);
-                            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                            entry.ExtractToFile(targetPath, true);
-                        }
+                    if (IsReady(info))
+                    {
+                        AcquireCacheUsageLock(cacheDir);
+                        if (onProgress != null) onProgress(100);
+                        return;
+                    }
 
-                        done++;
-                        int pct = Math.Min(99, (done * 100) / total);
-                        if (pct != lastPct)
+                    // Extract directly into the final cacheDir instead of staging + Directory.Move,
+                    // because antivirus real-time scanners may briefly hold extracted executables/DLLs open
+                    // and cause Directory.Move to fail with "access denied". Readiness remains atomic via ".ready".
+                    if (Directory.Exists(cacheDir))
+                    {
+                        for (int attempt = 0; attempt < 20 && Directory.Exists(cacheDir); attempt++)
                         {
-                            lastPct = pct;
-                            if (onProgress != null) onProgress(pct);
+                            try { Directory.Delete(cacheDir, true); } catch { }
+                            if (Directory.Exists(cacheDir)) Thread.Sleep(250);
                         }
                     }
+                    if (Directory.Exists(cacheDir))
+                    {
+                        throw new IOException("无法清理未完成的运行环境缓存目录：" + cacheDir + "，请关闭占用该目录的安全软件后重试。");
+                    }
+                    Directory.CreateDirectory(cacheDir);
+
+                    try
+                    {
+                        using (var fs = new FileStream(info.ExePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                        using (var bounded = new BoundedReadStream(fs, info.PayloadOffset, info.PayloadLength))
+                        using (var zip = new ZipArchive(bounded, ZipArchiveMode.Read, true))
+                        {
+                            int total = Math.Max(1, zip.Entries.Count);
+                            int done = 0;
+                            int lastPct = -1;
+                            string cacheDirFull = Path.GetFullPath(cacheDir);
+
+                            foreach (ZipArchiveEntry entry in zip.Entries)
+                            {
+                                string relPath = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
+                                string targetPath = Path.GetFullPath(Path.Combine(cacheDir, relPath));
+                                if (!targetPath.StartsWith(cacheDirFull, StringComparison.OrdinalIgnoreCase)) continue;
+
+                                if (string.IsNullOrEmpty(entry.Name) || relPath.EndsWith(Path.DirectorySeparatorChar.ToString()))
+                                {
+                                    Directory.CreateDirectory(targetPath);
+                                }
+                                else
+                                {
+                                    string dir = Path.GetDirectoryName(targetPath);
+                                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                                    entry.ExtractToFile(targetPath, true);
+                                }
+
+                                done++;
+                                int pct = Math.Min(99, (done * 100) / total);
+                                if (pct != lastPct)
+                                {
+                                    lastPct = pct;
+                                    if (onProgress != null) onProgress(pct);
+                                }
+                            }
+                        }
+
+                        File.WriteAllText(Path.Combine(cacheDir, ".ready"), LauncherMeta.Version + "-" + info.ShaShort, Encoding.UTF8);
+                        AcquireCacheUsageLock(cacheDir);
+
+                        // Prune older inactive version caches quietly in background
+                        PruneOldCaches(cacheRoot, cacheDir);
+                        if (onProgress != null) onProgress(100);
+                    }
+                    catch
+                    {
+                        try { if (Directory.Exists(cacheDir)) Directory.Delete(cacheDir, true); } catch { }
+                        throw;
+                    }
                 }
-
-                File.WriteAllText(Path.Combine(cacheDir, ".ready"), LauncherMeta.Version + "-" + info.ShaShort, Encoding.UTF8);
-
-                // Prune older version caches quietly in background
-                PruneOldCaches(cacheRoot, cacheDir);
-                if (onProgress != null) onProgress(100);
+                finally
+                {
+                    if (acquired)
+                    {
+                        try { mutex.ReleaseMutex(); } catch { }
+                    }
+                }
             }
-            catch
+        }
+
+        private static bool IsCacheDirInUse(string dir)
+        {
+            try
             {
-                try { if (Directory.Exists(cacheDir)) Directory.Delete(cacheDir, true); } catch { }
-                throw;
+                foreach (string lockFile in Directory.GetFiles(dir, ".in-use.*"))
+                {
+                    try
+                    {
+                        using (var fs = new FileStream(lockFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                        {
+                            // Stale lock file from a crashed process
+                        }
+                        try { File.Delete(lockFile); } catch { }
+                    }
+                    catch (IOException)
+                    {
+                        return true;
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        return true;
+                    }
+                }
             }
+            catch { }
+            return false;
         }
 
         private static void PruneOldCaches(string cacheRoot, string keepDir)
@@ -597,6 +701,7 @@ namespace FarmHelperLauncher
                 {
                     string full = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar);
                     if (string.Equals(full, keepFull, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (IsCacheDirInUse(dir)) continue;
                     try { Directory.Delete(full, true); } catch { }
                 }
             }

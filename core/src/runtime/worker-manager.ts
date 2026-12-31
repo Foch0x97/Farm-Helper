@@ -506,7 +506,7 @@ function createWorkerManager(options: WorkerManagerOptions) {
                 worker.requests.clear();
             }
             const recovering = onDisconnect?.(accountId, { source, code });
-            log('系统', recovering ? `账号 ${worker.name} 连接已断开，等待应用宝扫码自动重连` : `账号 ${worker.name} 连接已断开，已停止运行并等待 Helper 刷新 Code 或重新扫码`, {
+            log('系统', recovering ? `账号 ${worker.name} 连接已断开，等待微信扫码自动重连` : `账号 ${worker.name} 连接已断开，已停止运行并等待 Helper 刷新 Code 或重新扫码`, {
                 accountId: String(accountId),
                 accountName: worker.name,
                 source,

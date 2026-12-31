@@ -75,7 +75,7 @@ const userAccountReads = new Set([
     '/pets', '/pets/protect-logs', '/dog/skill-gifts', '/collections', '/illustrated', '/farm/interaction-items',
     '/friends', '/friends/cache', '/interact-records', '/friend-interaction-items', '/friend-blacklist', '/friend-known-gids',
     '/ranch', '/ranch-friend-blacklist', '/restaurant/page', '/solar-calendar', '/farm-shops', '/props-shop', '/game-mall', '/mystery-shop',
-    '/activity-center/activities', '/activity-center/ranch-activities', '/activity-center/restaurant-activities', '/activity-center/snapshot', '/activity-center/group',
+    '/activity-center/activities', '/activity-center/ranch-activities', '/activity-center/restaurant-activities', '/activity-center/snapshot', '/activity-center/group', '/activity-center/annual-report',
 ]);
 const userAccountWrites = new Set([
     '/friends/rankings/careers',
@@ -263,6 +263,10 @@ function handleApiError(res: Response, err: any): void {
     if (Number.isFinite(errorCode) && errorCode !== 0) payload.errorCode = errorCode;
     if (isSoftRuntimeError(err) || isGatewayProtocolError(err)) {
         res.json(payload);
+        return;
+    }
+    if (err?.code === 'INVALID_CONFIG' || err?.code === 'INVALID_INPUT' || err?.code === 'INVALID_PUSHPLUS_TOKEN') {
+        res.status(400).json(payload);
         return;
     }
     res.status(500).json(payload);

@@ -81,13 +81,20 @@ async function rpc(route: string, input: any = {}, writing = false, options: { e
     const body = req.encode(req.fromObject(input)).finish();
     const context = getAmbientSendContext();
     const fullService = service.includes('.') ? `gamepb.${service}` : `gamepb.restaurantpb.${service}`;
-    const reply = await network.sendMsgAsync(fullService, method, body, {
-        beforeSend: () => context?.check(fullService, method) || null,
-        onSent: () => { if (writing) context?.onSent(fullService, method); },
-        ...(Array.isArray(options?.expectedErrorCodes) && options.expectedErrorCodes.length
-            ? { expectedErrorCodes: options.expectedErrorCodes }
-            : {}),
-    });
+    let reply: any;
+    try {
+        reply = await network.sendMsgAsync(fullService, method, body, {
+            beforeSend: () => context?.check(fullService, method) || null,
+            onSent: () => { if (writing) context?.onSent(fullService, method); },
+            ...(Array.isArray(options?.expectedErrorCodes) && options.expectedErrorCodes.length
+                ? { expectedErrorCodes: options.expectedErrorCodes }
+                : {}),
+        });
+    } catch (cause: any) {
+        // 写请求收到网关明确业务拒绝时标记 confirmedRejected，避免 automatic-spending 永久挂起待核对。
+        if (writing && cause?.name === 'GatewayError') cause.confirmedRejected = true;
+        throw cause;
+    }
     return res.decode(reply.body);
 }
 

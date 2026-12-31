@@ -68,11 +68,21 @@ function sameGidList(a: any, b: any): boolean {
     return left.every((item, index) => item === right[index]);
 }
 
+const CLOSE_FRIEND_AUTO_NUMERIC_KEYS = new Set<string>([
+    'close_friend_auto_item_id',
+    'close_friend_auto_daily_limit',
+    'close_friend_auto_reserve',
+]);
+
 export function closeFriendAutoConfigChanged(prevAutomation: any = {}, nextAutomation: any = {}): boolean {
     if (JSON.stringify(Object.entries(prevAutomation).filter(([key]) => key.startsWith('firework_')))
         !== JSON.stringify(Object.entries(nextAutomation).filter(([key]) => key.startsWith('firework_')))) return true;
     for (const key of CLOSE_FRIEND_AUTO_KEYS) {
-        if (Boolean(prevAutomation?.[key]) !== Boolean(nextAutomation?.[key])) return true;
+        if (CLOSE_FRIEND_AUTO_NUMERIC_KEYS.has(key)) {
+            if (Number(prevAutomation?.[key] || 0) !== Number(nextAutomation?.[key] || 0)) return true;
+        } else if (Boolean(prevAutomation?.[key]) !== Boolean(nextAutomation?.[key])) {
+            return true;
+        }
     }
     if (normalizeIntervalMinutes(prevAutomation) !== normalizeIntervalMinutes(nextAutomation)) return true;
     return !sameGidList(prevAutomation?.close_friend_auto_gids, nextAutomation?.close_friend_auto_gids);

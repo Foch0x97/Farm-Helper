@@ -20,6 +20,7 @@ export interface ShelfDish {
     buyPrice: number;
     sellPrice: number;
     profit: number;
+    recyclePrice?: number;
 }
 
 export interface ShelfPlan {
@@ -123,9 +124,23 @@ export function planShelfKind(options: PlanShelfOptions, dishById: Map<number, S
         return a.slotId - b.slotId;
     })[0];
 
-    if (!managedSlots.some(slot => slot.slotId === lowestPriceSlot.slotId)) {
-        return null;
+    // 仅维护 1 号最优槽位模式且历史上已占用了多个槽时：
+    // 若已有槽位上架了不弱于候选菜的菜品（或已上架指定菜品），则不再往其余槽位换入次优菜，让旧低价槽自然卖空；
+    // 若候选菜严格优于所有已上架菜品（或指定菜品尚未上架），仍允许替换服务端指定的最低售价槽，避免换菜死锁。
+    if (slotMode === 'single_best' && !managedSlots.some(slot => slot.slotId === lowestPriceSlot.slotId)) {
+        if (preferredCandidate) {
+            if (allOccupiedSlots.some(slot => slot.dishId === preferredCandidate.dishId)) return null;
+        } else {
+            const bestOccupied = [...allOccupiedSlots]
+                .map(slot => dishById.get(slot.dishId))
+                .filter((dish): dish is ShelfDish => Boolean(dish))
+                .sort((a, b) => compareShelfDish(b, a, metric))[0];
+            if (bestOccupied && compareShelfDish(bestCandidate, bestOccupied, metric) <= 0) {
+                return null;
+            }
+        }
     }
+
     if (lowestPriceSlot.remaining > 0 && !options.allowStockLoss) {
         return null;
     }
@@ -151,4 +166,58 @@ export function planShelfKind(options: PlanShelfOptions, dishById: Map<number, S
         };
     }
     return null;
+}
+
+/**
+ * 找出「已满足更优菜品替换条件，但因为余量 > 0 且未开自动回收/允许带库存换菜而暂缓替换」的槽位 ID。
+ * 自动补货应跳过这些待换菜槽位，让其卖空归零，避免 20% 就补满导致旧低级菜永远换不掉。
+ */
+export function findPendingReplacementSlotIds(options: PlanShelfOptions, dishById: Map<number, ShelfDish>): Set<number> {
+    const pending = new Set<number>();
+    if (options.allowStockLoss) return pending;
+    const plan = planShelfKind({ ...options, allowStockLoss: true }, dishById);
+    if (plan && plan.fromDishId > 0) {
+        const slot = options.slots.find(s => s.slotId === plan.slotId);
+        if (slot && slot.remaining > 0) {
+            pending.add(plan.slotId);
+        }
+    }
+    return pending;
+}
+
+/**
+ * 计算单类餐槽允许自动补货的槽位集合：
+ * - all 模式：全部已解锁且已上架菜品的槽位；
+ * - single_best 模式：仅补货当前价值最高的那 1 个已上架槽位，其余历史低级槽不再补货，让其自然卖空。
+ */
+export function selectRestockSlotIds(
+    slots: ShelfSlot[],
+    dishById: Map<number, ShelfDish>,
+    slotMode: ShelfSlotMode = 'all',
+): Set<number> {
+    const active = slots.filter(slot => slot.unlocked && slot.slotId > 0 && slot.dishId > 0);
+    if (slotMode !== 'single_best' || active.length <= 1) {
+        return new Set(active.map(slot => slot.slotId));
+    }
+    const sorted = [...active].sort((a, b) => compareRestockSlotPriority(a, b, dishById));
+    return new Set([sorted[0].slotId]);
+}
+
+/** 自动补货优先级：优先给高利润、高售价、高等级菜品补货，避免低级便宜菜抢占资金或触发整轮中断。 */
+export function compareRestockSlotPriority(
+    a: { slotId: number; dishId: number },
+    b: { slotId: number; dishId: number },
+    dishById: Map<number, ShelfDish>,
+): number {
+    const da = dishById.get(a.dishId);
+    const db = dishById.get(b.dishId);
+    const profitDiff = (db?.profit ?? 0) - (da?.profit ?? 0);
+    if (profitDiff !== 0) return profitDiff;
+    const sellDiff = (db?.sellPrice ?? 0) - (da?.sellPrice ?? 0);
+    if (sellDiff !== 0) return sellDiff;
+    const levelDiff = (db?.requiredLevel ?? 0) - (da?.requiredLevel ?? 0);
+    if (levelDiff !== 0) return levelDiff;
+    const expDiff = (db?.exp ?? 0) - (da?.exp ?? 0);
+    if (expDiff !== 0) return expDiff;
+    return a.slotId - b.slotId;
 }

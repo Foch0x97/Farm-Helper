@@ -246,6 +246,7 @@ function main() {
     console.log(`[runtime] 已内置 Node.js ${process.version}`)
 
     // 3. Stage core compiled output & runtime assets
+    fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(appDir, 'package.json'))
     const dstCore = path.join(appDir, 'core')
     fs.mkdirSync(dstCore, { recursive: true })
     fs.copyFileSync(path.join(CORE_DIR, 'client.js'), path.join(dstCore, 'client.js'))

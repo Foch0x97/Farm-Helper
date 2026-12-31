@@ -81,6 +81,11 @@ const restaurant = computed(() => overview.value?.restaurant || null)
 const dishes = computed<any[]>(() => overview.value?.dishes || [])
 const dishMap = computed(() => new Map(dishes.value.map(d => [Number(d.dishId), d])))
 const masteredDishes = computed(() => dishes.value.filter(d => Number(d.recipeState) === 2))
+// 免费起始菜（回收价为 0）服务端不支持回收，界面隐藏回收按钮
+function dishRecyclable(dishId: unknown): boolean {
+  const dish: any = dishMap.value.get(Number(dishId))
+  return Number(dish?.recyclePrice ?? 0) > 0
+}
 
 const mainSlots = computed<any[]>(() => restaurant.value?.dish_slots?.main_slot || [])
 const sideSlots = computed<any[]>(() => restaurant.value?.dish_slots?.side_slot || [])
@@ -541,7 +546,7 @@ function slotPct(slot: any) {
                     换菜
                   </BaseButton>
                   <BaseButton
-                    v-if="Number(slot.remaining) > 0"
+                    v-if="Number(slot.remaining) > 0 && dishRecyclable(slot.dish_id)"
                     variant="text"
                     size="sm"
                     :disabled="busy"
@@ -601,7 +606,7 @@ function slotPct(slot: any) {
                     换菜
                   </BaseButton>
                   <BaseButton
-                    v-if="Number(slot.remaining) > 0"
+                    v-if="Number(slot.remaining) > 0 && dishRecyclable(slot.dish_id)"
                     variant="text"
                     size="sm"
                     :disabled="busy"

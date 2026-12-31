@@ -1,5 +1,5 @@
 import type { AccountConfig, AutomationConfig, BagSeedFallbackStrategy, FertilizerLandType, FertilizerMode, GlobalConfig, IntervalConfig, OfflineReminder, PlantingStrategy, QuietHoursConfig } from '../../types/config';
-import { normalizeNotificationTypes } from '../../config/notification-types';
+import { DEFAULT_LEDGER_PUSH_INTERVAL_MINUTES, normalizeNotificationTypes } from '../../config/notification-types';
 import { PUSHOO_CHANNELS } from '../../config/push-channels';
 export {};
 
@@ -46,6 +46,7 @@ const DEFAULT_OFFLINE_REMINDER: OfflineReminder = {
     title: '账号下线提醒',
     msg: '账号下线',
     offlineDeleteSec: 0,
+    ledgerPushIntervalMinutes: DEFAULT_LEDGER_PUSH_INTERVAL_MINUTES,
 };
 
 

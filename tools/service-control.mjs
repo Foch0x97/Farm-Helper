@@ -756,20 +756,20 @@ async function stageRelease(releasesDir, releaseId, populate) {
 
 async function stageHostRelease(cfg, options = {}) {
     const releaseId = options.releaseId || createReleaseId('host');
-    const candidateDir = createReleaseDirectory(cfg.hostReleasesDir, releaseId);
-    if (options.stageFrom) {
-        const src = path.resolve(options.stageFrom);
-        if (!fs.existsSync(src)) throw new Error(`Host staging source does not exist: ${src}`);
-        await withProgress('复制游戏连接服务', () => fs.promises.cp(src, candidateDir, { recursive: true, dereference: true }));
-    } else {
-        if (!options.skipBuild) {
-            await buildCore();
+    return stageRelease(cfg.hostReleasesDir, releaseId, async (candidateDir) => {
+        if (options.stageFrom) {
+            const src = path.resolve(options.stageFrom);
+            if (!fs.existsSync(src)) throw new Error(`Host staging source does not exist: ${src}`);
+            await withProgress('复制游戏连接服务', () => fs.promises.cp(src, candidateDir, { recursive: true, dereference: true }));
+        } else {
+            if (!options.skipBuild) {
+                await buildCore();
+            }
+            await withProgress('打包游戏连接服务', progress => deployPnpmPackage('farm-helper-core', candidateDir, progress.updateDetail));
+            assertPathIsolatedFromWorkspace(candidateDir, ['dist/session/host.js', 'dist/session/gateway-worker.js'], ['@farm-helper/session-contract']);
         }
-        await withProgress('打包游戏连接服务', progress => deployPnpmPackage('farm-helper-core', candidateDir, progress.updateDetail));
-        assertPathIsolatedFromWorkspace(candidateDir, ['dist/session/host.js', 'dist/session/gateway-worker.js'], ['@farm-helper/session-contract']);
-    }
-    await runCommand(process.execPath, ['--check', path.join(candidateDir, 'dist/session/host.js')]);
-    return { releaseId, dir: candidateDir };
+        await runCommand(process.execPath, ['--check', path.join(candidateDir, 'dist/session/host.js')]);
+    });
 }
 
 async function stageWebRelease(cfg, options = {}) {
@@ -1164,7 +1164,7 @@ function withDeployLock(cfg, fn) {
 }
 
 async function followLogs(cfg) {
-    const hostLog = path.join(cfg.hostLogDir, 'session-host.log');
+    const hostLog = path.join(cfg.hostLogDir, 'service.log');
     const backendLog = path.join(cfg.backendLogDir, 'service.log');
     const seen = new Map([[hostLog, 0], [backendLog, 0]]);
     for (const file of seen.keys()) {

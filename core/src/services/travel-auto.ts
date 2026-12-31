@@ -676,6 +676,7 @@ export async function runTravelAutomation(automation: any, deps: any): Promise<a
         getCollectionActivationCandidates,
         activateCollection,
         collectCheckState,
+        featureLockState,
         getTravelInvites,
         sendTravelInvite,
         getServerTimeSec,
@@ -735,14 +736,32 @@ export async function runTravelAutomation(automation: any, deps: any): Promise<a
     };
 
     if (petTravelEnabled) {
-        try {
-            state = await readTripState();
-        } catch (error: any) {
-            tlog(`旅行状态读取失败: ${error?.message || error}`, 'error', { action: 'read-state' });
+        if (featureLockState && Number(featureLockState.lockedUntil || 0) > Date.now()) {
             if (!journeyPassEnabled) {
-                return { skipped: true, reason: 'read-failed', ...summary, errors: 1 };
+                return { skipped: true, reason: 'feature-locked', ...summary };
             }
-            summary.errors++;
+        } else {
+            try {
+                state = await readTripState();
+                if (featureLockState) featureLockState.lockedUntil = 0;
+            } catch (error: any) {
+                const text = String(error?.message || error || '');
+                const notOpen = Number(error?.code) === 1000026
+                    || /\bcode=1000026\b|功能未开启|尚未解锁/.test(text);
+                if (notOpen) {
+                    if (featureLockState) featureLockState.lockedUntil = Date.now() + 60 * 60_000;
+                    skip('feature-locked', '当前账号宠物旅行功能尚未解锁，暂缓 60 分钟后再检查');
+                    if (!journeyPassEnabled) {
+                        return { skipped: true, reason: 'feature-locked', ...summary };
+                    }
+                } else {
+                    tlog(`旅行状态读取失败: ${error?.message || error}`, 'error', { action: 'read-state' });
+                    if (!journeyPassEnabled) {
+                        return { skipped: true, reason: 'read-failed', ...summary, errors: 1 };
+                    }
+                    summary.errors++;
+                }
+            }
         }
     }
 
@@ -1030,6 +1049,7 @@ export async function runTravelAutomation(automation: any, deps: any): Promise<a
 let travelAutomationRunner: ((config: any) => Promise<any>) | null = null;
 const initialClaimState = { done: false };
 const collectCheckState = { lastAt: 0 };
+const featureLockState = { lockedUntil: 0 };
 
 async function runTravelTick(scheduler: any, isReady: () => boolean): Promise<void> {
     const { log, getServerTimeSec } = require('../utils/utils');
@@ -1073,6 +1093,7 @@ async function runTravelTick(scheduler: any, isReady: () => boolean): Promise<vo
                 return collections.operateCollections('upgrade', input);
             },
             collectCheckState,
+            featureLockState,
             getTravelInvites: () => service.getTravelInvites(),
             sendTravelInvite: (uid: unknown) => service.sendTravelInvite(undefined, uid),
             getServerTimeSec,
@@ -1116,7 +1137,10 @@ export function startTravelTimer(scheduler: any, isReady: () => boolean, forceRe
         return;
     }
     if (!forceReset && typeof scheduler.has === 'function' && scheduler.has('travel_interval')) return;
-    if (forceReset) skipLogged.clear();
+    if (forceReset) {
+        skipLogged.clear();
+        featureLockState.lockedUntil = 0;
+    }
     stopTravelTimer(scheduler);
     const delayMs = forceReset ? TRAVEL_AFTER_SAVE_DELAY_MS : TRAVEL_INITIAL_DELAY_MS;
     scheduler.setTimeoutTask('travel_initial', delayMs, () => {

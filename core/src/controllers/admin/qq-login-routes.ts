@@ -92,6 +92,7 @@ function mountQqLoginRoutes(app: Application, service: Gateway = gateway): void 
                     throw new Error('二维码已失效，请重新获取');
                 }
                 if (action === 'cancel') {
+                    if (task.pending) throw new Error('该扫码任务正在处理中，请稍后再取消');
                     tasks.delete(id);
                     await service.cancelLoginTask(task.upstreamId);
                     return res.json({ ok: true });

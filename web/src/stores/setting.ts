@@ -211,6 +211,11 @@ export interface AutomationConfig {
   restaurant_flower_friend_gids?: string[]
   restaurant_auto_staff_claim?: boolean
   restaurant_auto_hire?: boolean
+  restaurant_hire_hours?: 6 | 12 | 24
+  restaurant_hire_duration_by_grade?: boolean
+  restaurant_hire_allow_no_buff?: boolean
+  restaurant_auto_dismiss?: boolean
+  restaurant_dismiss_min_grade?: 2 | 3
   restaurant_auto_trust_check?: boolean
   restaurant_auto_buy_takeout?: boolean
   restaurant_auto_buy_takeout_diamond?: boolean
@@ -331,6 +336,7 @@ export interface OfflineConfig {
   title: string
   msg: string
   offlineDeleteSec: number
+  ledgerPushIntervalMinutes?: number
 }
 
 const VALID_PUSH_CHANNELS = new Set(PUSH_CHANNEL_OPTIONS.map(item => item.value))
@@ -470,6 +476,10 @@ export function normalizeOfflineConfig(config?: Partial<OfflineConfig>): Offline
   }
 
   const parsedDeleteSec = Number.parseInt(String(config?.offlineDeleteSec ?? 0), 10)
+  const parsedLedgerInterval = Number.parseInt(String(config?.ledgerPushIntervalMinutes ?? 60), 10)
+  const ledgerPushIntervalMinutes = Number.isFinite(parsedLedgerInterval) && parsedLedgerInterval > 0
+    ? Math.max(15, Math.min(1440, parsedLedgerInterval))
+    : 60
   return {
     channel,
     endpoint,
@@ -486,6 +496,7 @@ export function normalizeOfflineConfig(config?: Partial<OfflineConfig>): Offline
     title: typeof config?.title === 'string' ? config.title : '账号下线提醒',
     msg: typeof config?.msg === 'string' ? config.msg : '账号下线',
     offlineDeleteSec: Number.isFinite(parsedDeleteSec) && parsedDeleteSec >= 0 ? parsedDeleteSec : 0,
+    ledgerPushIntervalMinutes,
   }
 }
 
@@ -598,6 +609,7 @@ function createDefaultSettings(): SettingsState {
     bagSeedFallbackStrategy: 'level',
     intervals: {},
     friendQuietHours: { enabled: false, start: '23:00', end: '07:00', continueFarm: true },
+    friendStealQuietHours: { enabled: false, start: '23:00', end: '07:00' },
     automation: {},
     ui: {},
     offlineReminder: normalizeOfflineConfig(),
@@ -673,6 +685,10 @@ export const useSettingStore = defineStore('setting', () => {
         ...defaults.friendQuietHours,
         ...(cloneValue(data.friendQuietHours) || {}),
       },
+      friendStealQuietHours: {
+        ...defaults.friendStealQuietHours,
+        ...(cloneValue(data.friendStealQuietHours) || {}),
+      },
       automation: cloneValue(data.automation || defaults.automation),
       ui: cloneValue(data.ui || defaults.ui),
       offlineReminder: normalizeOfflineConfig(data.offlineReminder),
@@ -697,8 +713,17 @@ export const useSettingStore = defineStore('setting', () => {
   function applySavedSettings(payload: SettingsSavePayload, data: any) {
     const normalized = data && typeof data === 'object' ? data : {}
     for (const key of SAVEABLE_SETTINGS_KEYS) {
-      if (Object.prototype.hasOwnProperty.call(payload, key))
-        (settings.value as any)[key] = cloneValue(payload[key])
+      if (Object.prototype.hasOwnProperty.call(payload, key)) {
+        if (key === 'automation' && payload.automation && typeof payload.automation === 'object') {
+          settings.value.automation = {
+            ...(settings.value.automation || {}),
+            ...cloneValue(payload.automation),
+          }
+        }
+        else {
+          (settings.value as any)[key] = cloneValue(payload[key])
+        }
+      }
       if (Object.prototype.hasOwnProperty.call(normalized, key))
         (settings.value as any)[key] = cloneValue(normalized[key])
     }

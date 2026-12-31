@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Account } from '../types/account';
 import { ADMIN_OWNER_ID } from '../models/panel-users';
 import { readAccountLedger } from './account-ledger';
-import { normalizeNotificationTypes } from '../config/notification-types';
+import { normalizeLedgerPushIntervalMinutes, normalizeNotificationTypes } from '../config/notification-types';
 
 const { getRuntimePaths } = require('../config/runtime-paths');
 const { writeJsonFileAtomic } = require('./json-db');
@@ -27,6 +27,7 @@ export interface LedgerPushWatermark {
     day: string;
     lastTime: string;
     seenCount: number;
+    lastSentAt?: number;
 }
 
 const CURRENCY_LABELS: Record<number, string> = {
@@ -64,7 +65,7 @@ function currencyOnly(items: LedgerItem[]): LedgerItem[] {
     return (Array.isArray(items) ? items : []).filter(item => TRACKED_CURRENCY_IDS.has(Number(item?.id)));
 }
 
-export function summarizeLedgerEntries(entries: LedgerEntry[]): { content: string; receiptCount: number } | null {
+export function summarizeLedgerEntries(entries: LedgerEntry[], intervalMinutes?: number): { content: string; receiptCount: number } | null {
     const totals = new Map<number, { income: bigint; expense: bigint }>();
     const relevant: Array<{ entry: LedgerEntry; income: LedgerItem[]; expense: LedgerItem[] }> = [];
 
@@ -87,7 +88,10 @@ export function summarizeLedgerEntries(entries: LedgerEntry[]): { content: strin
 
     if (!relevant.length || !totals.size) return null;
 
-    const lines: string[] = ['【收支汇总】'];
+    const windowHint = intervalMinutes && intervalMinutes > 0
+        ? (intervalMinutes % 60 === 0 ? `近 ${intervalMinutes / 60} 小时` : `近 ${intervalMinutes} 分钟`)
+        : '';
+    const lines: string[] = [windowHint ? `【收支汇总（${windowHint}）】` : '【收支汇总】'];
     const orderedIds = [...totals.keys()].sort((a, b) => a - b);
     for (const id of orderedIds) {
         const { income, expense } = totals.get(id)!;
@@ -104,8 +108,8 @@ export function summarizeLedgerEntries(entries: LedgerEntry[]): { content: strin
     }
 
     lines.push(`【最近明细（共 ${relevant.length} 笔）】`);
-    // readAccountLedger 返回倒序（最新在前），展示最近 6 笔。
-    for (const { entry, income, expense } of relevant.slice(0, 6)) {
+    // readAccountLedger 返回倒序（最新在前），展示最近 8 笔。
+    for (const { entry, income, expense } of relevant.slice(0, 8)) {
         const parts = [
             ...income.map(item => `+${formatBigInt(BigInt(item.count))} ${currencyName(item.id)}`),
             ...expense.map(item => `-${formatBigInt(BigInt(item.count))} ${currencyName(item.id)}`),
@@ -121,7 +125,7 @@ export interface LedgerPushServiceOptions {
     sendConfiguredPush: (payload: any, expected?: Account) => Promise<void>;
     readLedger?: typeof readAccountLedger;
     stateFile?: string;
-    inbox?: { inbox: (ownerId: string) => { preferences?: { notificationTypes?: Record<string, boolean> } } };
+    inbox?: { inbox: (ownerId: string) => { preferences?: { notificationTypes?: Record<string, boolean>; ledgerPushIntervalMinutes?: number } } };
     now?: () => number;
     intervalMs?: number;
 }
@@ -161,16 +165,22 @@ export function createLedgerPushService(options: LedgerPushServiceOptions) {
         }
     }
 
-    function isLedgerEnabledForOwner(ownerId: string): boolean {
+    function getLedgerConfigForOwner(ownerId: string): { enabled: boolean; intervalMinutes: number } {
         if (ownerId === ADMIN_OWNER_ID) {
             const cfg = store.getOfflineReminder ? store.getOfflineReminder() : null;
-            return normalizeNotificationTypes(cfg?.notificationTypes).ledger === true;
+            return {
+                enabled: normalizeNotificationTypes(cfg?.notificationTypes).ledger === true,
+                intervalMinutes: normalizeLedgerPushIntervalMinutes(cfg?.ledgerPushIntervalMinutes),
+            };
         }
         try {
-            const prefs = inbox?.inbox?.(ownerId)?.preferences?.notificationTypes;
-            return normalizeNotificationTypes(prefs).ledger === true;
+            const prefs = inbox?.inbox?.(ownerId)?.preferences;
+            return {
+                enabled: normalizeNotificationTypes(prefs?.notificationTypes).ledger === true,
+                intervalMinutes: normalizeLedgerPushIntervalMinutes(prefs?.ledgerPushIntervalMinutes),
+            };
         } catch {
-            return false;
+            return { enabled: false, intervalMinutes: normalizeLedgerPushIntervalMinutes(undefined) };
         }
     }
 
@@ -181,7 +191,8 @@ export function createLedgerPushService(options: LedgerPushServiceOptions) {
         let stateDirty = false;
         try {
             const accounts: Account[] = store.getAccounts?.()?.accounts || [];
-            const day = getSystemDateKey(now());
+            const currentMs = now();
+            const day = getSystemDateKey(currentMs);
             const activeKeys = new Set<string>();
 
             for (const account of accounts) {
@@ -199,11 +210,22 @@ export function createLedgerPushService(options: LedgerPushServiceOptions) {
                 const newestTime = entries[0]?.time || '';
                 const prev = state[key];
 
-                // 首次见到该账号或跨日：若今日尚未建立水位线，首次只记录起点避免历史回放刷屏；
-                // 若此前已记录昨天水位线，跨日后新产生的今日流水正常推送。
+                // 首次见到该账号：记录起点水位线避免历史回放刷屏。
                 if (!prev) {
-                    state[key] = { day, lastTime: newestTime, seenCount: entries.length };
+                    state[key] = { day, lastTime: newestTime, seenCount: entries.length, lastSentAt: currentMs };
                     stateDirty = true;
+                    continue;
+                }
+
+                const ownerId = account.ownerId || ADMIN_OWNER_ID;
+                const { enabled, intervalMinutes } = getLedgerConfigForOwner(ownerId);
+
+                // 开关关闭时始终推进水位线，确保日后打开不会补推历史记录。
+                if (!enabled) {
+                    if (prev.day !== day || prev.lastTime !== newestTime || prev.seenCount !== entries.length) {
+                        state[key] = { day, lastTime: newestTime, seenCount: entries.length, lastSentAt: currentMs };
+                        stateDirty = true;
+                    }
                     continue;
                 }
 
@@ -222,15 +244,25 @@ export function createLedgerPushService(options: LedgerPushServiceOptions) {
                     }
                 }
 
-                // 无论开关是否打开都推进水位线，确保用户日后打开开关时不会补推历史记录。
-                state[key] = { day, lastTime: newestTime, seenCount: entries.length };
+                if (!freshEntries.length) {
+                    if (prev.day !== day || prev.lastTime !== newestTime || prev.seenCount !== entries.length) {
+                        state[key] = { day, lastTime: newestTime, seenCount: entries.length, lastSentAt: prev.lastSentAt ?? currentMs };
+                        stateDirty = true;
+                    }
+                    continue;
+                }
+
+                // 未到用户配置的合并推送间隔时暂不发送也不推进水位线，让本周期内的流水继续累积后一次合并发出。
+                const intervalWindowMs = intervalMinutes * 60_000;
+                const lastSentAt = Number(prev.lastSentAt || 0);
+                if (lastSentAt > 0 && currentMs - lastSentAt < intervalWindowMs) {
+                    continue;
+                }
+
+                state[key] = { day, lastTime: newestTime, seenCount: entries.length, lastSentAt: currentMs };
                 stateDirty = true;
 
-                if (!freshEntries.length) continue;
-                const ownerId = account.ownerId || ADMIN_OWNER_ID;
-                if (!isLedgerEnabledForOwner(ownerId)) continue;
-
-                const summary = summarizeLedgerEntries(freshEntries);
+                const summary = summarizeLedgerEntries(freshEntries, intervalMinutes);
                 if (!summary) continue;
 
                 const accountName = String(account.name || account.nick || '').trim();

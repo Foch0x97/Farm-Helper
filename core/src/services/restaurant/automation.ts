@@ -16,7 +16,13 @@ const cfg = require('../../config/restaurantConfig');
 const tasks = require('./tasks');
 const mall = require('./mall');
 const { currentAutomaticSpending } = require('../automatic-spending');
-const { planShelfKind, parseDishCoinAmount } = require('./auto-shelf');
+const {
+    planShelfKind,
+    findPendingReplacementSlotIds,
+    selectRestockSlotIds,
+    compareRestockSlotPriority,
+    parseDishCoinAmount,
+} = require('./auto-shelf');
 import type { ShelfDish, ShelfPlan, ShelfSlot, ShelfSlotMode, ShelfStrategy, ShelfFallbackStrategy } from './auto-shelf';
 
 let nextOwnCheckAt = 0;
@@ -30,6 +36,7 @@ let friendInteractCursorGid = 0;
 let studyCursorGid = 0;
 const blockedResearch = new Map<number, number>();
 const blockedSpeedResearch = new Map<number, number>();
+const blockedRecycle = new Map<string, number>();
 const studyBlocked = new Map<number, number>();
 const studyTuitionBlocked = new Map<number, number>();
 const studyEmptyAtLevel = new Map<number, { level: number; expiresAt: number }>();
@@ -88,7 +95,8 @@ function isNotOpenError(error: any): boolean {
 
 function isNonMutualFriendError(error: any): boolean {
     const text = String(error?.code || error?.message || error || '');
-    return text.includes('1054102') || text.includes('非双向好友') || text.includes('已拉黑');
+    return text.includes('1002002') || text.includes('1054102')
+        || text.includes('不是好友') || text.includes('非双向好友') || text.includes('已拉黑');
 }
 
 function isStudyAlreadyDispatchedError(error: any): boolean {
@@ -299,6 +307,7 @@ function resetSchedule(): void {
     studyCursorGid = 0;
     blockedResearch.clear();
     blockedSpeedResearch.clear();
+    blockedRecycle.clear();
     studyBlocked.clear();
     studyTuitionBlocked.clear();
     studyEmptyAtLevel.clear();
@@ -382,34 +391,142 @@ async function autoOrders(restaurant: any, delayMs = 0): Promise<number> {
     const work = orderWork(restaurant);
     if (!work.orders.length && !work.checkouts.length) return 0;
     await waitOwnDelay(delayMs);
-    await execute('processOrders', { orders: work.orders, checkoutOrderIds: work.checkouts, timestamp: Date.now() });
+    const reply: any = await execute('processOrders', { orders: work.orders, checkoutOrderIds: work.checkouts, timestamp: Date.now() });
+    // 上菜/结账回包带有最新 dish_slots 时立即回写内存，让同轮的自动换菜与补货看到最新余量
+    if (reply?.dish_slots && restaurant && typeof restaurant === 'object') {
+        restaurant.dish_slots = reply.dish_slots;
+    }
     return work.orders.length + work.checkouts.length;
 }
 
-async function autoRestock(restaurant: any, thresholdPercent: number, delayMs = 0): Promise<number> {
-    if (isFeatureBlocked('restock')) return 0;
-    const slots = [...(restaurant?.dish_slots?.main_slot || []), ...(restaurant?.dish_slots?.side_slot || [])];
-    const budgetOn = restaurantCoinBudget().enabled;
-    let balance = budgetOn ? await getItemBalance(1034).catch(() => -1) : -1;
-    let count = 0;
+function buildRestockDishMap(slots: Array<{ dishId: number; kind: 1 | 2 }>): Map<number, ShelfDish> {
+    const map = new Map<number, ShelfDish>();
     for (const slot of slots) {
+        if (!slot.dishId || map.has(slot.dishId)) continue;
+        const raw = cfg.getRestaurantDish(slot.dishId);
+        const buyPrice = parseDishCoinAmount(raw?.buy_price, cfg.parseRestaurantCosts);
+        const sellPrice = parseDishCoinAmount(raw?.sell_price, cfg.parseRestaurantCosts);
+        const parsedCond = cfg.parseRestaurantCondition(raw?.cond);
+        map.set(slot.dishId, {
+            dishId: slot.dishId,
+            kind: slot.kind,
+            name: String(raw?.name || `菜品 #${slot.dishId}`),
+            requiredLevel: toNum(parsedCond?.restaurantLevel),
+            exp: toNum(raw?.exp),
+            buyPrice,
+            sellPrice,
+            profit: Math.max(0, sellPrice - buyPrice),
+            recyclePrice: parseDishCoinAmount(raw?.recycle_price, cfg.parseRestaurantCosts),
+        });
+    }
+    return map;
+}
+
+function computeRestockAvailableCoins(balance: number, budget: { enabled: boolean; dailyLimit: number; reserve: number }): number {
+    let available = balance;
+    if (budget.enabled) {
+        if (available >= 0 && budget.reserve > 0) {
+            available = Math.max(0, available - budget.reserve);
+        }
+        if (budget.dailyLimit > 0) {
+            const used = Math.max(0, Number(currentAutomaticSpending().usage('restaurant', '1034')) || 0);
+            const left = Math.max(0, budget.dailyLimit - used);
+            available = available >= 0 ? Math.min(available, left) : left;
+        }
+    }
+    return available;
+}
+
+async function autoRestock(
+    restaurant: any,
+    thresholdPercent: number,
+    delayMs = 0,
+    options: { pendingReplacementKeys?: Set<string>; slotMode?: ShelfSlotMode } = {},
+): Promise<number> {
+    if (isFeatureBlocked('restock')) return 0;
+    const rawMain = Array.isArray(restaurant?.dish_slots?.main_slot) ? restaurant.dish_slots.main_slot : [];
+    const rawSide = Array.isArray(restaurant?.dish_slots?.side_slot) ? restaurant.dish_slots.side_slot : [];
+    const mapSlot = (raw: any, kind: 1 | 2): { raw: any; slot: ShelfSlot } => ({
+        raw,
+        slot: {
+            slotId: toNum(raw?.slot_id),
+            kind,
+            unlocked: raw?.unlocked !== false,
+            dishId: toNum(raw?.dish_id),
+            remaining: toNum(raw?.remaining),
+            capacity: toNum(raw?.capacity),
+        },
+    });
+    const mainEntries = rawMain.map((row: any) => mapSlot(row, 1));
+    const sideEntries = rawSide.map((row: any) => mapSlot(row, 2));
+    const allEntries = [...mainEntries, ...sideEntries];
+    if (!allEntries.length) return 0;
+
+    const dishById = buildRestockDishMap(allEntries.map(entry => ({ dishId: entry.slot.dishId, kind: entry.slot.kind })));
+    const slotMode: ShelfSlotMode = options.slotMode === 'single_best' ? 'single_best' : 'all';
+    const allowedMain = selectRestockSlotIds(mainEntries.map(e => e.slot), dishById, slotMode);
+    const allowedSide = selectRestockSlotIds(sideEntries.map(e => e.slot), dishById, slotMode);
+    const pendingReplacementKeys = options.pendingReplacementKeys || new Set<string>();
+
+    // 按高利润/高售价/高等级菜品优先排序，并跳过待换菜槽位与 single_best 非主槽，彻底避免低级菜抢占资金或死锁换菜
+    const targets = allEntries
+        .filter(({ slot }) => {
+            if (!slot.unlocked || slot.dishId <= 0 || slot.slotId <= 0 || slot.capacity <= 0) return false;
+            if (slot.remaining >= slot.capacity) return false;
+            if (slot.remaining > Math.ceil(slot.capacity * thresholdPercent / 100)) return false;
+            const allowed = slot.kind === 1 ? allowedMain : allowedSide;
+            if (!allowed.has(slot.slotId)) return false;
+            if (pendingReplacementKeys.has(`${slot.kind}:${slot.slotId}`)) return false;
+            return true;
+        })
+        .sort((a, b) => compareRestockSlotPriority(a.slot, b.slot, dishById));
+
+    if (!targets.length) return 0;
+
+    const budget = restaurantCoinBudget();
+    let balance = await getItemBalance(1034).catch(() => -1);
+    let available = computeRestockAvailableCoins(balance, budget);
+    let count = 0;
+    let preserveCoinsForHigherDish = false;
+
+    for (const { raw, slot } of targets) {
         if (busyUntil > Date.now()) break;
-        if (!slot || slot.unlocked === false || toNum(slot.dish_id) <= 0 || toNum(slot.slot_id) <= 0) continue;
-        const capacity = toNum(slot.capacity);
-        const remaining = toNum(slot.remaining);
-        if (capacity <= 0 || remaining > Math.ceil(capacity * thresholdPercent / 100)) continue;
-        const need = Math.max(1, capacity - remaining);
-        const unitCost = budgetOn ? foodCoinCost(cfg.getRestaurantDish(toNum(slot.dish_id))?.buy_price) : 0;
-        const cost = unitCost * need;
+        const need = slot.capacity - slot.remaining;
+        if (need <= 0) continue;
+        const unitCost = foodCoinCost(cfg.getRestaurantDish(slot.dishId)?.buy_price);
+        if (preserveCoinsForHigherDish && unitCost > 0) continue;
+        let restockCount = need;
+        if (unitCost > 0 && available >= 0) {
+            const affordable = Math.floor(available / unitCost);
+            if (affordable <= 0) {
+                // 高优先级菜已低于补货阈值且连 1 份都买不起时，停止给后续低级付费菜补货，保留金币优先攒给高级菜
+                preserveCoinsForHigherDish = true;
+                continue;
+            }
+            restockCount = Math.min(need, affordable);
+        }
+        const cost = unitCost * restockCount;
         try {
             await waitOwnDelay(delayMs);
-            await spendFoodCoin(
-                `restock:${toNum(slot.slot_id)}:${toNum(slot.dish_id)}`,
+            const restockReply: any = await spendFoodCoin(
+                `restock:${slot.slotId}:${slot.dishId}`,
                 cost,
                 balance,
-                () => execute('restockDish', { slotId: toNum(slot.slot_id), dishId: toNum(slot.dish_id), count: need }),
+                () => execute('restockDish', { slotId: slot.slotId, dishId: slot.dishId, count: restockCount }),
             );
-            if (budgetOn && balance >= 0 && cost > 0) balance = Math.max(0, balance - cost);
+            const syncedSlot = Array.isArray(restockReply?.slots)
+                ? restockReply.slots.find((entry: any) => toNum(entry?.slot_id) === slot.slotId)
+                : null;
+            if (syncedSlot) {
+                raw.remaining = toNum(syncedSlot.remaining);
+                if (toNum(syncedSlot.capacity) > 0) raw.capacity = toNum(syncedSlot.capacity);
+            } else {
+                raw.remaining = slot.remaining + restockCount;
+            }
+            if (balance >= 0 && cost > 0) {
+                balance = Math.max(0, balance - cost);
+                available = computeRestockAvailableCoins(balance, budget);
+            }
             count++;
         } catch (error) {
             if (isSpendingBlockedError(error)) {
@@ -430,25 +547,58 @@ async function autoRestock(restaurant: any, thresholdPercent: number, delayMs = 
     return count;
 }
 
+function isRecycleParamError(error: any): boolean {
+    const text = String(error?.code || error?.message || error || '');
+    return text.includes('1000020') || text.includes('请求参数错误');
+}
+
+async function readFreshSlotRemaining(kind: 1 | 2, slotId: number, dishId: number): Promise<number | null> {
+    try {
+        const fresh = await service.getRestaurantRaw();
+        const slots = fresh?.dish_slots || {};
+        const list = kind === 1 ? slots.main_slot : slots.side_slot;
+        const matched = (Array.isArray(list) ? list : []).find((row: any) => toNum(row?.slot_id) === slotId);
+        if (!matched) return null;
+        if (toNum(matched.dish_id) !== dishId) return 0;
+        return Math.max(0, toNum(matched.remaining));
+    } catch {
+        return null;
+    }
+}
+
 async function recycleSlotStock(plan: ShelfPlan, remaining: number, delayMs: number): Promise<boolean> {
     const fromName = cfg.getRestaurantDish(plan.fromDishId)?.name || String(plan.fromDishId);
-    try {
+    const key = `${plan.slotId}:${plan.fromDishId}`;
+    if ((blockedRecycle.get(key) || 0) > Date.now()) return false;
+
+    const tryRecycle = async (count: number) => {
         await waitOwnDelay(delayMs);
-        const reply: any = await execute('recycleDish', { slotId: plan.slotId, dishId: plan.fromDishId, count: remaining });
+        return await execute('recycleDish', { slotId: plan.slotId, dishId: plan.fromDishId, count });
+    };
+
+    const logSuccess = (reply: any, recycledCount: number) => {
         const refund = normalizeRestaurantRewards(reply?.refund || reply?.rewards || reply?.items);
         if (refund.length) {
             const { recordAccountReceipt } = require('../account-ledger');
             recordAccountReceipt('餐厅 · 回收菜品', refund.map((item: any) => ({ id: item.id, count: String(item.count) })));
         }
         const refundText = refund.map((item: any) => `${item.name} ×${item.count.toLocaleString('zh-CN')}`).join('、');
-        log('餐厅', `自动回收旧菜：槽${plan.slotId} ${fromName} ×${remaining}${refundText ? ` → ${refundText}` : ''}`, {
+        log('餐厅', `自动回收旧菜：槽${plan.slotId} ${fromName} ×${recycledCount}${refundText ? ` → ${refundText}` : ''}`, {
             module: 'restaurant',
             event: 'restaurant_auto_recycle',
             result: 'ok',
             slotId: plan.slotId,
             dishId: plan.fromDishId,
-            count: remaining,
+            count: recycledCount,
         });
+    };
+
+    let attemptedCount = Math.max(0, Math.floor(remaining));
+    if (attemptedCount <= 0) return true;
+    try {
+        const reply: any = await tryRecycle(attemptedCount);
+        logSuccess(reply, attemptedCount);
+        blockedRecycle.delete(key);
         return true;
     } catch (error) {
         if (isBusyError(error)) { noteBusy('回收菜品'); return false; }
@@ -456,13 +606,46 @@ async function recycleSlotStock(plan: ShelfPlan, remaining: number, delayMs: num
             blockFeature('recycle', '餐厅回收旧菜暂未开启，暂停自动回收', 30);
             return false;
         }
+        if (isRecycleParamError(error)) {
+            const freshRemaining = await readFreshSlotRemaining(plan.kind, plan.slotId, plan.fromDishId);
+            if (freshRemaining === 0) {
+                blockedRecycle.delete(key);
+                return true;
+            }
+            if (freshRemaining !== null && freshRemaining > 0 && freshRemaining < attemptedCount) {
+                attemptedCount = freshRemaining;
+                try {
+                    const retryReply: any = await tryRecycle(attemptedCount);
+                    logSuccess(retryReply, attemptedCount);
+                    blockedRecycle.delete(key);
+                    return true;
+                } catch (retryErr) {
+                    if (isBusyError(retryErr)) { noteBusy('回收菜品'); return false; }
+                    if (!isRecycleParamError(retryErr)) {
+                        noteError('回收菜品', retryErr);
+                        return false;
+                    }
+                }
+            }
+            blockedRecycle.set(key, Date.now() + 30 * 60_000);
+            log('餐厅', `槽${plan.slotId} ${fromName} 暂不支持回收（服务端返回参数错误 1000020），30 分钟内跳过自动回收`, {
+                module: 'restaurant',
+                event: 'restaurant_auto_recycle',
+                result: 'warn',
+                slotId: plan.slotId,
+                dishId: plan.fromDishId,
+                count: attemptedCount,
+            });
+            return false;
+        }
         noteError('回收菜品', error);
         return false;
     }
 }
 
-async function autoShelf(restaurant: any, auto: any, delayMs = 0): Promise<number> {
-    if (isFeatureBlocked('shelf')) return 0;
+async function autoShelf(restaurant: any, auto: any, delayMs = 0): Promise<{ count: number; pendingReplacementKeys: Set<string> }> {
+    const emptyResult = { count: 0, pendingReplacementKeys: new Set<string>() };
+    if (isFeatureBlocked('shelf')) return emptyResult;
     const slotsRaw = restaurant?.dish_slots || {};
     const mapSlot = (row: any, kind: 1 | 2): ShelfSlot => ({
         slotId: toNum(row?.slot_id),
@@ -472,10 +655,12 @@ async function autoShelf(restaurant: any, auto: any, delayMs = 0): Promise<numbe
         remaining: toNum(row?.remaining),
         capacity: toNum(row?.capacity),
     });
-    const mainSlots: ShelfSlot[] = (Array.isArray(slotsRaw.main_slot) ? slotsRaw.main_slot : []).map((r: any) => mapSlot(r, 1));
-    const sideSlots: ShelfSlot[] = (Array.isArray(slotsRaw.side_slot) ? slotsRaw.side_slot : []).map((r: any) => mapSlot(r, 2));
+    const rawMain = Array.isArray(slotsRaw.main_slot) ? slotsRaw.main_slot : [];
+    const rawSide = Array.isArray(slotsRaw.side_slot) ? slotsRaw.side_slot : [];
+    const mainSlots: ShelfSlot[] = rawMain.map((r: any) => mapSlot(r, 1));
+    const sideSlots: ShelfSlot[] = rawSide.map((r: any) => mapSlot(r, 2));
     const allSlots = [...mainSlots, ...sideSlots];
-    if (!allSlots.some(s => s.unlocked)) return 0;
+    if (!allSlots.some(s => s.unlocked)) return emptyResult;
 
     const level = toNum(restaurant?.profile?.level);
     const decorLevel = toNum(restaurant?.score?.decor_level);
@@ -487,7 +672,7 @@ async function autoShelf(restaurant: any, auto: any, delayMs = 0): Promise<numbe
             if (id > 0) statusById.set(id, toNum(row?.recipe_state));
         }
     } catch {
-        return 0;
+        return emptyResult;
     }
 
     const dishById = new Map<number, ShelfDish>();
@@ -498,6 +683,7 @@ async function autoShelf(restaurant: any, auto: any, delayMs = 0): Promise<numbe
         const kind: 1 | 2 = raw?.dish_type === '配餐' ? 2 : 1;
         const buyPrice = parseDishCoinAmount(raw?.buy_price, cfg.parseRestaurantCosts);
         const sellPrice = parseDishCoinAmount(raw?.sell_price, cfg.parseRestaurantCosts);
+        const recyclePrice = parseDishCoinAmount(raw?.recycle_price, cfg.parseRestaurantCosts);
         const parsedCond = cfg.parseRestaurantCondition(raw?.cond);
         const info: ShelfDish = {
             dishId,
@@ -508,6 +694,7 @@ async function autoShelf(restaurant: any, auto: any, delayMs = 0): Promise<numbe
             buyPrice,
             sellPrice,
             profit: Math.max(0, sellPrice - buyPrice),
+            recyclePrice,
         };
         dishById.set(dishId, info);
         // 主餐需已掌握（recipe_state === 2），配餐按餐厅等级条件解锁即可直接上架
@@ -516,7 +703,7 @@ async function autoShelf(restaurant: any, auto: any, delayMs = 0): Promise<numbe
             : statusById.get(dishId) === 2;
         if (unlocked) candidates.push(info);
     }
-    if (!candidates.length) return 0;
+    if (!candidates.length) return emptyResult;
 
     const occupied = new Set<number>(allSlots.filter(s => s.dishId > 0).map(s => s.dishId));
     const strategy = String(auto?.restaurant_dish_strategy || 'profit') as ShelfStrategy;
@@ -527,9 +714,10 @@ async function autoShelf(restaurant: any, auto: any, delayMs = 0): Promise<numbe
     const mainPreferred = toNum(auto?.restaurant_main_dish);
     const sidePreferred = toNum(auto?.restaurant_side_dish);
 
+    const pendingReplacementKeys = new Set<string>();
     const plans: ShelfPlan[] = [];
     for (const kind of [1, 2] as const) {
-        const plan = planShelfKind({
+        const planOpts = {
             kind,
             slots: kind === 1 ? mainSlots : sideSlots,
             candidates,
@@ -539,13 +727,19 @@ async function autoShelf(restaurant: any, auto: any, delayMs = 0): Promise<numbe
             preferredId: kind === 1 ? mainPreferred : sidePreferred,
             allowStockLoss: allowStockLoss || autoRecycle,
             slotMode,
-        }, dishById);
+        };
+        const plan = planShelfKind(planOpts, dishById);
         if (plan) {
             plans.push(plan);
             occupied.add(plan.toDishId);
+        } else {
+            // 记录“因有剩余库存且未开自动回收/带库存换菜而等待卖空”的槽位，通知自动补货跳过该槽位，打破补货与换菜死锁
+            for (const slotId of findPendingReplacementSlotIds(planOpts, dishById)) {
+                pendingReplacementKeys.add(`${kind}:${slotId}`);
+            }
         }
     }
-    if (!plans.length) return 0;
+    if (!plans.length) return { count: 0, pendingReplacementKeys };
 
     let count = 0;
     for (const plan of plans) {
@@ -554,13 +748,30 @@ async function autoShelf(restaurant: any, auto: any, delayMs = 0): Promise<numbe
         const remaining = toNum(slot?.remaining);
         if (remaining > 0) {
             if (!autoRecycle && !allowStockLoss) continue;
-            if (autoRecycle && !(await recycleSlotStock(plan, remaining, delayMs))) continue;
+            // 回收价为 0 的免费起始菜服务端会拒绝 RecycleDish（1000020），直接替换不会损失可退收益
+            const canRecycle = (dishById.get(plan.fromDishId)?.recyclePrice || 0) > 0;
+            if (autoRecycle && canRecycle && !(await recycleSlotStock(plan, remaining, delayMs))) continue;
         }
         const toName = dishById.get(plan.toDishId)?.name || String(plan.toDishId);
         const fromName = plan.fromDishId ? (dishById.get(plan.fromDishId)?.name || String(plan.fromDishId)) : '';
         try {
             await waitOwnDelay(delayMs);
-            await execute('replaceDish', { slotId: plan.slotId, dishId: plan.toDishId });
+            const replaceReply: any = await execute('replaceDish', { slotId: plan.slotId, dishId: plan.toDishId });
+            // 换菜成功后优先按服务端回包 DishSlot 同步内存（服务端空槽上架常自带初始库存或调整 capacity），避免同轮补货超容报 1054213
+            const rawList = plan.kind === 1 ? rawMain : rawSide;
+            const rawSlot = rawList.find((row: any) => toNum(row?.slot_id) === plan.slotId);
+            if (rawSlot) {
+                const returnedSlot = replaceReply?.slot;
+                if (returnedSlot && toNum(returnedSlot.slot_id) === plan.slotId) {
+                    rawSlot.dish_id = toNum(returnedSlot.dish_id) || plan.toDishId;
+                    rawSlot.remaining = toNum(returnedSlot.remaining);
+                    if (toNum(returnedSlot.capacity) > 0) rawSlot.capacity = toNum(returnedSlot.capacity);
+                    if (returnedSlot.unlocked !== undefined) rawSlot.unlocked = returnedSlot.unlocked;
+                } else {
+                    rawSlot.dish_id = plan.toDishId;
+                    rawSlot.remaining = 0;
+                }
+            }
             count++;
             log('餐厅', `自动上架：${plan.kind === 1 ? '主餐' : '配餐'}槽${plan.slotId} ${fromName ? `${fromName} → ` : ''}${toName}（${plan.reason}）`, {
                 module: 'restaurant',
@@ -579,7 +790,7 @@ async function autoShelf(restaurant: any, auto: any, delayMs = 0): Promise<numbe
             noteError('自动上架', error);
         }
     }
-    return count;
+    return { count, pendingReplacementKeys };
 }
 
 function parseResearchCandidates(dish: any): number[] {
@@ -611,28 +822,78 @@ async function autoResearch(restaurant: any, delayMs = 0): Promise<string> {
     const level = toNum(restaurant?.profile?.level);
     const decorLevel = toNum(restaurant?.score?.decor_level);
 
-    for (const row of recipes) {
-        if (toNum(row.recipe_state) !== 1) continue;
-        const dishId = toNum(row.dish_id);
-        if ((blockedResearch.get(dishId) || 0) > now) continue;
-        const dish = cfg.getRestaurantDish(dishId);
-        if (!dish) continue;
-        if (!conditionMet(dish.cond, level, decorLevel)) continue;
-        const costs = cfg.parseRestaurantCosts(dish.research_cost);
-        const cost = costs.find((entry: any) => entry.id === 1034)?.count || 0;
-        if (cost > balance) continue;
+    // 筛选当前可研发菜谱并按最高等级 → 售价 → 经验 → dishId 降序优先研发
+    const researchQueue = recipes
+        .filter((row: any) => toNum(row?.recipe_state) === 1)
+        .map((row: any) => {
+            const dishId = toNum(row.dish_id);
+            if ((blockedResearch.get(dishId) || 0) > now) return null;
+            const dish = cfg.getRestaurantDish(dishId);
+            if (!dish || !conditionMet(dish.cond, level, decorLevel)) return null;
+            const costs = cfg.parseRestaurantCosts(dish.research_cost);
+            const cost = costs.find((entry: any) => entry.id === 1034)?.count || 0;
+            if (cost > balance) return null;
+            const parsedCond = cfg.parseRestaurantCondition(dish.cond);
+            const sellPrice = parseDishCoinAmount(dish.sell_price, cfg.parseRestaurantCosts);
+            return {
+                row,
+                dishId,
+                dish,
+                cost,
+                requiredLevel: toNum(parsedCond?.restaurantLevel),
+                sellPrice,
+                exp: toNum(dish.exp),
+            };
+        })
+        .filter(Boolean)
+        .sort((a: any, b: any) =>
+            b.requiredLevel - a.requiredLevel
+            || b.sellPrice - a.sellPrice
+            || b.exp - a.exp
+            || b.dishId - a.dishId,
+        ) as Array<{ row: any; dishId: number; dish: any; cost: number; requiredLevel: number; sellPrice: number; exp: number }>;
+
+    for (const item of researchQueue) {
+        const { row, dishId, dish, cost } = item;
 
         const candidates = parseResearchCandidates(dish);
         if (!candidates.length) continue;
         const maxCount = Math.min(4, candidates.length);
-        const revealedInit = revealedResearchIds(row);
+        let revealedInit = revealedResearchIds(row);
+        const trialProgress = row.trial_progress || {};
+        let canReveal = !!trialProgress.can_reveal;
+
+        // 先揭晓再试配：若服务端已允许揭晓且尚未获取已揭示食材，优先揭晓，避免浪费一次盲猜
+        if (canReveal && revealedInit.length === 0) {
+            try {
+                await waitOwnDelay(delayMs);
+                const rev = await execute('revealRecipe', { dishId });
+                const revealed = (Array.isArray(rev?.ingredient_ids) ? rev.ingredient_ids : [])
+                    .map((id: any) => toNum(id))
+                    .filter((id: number) => id > 0);
+                if (revealed.length >= 1 && revealed.length <= maxCount) {
+                    revealedInit = revealed;
+                    canReveal = false;
+                }
+            } catch (error) {
+                if (isBusyError(error)) { noteBusy('揭示配方'); return ''; }
+                try {
+                    const fresh = await service.getRecipeRaw();
+                    const freshRow = service.recipeList(fresh).find((entry: any) => toNum(entry.dish_id) === dishId);
+                    const freshRevealed = revealedResearchIds(freshRow);
+                    if (freshRevealed.length >= 1 && freshRevealed.length <= maxCount) {
+                        revealedInit = freshRevealed;
+                        canReveal = false;
+                    }
+                } catch {}
+            }
+        }
+
         const initialCount = revealedInit.length >= 1 && revealedInit.length <= maxCount
             ? revealedInit.length
             : Math.min(Math.max(1, toNum(dish.ingredient_count) || 2), maxCount);
-        const trialProgress = row.trial_progress || {};
-        let canReveal = !!trialProgress.can_reveal;
         let state = researchTrials.get(dishId);
-        if (!state || state.requiredCount < 1 || state.requiredCount > maxCount || state.guess.length !== state.requiredCount) {
+        if (!state || state.requiredCount < 1 || state.requiredCount > maxCount || state.guess.length !== state.requiredCount || (revealedInit.length >= 1 && revealedInit.length <= maxCount)) {
             const k = initialCount;
             state = {
                 guess: revealedInit.length >= k ? revealedInit.slice(0, k) : candidates.slice(0, k),
@@ -651,7 +912,7 @@ async function autoResearch(restaurant: any, delayMs = 0): Promise<string> {
             let reply: any;
             try {
                 await waitOwnDelay(delayMs);
-                reply = await execute('trialRecipe', { dishId, ingredientIds: guess });
+                reply = await execute('trialRecipe', { dishId, ingredientIds: guess, expectedErrorCodes: [1054209] });
             } catch (error) {
                 if (isBusyError(error)) { noteBusy('试配'); return ''; }
                 if (isLockedError(error)) { blockedResearch.set(dishId, now + 30 * 60_000); return ''; }
@@ -985,15 +1246,16 @@ async function autoStudy(studyDelayMs = 0, sliceDeadline = Date.now() + PATROL_S
         lastStudyActionAt = Date.now();
         probed++;
         studyCursorGid = hostGid;
+        const hostType = service.restaurantFriendHostType(friend);
         try {
-            const dispatched = await withFriendRestaurant(hostGid, 0, async () => {
-                const reply = await rpc('getStudyCandidates', { host_gid: hostGid, host_type: 0 });
+            const dispatched = await withFriendRestaurant(hostGid, hostType, async () => {
+                const reply = await rpc('getStudyCandidates', { host_gid: hostGid, host_type: hostType });
                 const candidates = (Array.isArray(reply?.candidates) ? reply.candidates : [])
                     .filter((row: any) => toNum(row.dish_id) > 0 && toNum(row.total_proficiency) < toNum(row.proficiency_cap))
                     .sort((a: any, b: any) => compareStudyCandidate(a, b, fastStudy));
                 const candidate = candidates[0];
                 if (!candidate) return null;
-                await rpc('dispatchStudy', { host_gid: hostGid, dish_id: toNum(candidate.dish_id), host_type: 0 }, true);
+                await rpc('dispatchStudy', { host_gid: hostGid, dish_id: toNum(candidate.dish_id), host_type: hostType }, true);
                 return candidate;
             });
             if (!dispatched) {
@@ -1226,8 +1488,9 @@ async function autoFriendInteract(studyDelayMs = 0, sliceDeadline = Date.now() +
         lastStudyActionAt = Date.now();
         visited++;
         friendInteractCursorGid = gid;
+        const hostType = service.restaurantFriendHostType(friend);
         try {
-            await withFriendRestaurant(gid, 0, async () => {
+            await withFriendRestaurant(gid, hostType, async () => {
                 let touched = false;
                 if (doMooch) {
                     try {
@@ -1247,7 +1510,7 @@ async function autoFriendInteract(studyDelayMs = 0, sliceDeadline = Date.now() +
                     }
                 }
                 if (doClean) {
-                    const view = await rpc('getRestaurantVisitorView', { host_gid: gid, host_type: 0 });
+                    const view = await rpc('getRestaurantVisitorView', { host_gid: gid, host_type: hostType });
                     const trashes = view?.restaurant?.social?.trashes || [];
                     const trashIds = trashes.map((t: any) => toNum(t?.trash_id)).filter(Boolean);
                     if (trashIds.length > 0) {
@@ -1784,11 +2047,14 @@ function scoreCandidateForJob(
     candidate: any,
     job: number,
     activeBuffs?: Map<number, { grade: number; effectValue: number }>,
-): { score: number; matchedSpecialty: boolean; bestGrade: number } {
+): { score: number; matchedSpecialty: boolean; bestGrade: number; gradeGain: number; hasMatchingBuff: boolean } {
     const workingJob = toNum(candidate?.working_job);
     const buffs = Array.isArray(candidate?.buffs) ? candidate.buffs : [];
     let matchedSpecialty = workingJob > 0 && workingJob === job;
     let bestGrade = 0;
+    let peakGainGrade = 0;
+    let gradeGain = 0;
+    let hasMatchingBuff = false;
     let newTypeBonus = 0;
     let gradeGainBonus = 0;
     let roleBuffBonus = 0;
@@ -1804,19 +2070,26 @@ function scoreCandidateForJob(
         const isExactRole = !isUniversal && scopeRole === job;
         if (!isUniversal && !isExactRole) continue;
 
+        hasMatchingBuff = true;
         if (grade > bestGrade) bestGrade = grade;
         if (isExactRole) matchedSpecialty = true;
 
         // 同类型增益在游戏内取最高值不叠加：优先能补新特长类型或提升现有最高品阶的候选人
         const existing = activeBuffs && type > 0 ? activeBuffs.get(type) : undefined;
         if (!existing) {
+            gradeGain += grade;
+            if (grade > peakGainGrade) peakGainGrade = grade;
             newTypeBonus += 30_000;
             gradeGainBonus += grade * 12_000 + effect;
             if (isExactRole) roleBuffBonus += 25_000 + grade * 1000;
         } else if (grade > existing.grade) {
+            gradeGain += grade - existing.grade;
+            if (grade > peakGainGrade) peakGainGrade = grade;
             gradeGainBonus += (grade - existing.grade) * 12_000 + effect;
             if (isExactRole) roleBuffBonus += 15_000 + (grade - existing.grade) * 800;
         } else if (grade === existing.grade && effect > existing.effectValue) {
+            gradeGain += 0.5;
+            if (grade > peakGainGrade) peakGainGrade = grade;
             gradeGainBonus += 3000 + (effect - existing.effectValue);
         } else {
             // 已有同类型同阶/更高阶增益时仅保留微弱兜底分，避免压过能带来新增益的好友
@@ -1832,20 +2105,244 @@ function scoreCandidateForJob(
     if (matchedSpecialty) score += 20_000;
     score += newTypeBonus + gradeGainBonus + roleBuffBonus + fallbackBuffBonus;
     if (source === 2) score += 1000;
-    return { score, matchedSpecialty, bestGrade };
+    return { score, matchedSpecialty, bestGrade: peakGainGrade || bestGrade, gradeGain, hasMatchingBuff };
 }
 
-function pickBestHireCost(candidate: any, balance: number): any {
+/** 按特长净增益品阶解析目标班次时长：关闭按品阶匹配时采用统一班次；开启时 3 级→24h、2 级→12h、其余→6h。 */
+function resolveTargetHireHours(auto: any, effectiveGrade: number): 6 | 12 | 24 {
+    const rawBase = Number(auto?.restaurant_hire_hours);
+    const base: 6 | 12 | 24 = rawBase === 24 ? 24 : rawBase === 12 ? 12 : 6;
+    if (auto?.restaurant_hire_duration_by_grade !== true) return base;
+    if (effectiveGrade >= 3) return 24;
+    if (effectiveGrade === 2) return 12;
+    return 6;
+}
+
+/**
+ * 为候选人选择最契合目标时长的可用档位：
+ * - 优先命中目标时长（6/12/24 小时）内费用最低且余额可负担的档位；
+ * - 预算不足或缺少该档位且允许降级时，按 targetHours → 12 → 6 逐级回落，最后兜底最便宜的可负担档位。
+ */
+function pickBestHireCost(
+    candidate: any,
+    balance: number,
+    targetHours: 6 | 12 | 24 = 6,
+    allowDowngrade = true,
+): any {
     const costs = (Array.isArray(candidate?.hire_costs) ? candidate.hire_costs : [])
         .filter((row: any) => toNum(row?.tier_id) > 0 && toNum(row?.wage) >= 0)
-        .sort((a: any, b: any) => toNum(a.wage) - toNum(b.wage) || toNum(b.hire_sec) - toNum(a.hire_sec));
+        .filter((row: any) => toNum(row.wage) === 0 || balance < 0 || toNum(row.wage) <= balance);
     if (!costs.length) return null;
-    const affordable = costs.find((row: any) => toNum(row.wage) === 0 || balance < 0 || toNum(row.wage) <= balance);
-    return affordable || null;
+
+    const preferredHours = allowDowngrade
+        ? ([24, 12, 6] as const).filter(h => h <= targetHours)
+        : [targetHours];
+
+    for (const h of preferredHours) {
+        const matched = costs
+            .filter((row: any) => toNum(row?.hire_sec) === h * 3600)
+            .sort((a: any, b: any) => toNum(a.wage) - toNum(b.wage));
+        if (matched.length) return matched[0];
+    }
+
+    // 兼容未携带 hire_sec 的测试数据或非标准档位：按费用最低且时长最长兜底
+    const sorted = [...costs].sort((a: any, b: any) => toNum(a.wage) - toNum(b.wage) || toNum(b.hire_sec) - toNum(a.hire_sec));
+    return sorted[0] || null;
 }
 
-async function autoHire(delayMs = 0, restaurant: any = null): Promise<number> {
+interface DismissReplacePlan {
+    dismissEmploymentId: number;
+    dismissName: string;
+    dismissJob: StaffJobId;
+    dismissReason: string;
+    hire: {
+        candidate: any;
+        job: StaffJobId;
+        tier: any;
+        score: number;
+        bestGrade: number;
+        gradeGain: number;
+        source: number;
+        targetId: number;
+        cfgId: number;
+    };
+}
+
+function collectBuffsFromStaffList(staffs: any[]): Map<number, { grade: number; effectValue: number }> {
+    const active = new Map<number, { grade: number; effectValue: number }>();
+    for (const s of staffs) {
+        const job = toNum(s?.job);
+        for (const b of Array.isArray(s?.buffs) ? s.buffs : []) {
+            const scopeRole = toNum(b?.scope_role);
+            const scopeKind = toNum(b?.scope_kind);
+            if (scopeKind !== 1 && scopeRole !== 0 && scopeRole !== job) continue;
+            const type = toNum(b?.type);
+            if (type <= 0) continue;
+            const grade = Math.max(0, toNum(b?.grade));
+            const effectValue = Math.max(0, toNum(b?.effect_value));
+            const prev = active.get(type);
+            if (!prev || grade > prev.grade || (grade === prev.grade && effectValue > prev.effectValue)) {
+                active.set(type, { grade, effectValue });
+            }
+        }
+    }
+    return active;
+}
+
+/**
+ * 满员时安全评估「替换无特长 / 被完全覆盖的低阶员工」方案：
+ * - 仅当开启 restaurant_auto_dismiss 且新候选带来 >= minGrade（2 或 3 级）净特长提升时触发；
+ * - 绝不解雇会造成任何现有特长丢失或降级的核心员工，且解雇前校验预算与岗位配比。
+ */
+function selectDismissReplacePlan(
+    overview: any,
+    candidates: any[],
+    auto: any,
+    balance: number,
+    restaurant: any = null,
+): DismissReplacePlan | null {
+    if (auto?.restaurant_auto_dismiss !== true) return null;
+    const minGrade = Number(auto?.restaurant_dismiss_min_grade) === 3 ? 3 : 2;
+    const employer = overview?.employer_state || {};
+    const staffs = Array.isArray(employer.staffs) ? employer.staffs : [];
+    const maxStaffs = toNum(employer.max_staffs);
+    if (!staffs.length || (maxStaffs > 0 && staffs.length < maxStaffs)) return null;
+
+    const activeBuffs = collectActiveBuffsByType(overview);
+    const hiredCfgIds = new Set<number>(staffs.map((s: any) => toNum(s?.cfg_id)).filter((id: number) => id > 0));
+    const hiredFriendGids = new Set<number>(staffs.map((s: any) => toNum(s?.profile?.gid)).filter((gid: number) => gid > 0));
+    const durationByGrade = auto?.restaurant_hire_duration_by_grade === true;
+
+    const plans: Array<DismissReplacePlan & { dismissPriority: number; dismissGrade: number }> = [];
+    for (const row of candidates) {
+        if (toNum(row?.state) !== 1) continue;
+        const source = toNum(row?.target?.source) || (toNum(row?.target?.gid) > 0 ? 2 : 1);
+        const targetId = source === 2 ? toNum(row?.target?.gid) : 0;
+        const cfgId = toNum(row?.cfg_id);
+        if (source === 2) {
+            if (!targetId || hiredFriendGids.has(targetId)) continue;
+        } else if (source === 1) {
+            if (!cfgId || hiredCfgIds.has(cfgId)) continue;
+        } else {
+            continue;
+        }
+
+        const workingJob = toNum(row?.working_job);
+        const candidateJobs: StaffJobId[] = source === 1 && (workingJob === 1 || workingJob === 2 || workingJob === 3)
+            ? [workingJob]
+            : [...STAFF_JOB_IDS];
+
+        for (const candJob of candidateJobs) {
+            const evalRes = scoreCandidateForJob(row, candJob, activeBuffs);
+            if (evalRes.gradeGain <= 0 || evalRes.bestGrade < minGrade) continue;
+
+            const targetHours = resolveTargetHireHours(auto, evalRes.bestGrade);
+            const tier = pickBestHireCost(row, balance, targetHours, durationByGrade);
+            if (!tier) continue;
+
+            // 构建新候选人给该岗位带来的增益，判断旧员工特长是否会被同类型严格升级
+            const candBuffMap = new Map<number, number>();
+            for (const b of Array.isArray(row?.buffs) ? row.buffs : []) {
+                const scopeRole = toNum(b?.scope_role);
+                const scopeKind = toNum(b?.scope_kind);
+                if (scopeKind !== 1 && scopeRole !== 0 && scopeRole !== candJob) continue;
+                const type = toNum(b?.type);
+                const grade = Math.max(1, toNum(b?.grade) || 1);
+                if (type > 0 && grade > (candBuffMap.get(type) || 0)) candBuffMap.set(type, grade);
+            }
+
+            // 仅同岗位安全替换（避免破坏灶台数/保安配额）
+            for (const emp of staffs) {
+                const empId = toNum(emp?.employment_id);
+                const empJob = toNum(emp?.job) as StaffJobId;
+                if (empId <= 0 || empJob !== candJob) continue;
+
+                const empActiveBuffs = (Array.isArray(emp?.buffs) ? emp.buffs : []).filter((b: any) => {
+                    const scopeRole = toNum(b?.scope_role);
+                    const scopeKind = toNum(b?.scope_kind);
+                    return scopeKind === 1 || scopeRole === 0 || scopeRole === empJob;
+                });
+                let dismissPriority = 2;
+                let dismissReason = '';
+                let dismissGrade = 0;
+
+                if (!empActiveBuffs.length) {
+                    dismissPriority = 1;
+                    dismissReason = '无有效特长';
+                } else {
+                    const others = staffs.filter((other: any) => other !== emp);
+                    const othersActive = collectBuffsFromStaffList(others);
+                    let safe = true;
+                    let allCovered = true;
+                    for (const b of empActiveBuffs) {
+                        const type = toNum(b?.type);
+                        const grade = Math.max(1, toNum(b?.grade) || 1);
+                        const eff = Math.max(0, toNum(b?.effect_value));
+                        if (grade > dismissGrade) dismissGrade = grade;
+                        const other = othersActive.get(type);
+                        const coveredByOther = Boolean(other && (other.grade > grade || (other.grade === grade && other.effectValue >= eff)));
+                        if (!coveredByOther) {
+                            allCovered = false;
+                            if ((candBuffMap.get(type) || 0) <= grade) {
+                                safe = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (!safe) continue;
+                    dismissReason = allCovered ? '特长重复低阶' : '同特长升级替换';
+                }
+
+                // 若配置了灶台上限，确保替换后该岗位不会超编
+                if (restaurant) {
+                    const targets = computeHireRoleTargets(overview, restaurant, true);
+                    const jobCount = staffs.filter((s: any) => toNum(s?.job) === candJob).length;
+                    if (targets && jobCount > targets[candJob]) continue;
+                }
+
+                plans.push({
+                    dismissEmploymentId: empId,
+                    dismissName: String(emp?.profile?.name || `员工 #${empId}`),
+                    dismissJob: empJob,
+                    dismissReason,
+                    dismissPriority,
+                    dismissGrade,
+                    hire: {
+                        candidate: row,
+                        job: candJob,
+                        tier,
+                        score: evalRes.score,
+                        bestGrade: evalRes.bestGrade,
+                        gradeGain: evalRes.gradeGain,
+                        source,
+                        targetId,
+                        cfgId,
+                    },
+                });
+            }
+        }
+    }
+    if (!plans.length) return null;
+    plans.sort((a, b) =>
+        b.hire.gradeGain - a.hire.gradeGain
+        || b.hire.bestGrade - a.hire.bestGrade
+        || a.dismissPriority - b.dismissPriority
+        || a.dismissGrade - b.dismissGrade
+        || toNum(a.hire.tier.wage) - toNum(b.hire.tier.wage),
+    );
+    const chosen = plans[0];
+    return {
+        dismissEmploymentId: chosen.dismissEmploymentId,
+        dismissName: chosen.dismissName,
+        dismissJob: chosen.dismissJob,
+        dismissReason: chosen.dismissReason,
+        hire: chosen.hire,
+    };
+}
+
+async function autoHire(delayMs = 0, restaurant: any = null, autoConfig?: any): Promise<number> {
     if (isFeatureBlocked('staff')) return 0;
+    const auto: any = autoConfig || getAutomation();
     let overview: any;
     try {
         overview = await execute('getEmployOverview');
@@ -1890,11 +2387,8 @@ async function autoHire(delayMs = 0, restaurant: any = null): Promise<number> {
     // 2. 按灶台数硬控各岗位上限，过滤出真正还有缺口的岗位
     const roleTargets = restaurant ? computeHireRoleTargets(overview, restaurant, false) : null;
     const openJobs = getOpenJobs(overview, roleTargets);
-    if (!openJobs.length) return rebalanced;
-    const stoveCount = roleTargets?.stoveCount ?? (countRestaurantStoves(restaurant) || 0);
-    const jobTierMap = getJobPriorityTierMap(overview, openJobs, stoveCount);
-    const prioritizedJobs = prioritizeOpenJobs(overview, openJobs, stoveCount);
-    const activeBuffs = collectActiveBuffsByType(overview);
+    const allowDismissReplace = !openJobs.length && auto?.restaurant_auto_dismiss === true;
+    if (!openJobs.length && !allowDismissReplace) return rebalanced;
 
     let reply: any;
     try {
@@ -1903,89 +2397,188 @@ async function autoHire(delayMs = 0, restaurant: any = null): Promise<number> {
         if (isLockedError(error)) { blockFeature('staff', '员工功能未解锁，暂停自动雇佣与领工资'); return rebalanced; }
         throw error;
     }
+    const candidates = Array.isArray(reply?.candidates) ? reply.candidates : [];
+    const balance = await service.getRestaurantItemBalance(1034).catch(() => -1);
+
+    // 满员且开启「满员自动替换低阶员工」时，先执行一次安全替换（解雇无特长/低阶冗余员工 + 雇佣高阶特长候选）
+    if (allowDismissReplace) {
+        const replacePlan = selectDismissReplacePlan(overview, candidates, auto, balance, restaurant);
+        if (!replacePlan) return rebalanced;
+        const wage = Math.max(0, toNum(replacePlan.hire.tier.wage));
+        try {
+            // 预览解雇成本并预校验美食金币预算/保留额，防止解雇后因预算不足无法雇佣新员工导致空岗
+            const preview: any = await execute('previewDismissStaff', { employmentId: replacePlan.dismissEmploymentId }).catch(() => null);
+            const penaltyCoins = foodCoinCost(preview?.penalty) || toNum(preview?.penalty?.id === 1034 ? preview?.penalty?.count : 0);
+            const totalNeed = penaltyCoins + wage;
+            if (balance >= 0 && totalNeed > balance) return rebalanced;
+            const coinBudget = restaurantCoinBudget();
+            if (coinBudget.enabled && totalNeed > 0) {
+                const availableCoins = computeRestockAvailableCoins(balance, coinBudget);
+                if (availableCoins >= 0 && availableCoins < totalNeed) {
+                    noteSpendingBlock('替换雇佣', new Error('扣除保留余额或今日预算后不足'));
+                    return rebalanced;
+                }
+            }
+
+            await waitOwnDelay(delayMs);
+            await execute('dismissStaff', { employmentId: replacePlan.dismissEmploymentId });
+            await waitOwnDelay(delayMs);
+            const target = {
+                source: replacePlan.hire.source,
+                target_id: replacePlan.hire.targetId,
+                tier_id: toNum(replacePlan.hire.tier.tier_id),
+                job: replacePlan.hire.job,
+                ark_token: '',
+                cfg_id: replacePlan.hire.cfgId,
+            };
+            await spendFoodCoin(
+                `hire:${replacePlan.hire.source}:${replacePlan.hire.targetId || replacePlan.hire.cfgId}:${replacePlan.hire.job}`,
+                wage,
+                balance >= 0 ? Math.max(0, balance - penaltyCoins) : balance,
+                () => execute('hireStaff', { targets: [target] }),
+            );
+            const newName = String(replacePlan.hire.candidate?.target?.name || (replacePlan.hire.source === 2 ? `好友 ${replacePlan.hire.targetId}` : `员工 #${replacePlan.hire.cfgId}`));
+            log('餐厅', `自动替换员工：解雇 ${replacePlan.dismissName}（${replacePlan.dismissReason}）→ 雇佣 ${newName} 担任${STAFF_JOB_NAMES[replacePlan.hire.job]}（品阶 ${replacePlan.hire.bestGrade}）`, {
+                module: 'restaurant',
+                event: 'restaurant_staff',
+                result: 'ok',
+            });
+            return rebalanced + 1;
+        } catch (error) {
+            if (isSpendingBlockedError(error)) { noteSpendingBlock('替换雇佣', error); return rebalanced; }
+            throw error;
+        }
+    }
+
+    const stoveCount = roleTargets?.stoveCount ?? (countRestaurantStoves(restaurant) || 0);
+    const allowNoBuff = auto?.restaurant_hire_allow_no_buff !== false;
+    const durationByGrade = auto?.restaurant_hire_duration_by_grade === true;
     const staffs = Array.isArray(overview?.employer_state?.staffs) ? overview.employer_state.staffs : [];
     const hiredCfgIds = new Set<number>(staffs.map((s: any) => toNum(s?.cfg_id)).filter((id: number) => id > 0));
     const hiredFriendGids = new Set<number>(staffs.map((s: any) => toNum(s?.profile?.gid)).filter((gid: number) => gid > 0));
-    const balance = await service.getRestaurantItemBalance(1034).catch(() => -1);
+    const activeBuffs = collectActiveBuffsByType(overview);
 
-    const candidates = Array.isArray(reply?.candidates) ? reply.candidates : [];
-    const plans: Array<{
-        candidate: any;
-        job: number;
-        tier: any;
-        score: number;
-        jobRank: number;
-        bestGrade: number;
-        source: number;
-        targetId: number;
-        cfgId: number;
-    }> = [];
+    let remainingBalance = balance;
+    let currentOverview = overview;
+    let currentOpenJobs = openJobs;
+    let hiredCount = 0;
+    const maxHirePerCycle = 6;
 
-    for (const row of candidates) {
-        if (toNum(row?.state) !== 1) continue;
-        const source = toNum(row?.target?.source) || (toNum(row?.target?.gid) > 0 ? 2 : 1);
-        const targetId = source === 2 ? toNum(row?.target?.gid) : 0;
-        const cfgId = toNum(row?.cfg_id);
-        if (source === 2) {
-            if (!targetId || hiredFriendGids.has(targetId)) continue;
-        } else if (source === 1) {
-            if (!cfgId || hiredCfgIds.has(cfgId)) continue;
-        } else {
-            continue;
+    for (let slotAttempt = 0; slotAttempt < maxHirePerCycle && currentOpenJobs.length > 0; slotAttempt++) {
+        if (busyUntil > Date.now()) break;
+        const jobTierMap = getJobPriorityTierMap(currentOverview, currentOpenJobs, stoveCount);
+        const prioritizedJobs = prioritizeOpenJobs(currentOverview, currentOpenJobs, stoveCount);
+
+        const plans: Array<{
+            candidate: any;
+            job: number;
+            tier: any;
+            score: number;
+            jobRank: number;
+            bestGrade: number;
+            source: number;
+            targetId: number;
+            cfgId: number;
+        }> = [];
+
+        for (const row of candidates) {
+            if (toNum(row?.state) !== 1) continue;
+            const source = toNum(row?.target?.source) || (toNum(row?.target?.gid) > 0 ? 2 : 1);
+            const targetId = source === 2 ? toNum(row?.target?.gid) : 0;
+            const cfgId = toNum(row?.cfg_id);
+            if (source === 2) {
+                if (!targetId || hiredFriendGids.has(targetId)) continue;
+            } else if (source === 1) {
+                if (!cfgId || hiredCfgIds.has(cfgId)) continue;
+            } else {
+                continue;
+            }
+            const workingJob = toNum(row?.working_job);
+            const candidateJobs = source === 1 && workingJob > 0
+                ? prioritizedJobs.filter(j => j === workingJob)
+                : prioritizedJobs;
+            for (const job of candidateJobs) {
+                const evalRes = scoreCandidateForJob(row, job, activeBuffs);
+                if (!allowNoBuff && evalRes.gradeGain <= 0 && !evalRes.hasMatchingBuff) continue;
+                const effectiveGrade = evalRes.gradeGain > 0 ? evalRes.bestGrade : 0;
+                const targetHours = resolveTargetHireHours(auto, effectiveGrade);
+                const tier = pickBestHireCost(row, remainingBalance, targetHours, durationByGrade);
+                if (!tier) continue;
+                const jobRank = jobTierMap.get(job) ?? 99;
+                plans.push({
+                    candidate: row,
+                    job,
+                    tier,
+                    score: evalRes.score,
+                    jobRank,
+                    bestGrade: evalRes.bestGrade,
+                    source,
+                    targetId,
+                    cfgId,
+                });
+            }
         }
-        const tier = pickBestHireCost(row, balance);
-        if (!tier) continue;
-        const workingJob = toNum(row?.working_job);
-        const candidateJobs = source === 1 && workingJob > 0
-            ? prioritizedJobs.filter(j => j === workingJob)
-            : prioritizedJobs;
-        for (const job of candidateJobs) {
-            const evalRes = scoreCandidateForJob(row, job, activeBuffs);
-            const jobRank = jobTierMap.get(job) ?? 99;
-            plans.push({
-                candidate: row,
-                job,
-                tier,
-                score: evalRes.score,
-                jobRank,
-                bestGrade: evalRes.bestGrade,
-                source,
-                targetId,
-                cfgId,
-            });
+
+        if (!plans.length) break;
+        plans.sort((a, b) => a.jobRank - b.jobRank || b.score - a.score || toNum(a.tier.wage) - toNum(b.tier.wage));
+        const best = plans[0];
+        const wage = Math.max(0, toNum(best.tier.wage));
+        const target = {
+            source: best.source,
+            target_id: best.targetId,
+            tier_id: toNum(best.tier.tier_id),
+            job: best.job,
+            ark_token: '',
+            cfg_id: best.cfgId,
+        };
+        if (hiredCount > 0) await waitOwnDelay(Math.max(300, delayMs));
+        else await waitOwnDelay(delayMs);
+        try {
+            await spendFoodCoin(
+                `hire:${best.source}:${best.targetId || best.cfgId}:${best.job}`,
+                wage,
+                remainingBalance,
+                () => execute('hireStaff', { targets: [target] }),
+            );
+        } catch (error) {
+            if (isSpendingBlockedError(error)) { noteSpendingBlock('雇佣', error); break; }
+            if (isBusyError(error)) { noteBusy('雇佣'); break; }
+            throw error;
+        }
+        hiredCount++;
+        if (remainingBalance >= 0) remainingBalance = Math.max(0, remainingBalance - wage);
+        if (best.source === 2 && best.targetId > 0) hiredFriendGids.add(best.targetId);
+        if (best.source === 1 && best.cfgId > 0) hiredCfgIds.add(best.cfgId);
+        for (const buff of Array.isArray(best.candidate?.buffs) ? best.candidate.buffs : []) {
+            const type = toNum(buff?.type);
+            if (type <= 0) continue;
+            const scopeRole = toNum(buff?.scope_role);
+            const scopeKind = toNum(buff?.scope_kind);
+            if (scopeKind !== 1 && scopeRole !== 0 && scopeRole !== best.job) continue;
+            const grade = Math.max(0, toNum(buff?.grade));
+            const effectValue = Math.max(0, toNum(buff?.effect_value));
+            const prev = activeBuffs.get(type);
+            if (!prev || grade > prev.grade || (grade === prev.grade && effectValue > prev.effectValue)) {
+                activeBuffs.set(type, { grade, effectValue });
+            }
+        }
+        const name = String(best.candidate?.target?.name || (best.source === 2 ? `好友 ${best.targetId}` : `员工 #${best.cfgId}`));
+        const hireHours = Math.round(toNum(best.tier?.hire_sec) / 3600);
+        log('餐厅', `自动雇佣 ${name} 担任${STAFF_JOB_NAMES[best.job] || `岗位${best.job}`}${hireHours > 0 ? `（${hireHours}h）` : ''}${best.bestGrade > 0 ? `（品阶 ${best.bestGrade}）` : ''}`, {
+            module: 'restaurant',
+            event: 'restaurant_staff',
+            result: 'ok',
+        });
+
+        try {
+            currentOverview = await execute('getEmployOverview');
+            const nextTargets = restaurant ? computeHireRoleTargets(currentOverview, restaurant, false) : null;
+            currentOpenJobs = getOpenJobs(currentOverview, nextTargets);
+        } catch {
+            break;
         }
     }
-
-    if (!plans.length) return rebalanced;
-    plans.sort((a, b) => a.jobRank - b.jobRank || b.score - a.score || toNum(a.tier.wage) - toNum(b.tier.wage));
-    const best = plans[0];
-    const target = {
-        source: best.source,
-        target_id: best.targetId,
-        tier_id: toNum(best.tier.tier_id),
-        job: best.job,
-        ark_token: '',
-        cfg_id: best.cfgId,
-    };
-    await waitOwnDelay(delayMs);
-    try {
-        await spendFoodCoin(
-            `hire:${best.source}:${best.targetId || best.cfgId}:${best.job}`,
-            Math.max(0, toNum(best.tier.wage)),
-            balance,
-            () => execute('hireStaff', { targets: [target] }),
-        );
-    } catch (error) {
-        if (isSpendingBlockedError(error)) { noteSpendingBlock('雇佣', error); return rebalanced; }
-        throw error;
-    }
-    const name = String(best.candidate?.target?.name || (best.source === 2 ? `好友 ${best.targetId}` : `员工 #${best.cfgId}`));
-    log('餐厅', `自动雇佣 ${name} 担任${STAFF_JOB_NAMES[best.job] || `岗位${best.job}`}${best.bestGrade > 0 ? `（品阶 ${best.bestGrade}）` : ''}`, {
-        module: 'restaurant',
-        event: 'restaurant_staff',
-        result: 'ok',
-    });
-    return rebalanced + 1;
+    return rebalanced + hiredCount;
 }
 
 function clampTakeoutBuyCount(value: unknown): number {
@@ -2180,7 +2773,9 @@ async function autoBuild(restaurant: any, delayMs = 0): Promise<number> {
         const cost = cfg.parseRestaurantCosts(nextExpansion.items).find((row: any) => row.id === 1034)?.count || 0;
         if (cost <= balance) {
             const size = Math.max(1, toNum(nextExpansion.size) || 1);
+            let expandStopped = false;
             for (const cells of [{ xCells: size, yCells: 0 }, { xCells: 0, yCells: size }]) {
+                if (expandStopped) break;
                 try {
                     await waitOwnDelay(delayMs);
                     await spendFoodCoin(
@@ -2197,11 +2792,18 @@ async function autoBuild(restaurant: any, delayMs = 0): Promise<number> {
                     if (isBusyError(error)) throw error;
                     const text = String((error as any)?.message || error || '');
                     if (text.includes('1054429') || text.includes('扩建所需餐厅等级不足') || text.includes('等级不足') || isLockedError(error)) {
-                        blockFeature('expand', '餐厅等级不足，暂停自动扩建', 60);
+                        blockFeature('expand', '餐厅等级不足，暂停自动扩建', 360);
+                        expandStopped = true;
+                        break;
+                    }
+                    if (text.includes('1054421') || text.includes('扩建方向、步长或目标尺寸不符合当前档位')) {
+                        blockFeature('expand', '当前扩建方向或尺寸不符合档位，暂停自动扩建', 360);
+                        expandStopped = true;
                         break;
                     }
                     if (isNotOpenError(error)) {
-                        blockFeature('expand', '餐厅扩建暂未开放，暂停自动扩建', 60);
+                        blockFeature('expand', '餐厅扩建暂未开放，暂停自动扩建', 360);
+                        expandStopped = true;
                         break;
                     }
                 }
@@ -2210,6 +2812,7 @@ async function autoBuild(restaurant: any, delayMs = 0): Promise<number> {
     }
     const furnitures = Array.isArray(restaurant?.layout?.furnitures) ? restaurant.layout.furnitures : [];
     for (const item of furnitures) {
+        if (isFeatureBlocked('upgrade')) break;
         const config = cfg.getRestaurantFurniture(toNum(item.item_id));
         if (!config) continue;
         const currentLevel = toNum(item.level) || 1;
@@ -2236,6 +2839,13 @@ async function autoBuild(restaurant: any, delayMs = 0): Promise<number> {
             if (isSpendingBlockedError(error)) { noteSpendingBlock('家具升级', error); return 0; }
             if (isLockedError(error)) { blockFeature('build', '装修功能未解锁，暂停自动装修与换肤'); return 0; }
             if (isBusyError(error)) throw error;
+            const text = String((error as any)?.message || error || '');
+            if (text.includes('1033002') || text.includes('等级不足')) {
+                blockFeature('upgrade', '家具升级等级不足，暂停家具升级', 360);
+            } else {
+                blockFeature('upgrade', '家具升级失败，暂停家具升级', 60);
+            }
+            break;
         }
     }
     return 0;
@@ -2471,11 +3081,25 @@ async function run(): Promise<void> {
                     try { const n = await autoOrders(restaurant, ownDelayMs); if (n) actions.push(`上菜/结账${n}`); } catch (error) { noteError('上菜', error); }
                 }
                 if (busyUntil > Date.now()) return;
+                let pendingReplacementKeys = new Set<string>();
                 if (enabled('restaurant_auto_shelf')) {
-                    try { const n = await autoShelf(restaurant, auto, ownDelayMs); if (n) actions.push(`上架换菜${n}`); } catch (error) { noteError('自动上架', error); }
+                    try {
+                        const shelfResult = await autoShelf(restaurant, auto, ownDelayMs);
+                        pendingReplacementKeys = shelfResult.pendingReplacementKeys;
+                        if (shelfResult.count) actions.push(`上架换菜${shelfResult.count}`);
+                    } catch (error) { noteError('自动上架', error); }
                 }
                 if (enabled('restaurant_auto_restock')) {
-                    try { const n = await autoRestock(restaurant, Number(auto?.restaurant_restock_threshold_percent) || 20, ownDelayMs); if (n) actions.push(`补货${n}`); } catch (error) { noteError('补货', error); }
+                    try {
+                        const slotMode = String(auto?.restaurant_shelf_slot_mode || 'all') as ShelfSlotMode;
+                        const n = await autoRestock(
+                            restaurant,
+                            Number(auto?.restaurant_restock_threshold_percent) || 20,
+                            ownDelayMs,
+                            { pendingReplacementKeys, slotMode },
+                        );
+                        if (n) actions.push(`补货${n}`);
+                    } catch (error) { noteError('补货', error); }
                 }
                 if (enabled('restaurant_auto_clean_trash')) {
                     try { const n = await autoCleanTrash(restaurant, ownDelayMs); if (n) actions.push(`打扫垃圾${n}`); } catch (error) { noteError('打扫餐厅垃圾', error); }
@@ -2496,7 +3120,7 @@ async function run(): Promise<void> {
                     try { const n = await autoTrustCheck(ownDelayMs); if (n) actions.push(`信任应答${n}`); } catch (error) { noteError('信任检查应答', error); }
                 }
                 if (!quietNonSpending && enabled('restaurant_auto_hire')) {
-                    try { const n = await autoHire(ownDelayMs, restaurant); if (n) actions.push(`雇佣${n}`); } catch (error) { noteError('雇佣', error); }
+                    try { const n = await autoHire(ownDelayMs, restaurant, auto); if (n) actions.push(`雇佣${n}`); } catch (error) { noteError('雇佣', error); }
                 }
                 if (!quietNonSpending && enabled('restaurant_auto_buy_takeout')) {
                     try { const msg = await autoBuyTakeout(auto, ownDelayMs); if (msg) actions.push(msg); } catch (error) { noteError('购买外卖', error); }
@@ -2533,7 +3157,7 @@ async function run(): Promise<void> {
                     if (enabled('restaurant_auto_study')) {
                         try {
                             const res = await autoStudy(studyDelayMs, sliceDeadline, enabled('restaurant_fast_study'));
-                            if (res.label) actions.push(`偷师${res.label}`);
+                            if (res.label) actions.push(res.label.includes('偷师') ? res.label : `偷师${res.label}`);
                             if (res.resumeAt) friendResumeAt = friendResumeAt ? Math.min(friendResumeAt, res.resumeAt) : res.resumeAt;
                         } catch (error) { noteError('偷师', error); }
                     }
@@ -2589,6 +3213,9 @@ module.exports = {
     getPatrolStatus,
     nextRunAt,
     run,
+    isNonMutualFriendError,
+    autoShelf,
+    autoRestock,
     claimEvents,
     claimEventsManual,
     getCheckIntervalMs,
@@ -2602,5 +3229,8 @@ module.exports = {
     planStaffRoleRebalance,
     collectActiveBuffsByType,
     scoreCandidateForJob,
+    resolveTargetHireHours,
+    pickBestHireCost,
+    selectDismissReplacePlan,
     SWITCH_KEYS,
 };

@@ -37,6 +37,8 @@ export interface ExchangeContext {
 export interface RefreshContext extends ExchangeContext {
     /** 凭据轮换后、换 buffer 前必须先落库，避免并发覆盖新 token。 */
     onRotated?: (credential: ChannelCredential) => Promise<void> | void;
+    /** 上层即将单独调用 loginBuffer 时跳过刷新阶段重复换取。 */
+    skipLoginBuffer?: boolean;
 }
 
 export interface OAuthSpec {

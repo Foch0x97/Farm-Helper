@@ -3,6 +3,8 @@ import { computed, defineAsyncComponent, onMounted, ref, shallowRef } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
+import BaseInput from '@/components/ui/BaseInput.vue'
+import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useUserStore } from '@/stores/user'
 import PersonalChannels from './PersonalChannels.vue'
@@ -20,7 +22,17 @@ const options = [
   { key: 'ledger', label: '收支流水' },
 ] as const
 
-const preferences = ref<any>({ notificationTypes: {} })
+const LEDGER_INTERVAL_OPTIONS = [
+  { label: '每 30 分钟合并', value: 30 },
+  { label: '每 1 小时合并（推荐）', value: 60 },
+  { label: '每 2 小时合并', value: 120 },
+  { label: '每 4 小时合并', value: 240 },
+  { label: '每 12 小时合并', value: 720 },
+  { label: '每天汇总（24 小时）', value: 1440 },
+]
+
+const preferences = ref<any>({ notificationTypes: {}, ledgerPushIntervalMinutes: 60 })
+const ledgerIntervalDraft = ref<number>(60)
 const loading = shallowRef(true)
 const busy = shallowRef(false)
 const error = shallowRef('')
@@ -33,6 +45,7 @@ async function load() {
     if (!response.data.ok)
       throw new Error(response.data.error)
     preferences.value = response.data.data.preferences
+    ledgerIntervalDraft.value = Number(preferences.value?.ledgerPushIntervalMinutes || 60)
     ready.value = true
   }
   catch (cause) {
@@ -57,6 +70,36 @@ async function savePreference(key: string, value: boolean) {
     if (!response.data.ok)
       throw new Error(response.data.error)
     preferences.value = response.data.data
+    ledgerIntervalDraft.value = Number(preferences.value?.ledgerPushIntervalMinutes || 60)
+  }
+  catch (cause) {
+    error.value = getApiErrorMessage(cause)
+  }
+  finally {
+    busy.value = false
+  }
+}
+
+async function saveLedgerInterval(minutes: number) {
+  if (!ready.value || busy.value)
+    return
+  const mins = Math.round(Number(minutes))
+  if (!Number.isInteger(mins) || mins < 15 || mins > 1440) {
+    error.value = '收支流水合并推送间隔需在 15–1440 分钟之间'
+    return
+  }
+  busy.value = true
+  error.value = ''
+  try {
+    const response = await api.patch(
+      '/api/user/notifications/preferences',
+      { ledgerPushIntervalMinutes: mins },
+      { skipErrorToast: true },
+    )
+    if (!response.data.ok)
+      throw new Error(response.data.error)
+    preferences.value = response.data.data
+    ledgerIntervalDraft.value = Number(preferences.value?.ledgerPushIntervalMinutes || mins)
   }
   catch (cause) {
     error.value = getApiErrorMessage(cause)
@@ -114,6 +157,30 @@ onMounted(() => {
             />
           </div>
         </div>
+
+        <div v-if="preferences.notificationTypes?.ledger === true" class="user-notif-ledger">
+          <BaseSelect
+            :model-value="LEDGER_INTERVAL_OPTIONS.some(o => o.value === ledgerIntervalDraft) ? ledgerIntervalDraft : 0"
+            label="收支流水合并周期"
+            :options="[...LEDGER_INTERVAL_OPTIONS, { label: '自定义分钟', value: 0 }]"
+            :disabled="loading || busy || !ready"
+            @update:model-value="v => { if (Number(v) >= 15) { ledgerIntervalDraft = Number(v); void saveLedgerInterval(Number(v)) } }"
+          />
+          <div class="user-notif-ledger__custom">
+            <BaseInput
+              v-model.number="ledgerIntervalDraft"
+              label="自定义间隔 (15–1440 分)"
+              type="number"
+              inputmode="numeric"
+              min="15"
+              max="1440"
+              step="15"
+              :disabled="loading || busy || !ready"
+              @blur="saveLedgerInterval(ledgerIntervalDraft)"
+              @keyup.enter="saveLedgerInterval(ledgerIntervalDraft)"
+            />
+          </div>
+        </div>
       </section>
 
       <PersonalChannels />
@@ -168,6 +235,19 @@ onMounted(() => {
   text-align: left;
 }
 
+.user-notif-ledger {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ui-border);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.user-notif-ledger__custom {
+  min-width: 0;
+}
+
 @media (max-width: 960px) {
   .user-notif-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -175,7 +255,8 @@ onMounted(() => {
 }
 
 @media (max-width: 480px) {
-  .user-notif-switches {
+  .user-notif-switches,
+  .user-notif-ledger {
     grid-template-columns: minmax(0, 1fr);
   }
 }

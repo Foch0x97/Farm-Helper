@@ -33,6 +33,7 @@ interface InternalTask {
     result?: QqMiniappLoginResult;
     loginError?: string;
     cleanupPromise?: Promise<void>;
+    codePromise?: Promise<QqMiniappLoginResult>;
 }
 
 interface CompanionDeps {
@@ -101,6 +102,7 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
 
     let webUiCredential = '';
     let activeTask: InternalTask | undefined;
+    let creatingTask = false;
 
     function requireToken(): string {
         const token = String(readToken() || '').trim();
@@ -271,57 +273,65 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
 
     async function createLoginTask(): Promise<QqLoginTask> {
         requireToken();
-        if (activeTask && activeTask.expiresAt > now()) {
-            if (activeTask.status === 'cleaning') {
-                if (activeTask.cleanupPromise) {
-                    await Promise.race([activeTask.cleanupPromise, sleep(8_000)]);
-                }
-                if (activeTask && activeTask.status === 'cleaning') {
-                    throw new Error('上一位 QQ 会话正在清理，请稍后再试');
-                }
-            }
-            if (activeTask && activeTask.status === 'cleanup_failed') {
-                await restartNapCatAndWait();
-                activeTask = undefined;
-            } else if (activeTask && (activeTask.status === 'waiting_scan' || activeTask.status === 'scanned')) {
-                throw new Error('伴生 NapCat 正在进行其他扫码任务，请稍后重试');
-            }
+        if (creatingTask) {
+            throw new Error('伴生 NapCat 正在创建二维码，请稍后重试');
         }
-
-        webUiCredential = '';
-        await clearStaleSession();
-
-        await requestWebUI('/QQLogin/RefreshQRcode', {}).catch(() => undefined);
-        await sleep(250);
-
-        let result;
+        creatingTask = true;
         try {
-            result = await requestWebUI('/QQLogin/GetQQLoginQrcode', {});
-        } catch (error: any) {
-            if (/QQ Is Logined/i.test(String(error?.message || ''))) {
-                await logoutSession();
-                await requestWebUI('/QQLogin/RefreshQRcode', {}).catch(() => undefined);
-                await sleep(250);
-                result = await requestWebUI('/QQLogin/GetQQLoginQrcode', {});
-            } else {
-                throw error;
+            if (activeTask) {
+                if (activeTask.status === 'cleaning') {
+                    if (activeTask.cleanupPromise) {
+                        await Promise.race([activeTask.cleanupPromise, sleep(8_000)]);
+                    }
+                    if (activeTask && activeTask.status === 'cleaning') {
+                        throw new Error('上一位 QQ 会话正在清理，请稍后再试');
+                    }
+                }
+                if (activeTask && activeTask.status === 'cleanup_failed') {
+                    await restartNapCatAndWait();
+                    activeTask = undefined;
+                } else if (activeTask && activeTask.expiresAt > now() && (activeTask.status === 'waiting_scan' || activeTask.status === 'scanned')) {
+                    throw new Error('伴生 NapCat 正在进行其他扫码任务，请稍后重试');
+                }
             }
-        }
 
-        const rawQr = result.qrcode || result.qrCode || result.qrUrl || result.qr_url || result.image || result.base64;
-        const qrImage = formatQrImage(rawQr, encodeQr);
-        if (!qrImage) {
-            throw new Error('Docker 伴生 NapCat 未返回登录二维码');
-        }
+            webUiCredential = '';
+            await clearStaleSession();
 
-        const task: InternalTask = {
-            id: crypto.randomBytes(24).toString('hex'),
-            status: 'waiting_scan',
-            qrImage,
-            expiresAt: now() + TASK_TTL_MS,
-        };
-        activeTask = task;
-        return toPublicTask(task);
+            await requestWebUI('/QQLogin/RefreshQRcode', {}).catch(() => undefined);
+            await sleep(250);
+
+            let result;
+            try {
+                result = await requestWebUI('/QQLogin/GetQQLoginQrcode', {});
+            } catch (error: any) {
+                if (/QQ Is Logined/i.test(String(error?.message || ''))) {
+                    await logoutSession();
+                    await requestWebUI('/QQLogin/RefreshQRcode', {}).catch(() => undefined);
+                    await sleep(250);
+                    result = await requestWebUI('/QQLogin/GetQQLoginQrcode', {});
+                } else {
+                    throw error;
+                }
+            }
+
+            const rawQr = result.qrcode || result.qrCode || result.qrUrl || result.qr_url || result.image || result.base64;
+            const qrImage = formatQrImage(rawQr, encodeQr);
+            if (!qrImage) {
+                throw new Error('Docker 伴生 NapCat 未返回登录二维码');
+            }
+
+            const task: InternalTask = {
+                id: crypto.randomBytes(24).toString('hex'),
+                status: 'waiting_scan',
+                qrImage,
+                expiresAt: now() + TASK_TTL_MS,
+            };
+            activeTask = task;
+            return toPublicTask(task);
+        } finally {
+            creatingTask = false;
+        }
     }
 
     async function queryLoginStatus(taskId: string): Promise<QqLoginTask> {
@@ -365,72 +375,107 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
             throw new Error('二维码已失效，请重新获取');
         }
         if (activeTask.result) return activeTask.result;
+        if (activeTask.codePromise) return activeTask.codePromise;
         if (activeTask.status !== 'confirmed') {
             throw new Error('QQ 登录尚未确认，请先完成扫码确认');
         }
 
-        const token = requireToken();
-        const openAuthBase = getOpenAuthUrl();
+        const current = activeTask;
+        const requestPromise = (async (): Promise<QqMiniappLoginResult> => {
+            const token = requireToken();
+            const openAuthBase = getOpenAuthUrl();
 
-        let ready = false;
-        for (let i = 0; i < 30; i++) {
+            let ready = false;
+            for (let i = 0; i < 30; i++) {
+                try {
+                    const health = await http.get(`${openAuthBase}/status`, {
+                        timeout: 5_000,
+                        maxRedirects: 0,
+                        validateStatus: () => true,
+                        headers: { Authorization: `Bearer ${token}` },
+                    });
+                    if (health?.status === 200 && health.data?.ok === true && health.data?.ready === true) {
+                        ready = true;
+                        break;
+                    }
+                } catch {
+                    // Wait for NTQQ NodeMiscService readiness after QR confirmation.
+                }
+                await sleep(400);
+            }
+
+            if (!ready) {
+                throw new Error('QQ 已确认登录，但伴生 NapCat OpenAuth 插件尚未就绪，请稍后重试');
+            }
+
+            let response;
             try {
-                const health = await http.get(`${openAuthBase}/status`, {
-                    timeout: 5_000,
+                const miniappPayload: Record<string, unknown> = {
+                    appId: QQ_MINIAPP_APP_ID,
+                    interactive: true,
+                };
+                const expectedUin = String(current.user?.uin || '').trim();
+                if (expectedUin) miniappPayload.uin = expectedUin;
+                response = await http.post(`${openAuthBase}/miniapp`, miniappPayload, {
+                    timeout: REQUEST_TIMEOUT_MS,
                     maxRedirects: 0,
                     validateStatus: () => true,
-                    headers: { Authorization: `Bearer ${token}` },
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${token}`,
+                    },
                 });
-                if (health?.status === 200 && health.data?.ok === true && health.data?.ready === true) {
-                    ready = true;
-                    break;
-                }
             } catch {
-                // Wait for NTQQ NodeMiscService readiness after QR confirmation.
+                throw new Error('伴生 NapCat OpenAuth 取码请求失败，请检查容器状态');
             }
-            await sleep(400);
-        }
 
-        if (!ready) {
-            throw new Error('QQ 已确认登录，但伴生 NapCat OpenAuth 插件尚未就绪，请稍后重试');
-        }
+            const data = response?.data;
+            if (response?.status === 409 || data?.needsRescan === true) {
+                throw new Error('NapCat 登录会话与本次扫码账号不一致，请重新获取二维码扫码');
+            }
+            const code = String(data?.code || '').trim();
+            if (response?.status !== 200 || data?.ok !== true || !code || isNumericLoginError(code) || code.length > 4096 || /[\r\n\0]/.test(code)) {
+                throw new Error('伴生 NapCat 未返回有效的小程序授权 Code');
+            }
 
-        let response;
+            const nickname = String(data?.nickname || current.user?.nickname || '').trim().slice(0, 100);
+            const result: QqMiniappLoginResult = nickname ? { code, nickname } : { code };
+            current.result = result;
+
+            // Tear down temporary QQ session asynchronously so the single companion slot is clean for subsequent logins.
+            current.status = 'cleaning';
+            current.cleanupPromise = logoutSession()
+                .then(() => {
+                    if (activeTask === current) activeTask = undefined;
+                })
+                .catch(() => {
+                    current.status = 'cleanup_failed';
+                });
+
+            return result;
+        })();
+
+        current.codePromise = requestPromise;
         try {
-            const miniappPayload: Record<string, unknown> = {
-                appId: QQ_MINIAPP_APP_ID,
-                interactive: true,
-            };
-            const expectedUin = String(activeTask.user?.uin || '').trim();
-            if (expectedUin) miniappPayload.uin = expectedUin;
-            response = await http.post(`${openAuthBase}/miniapp`, miniappPayload, {
-                timeout: REQUEST_TIMEOUT_MS,
-                maxRedirects: 0,
-                validateStatus: () => true,
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`,
-                },
-            });
-        } catch {
-            throw new Error('伴生 NapCat OpenAuth 取码请求失败，请检查容器状态');
+            return await requestPromise;
+        } finally {
+            current.codePromise = undefined;
         }
+    }
 
-        const data = response?.data;
-        if (response?.status === 409 || data?.needsRescan === true) {
-            throw new Error('NapCat 登录会话与本次扫码账号不一致，请重新获取二维码扫码');
-        }
-        const code = String(data?.code || '').trim();
-        if (response?.status !== 200 || data?.ok !== true || !code || isNumericLoginError(code) || code.length > 4096 || /[\r\n\0]/.test(code)) {
-            throw new Error('伴生 NapCat 未返回有效的小程序授权 Code');
-        }
-
-        const nickname = String(data?.nickname || activeTask.user?.nickname || '').trim().slice(0, 100);
-        const result: QqMiniappLoginResult = nickname ? { code, nickname } : { code };
-        activeTask.result = result;
-
-        // Tear down temporary QQ session asynchronously so the single companion slot is clean for subsequent logins.
+    async function cancelLoginTask(taskId: string): Promise<void> {
+        const id = String(taskId || '').trim();
+        if (!id || !activeTask || activeTask.id !== id) return;
         const current = activeTask;
+        if (current.status === 'cleaning') {
+            if (current.cleanupPromise) await current.cleanupPromise.catch(() => undefined);
+            return;
+        }
+        const shouldLogout = current.status === 'confirmed' || current.status === 'scanned' || current.status === 'cleanup_failed';
+        if (!shouldLogout) {
+            activeTask = undefined;
+            return;
+        }
         current.status = 'cleaning';
         current.cleanupPromise = logoutSession()
             .then(() => {
@@ -439,19 +484,7 @@ export function createCompanionQqLoginService(deps: CompanionDeps = {}) {
             .catch(() => {
                 current.status = 'cleanup_failed';
             });
-
-        return result;
-    }
-
-    async function cancelLoginTask(taskId: string): Promise<void> {
-        const id = String(taskId || '').trim();
-        if (!id || !activeTask || activeTask.id !== id) return;
-        const current = activeTask;
-        const shouldLogout = current.status === 'confirmed' || current.status === 'scanned';
-        activeTask = undefined;
-        if (shouldLogout) {
-            await logoutSession().catch(() => undefined);
-        }
+        await current.cleanupPromise;
     }
 
     async function probeCompanionStatus(): Promise<CompanionProbeResult> {

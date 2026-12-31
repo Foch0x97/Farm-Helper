@@ -39,7 +39,7 @@ test('summarizeLedgerEntries merges currencies and ignores non-currency receipts
     ]), null);
 });
 
-test('createLedgerPushService skips historical backfill and enforces admin vs user isolation', async t => {
+test('createLedgerPushService skips historical backfill, merges within configured interval, and enforces admin vs user isolation', async t => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-ledger-push-'));
     t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
     const stateFile = path.join(tmpDir, 'ledger-push-state.json');
@@ -60,16 +60,22 @@ test('createLedgerPushService skips historical backfill and enforces admin vs us
         { time: '2026-12-29T01:00:00.000Z', action: '历史出售', income: [{ id: 1001, count: '800' }], expense: [] },
     ]);
 
+    let clockMs = Date.parse('2026-12-29T02:00:00.000Z');
     const sent = [];
     const service = createLedgerPushService({
         stateFile,
-        now: () => Date.parse('2026-12-29T02:00:00.000Z'),
+        now: () => clockMs,
         store: {
             getAccounts: () => ({ accounts: [adminAcc, userAcc] }),
-            getOfflineReminder: () => ({ notificationTypes: { ledger: false } }),
+            getOfflineReminder: () => ({ notificationTypes: { ledger: false }, ledgerPushIntervalMinutes: 60 }),
         },
         inbox: {
-            inbox: owner => ({ preferences: { notificationTypes: { ledger: owner === 'user-a' } } }),
+            inbox: owner => ({
+                preferences: {
+                    notificationTypes: { ledger: owner === 'user-a' },
+                    ledgerPushIntervalMinutes: 30,
+                },
+            }),
         },
         readLedger: key => ({ day: '2026-12-29', entries: ledgers.get(key) || [], truncated: false, incomplete: false }),
         sendConfiguredPush: async (payload, expected) => {
@@ -81,7 +87,8 @@ test('createLedgerPushService skips historical backfill and enforces admin vs us
     assert.equal(await service.flushOnce(), 0);
     assert.equal(sent.length, 0);
 
-    // 两个账号各自产生新流水：仅 user-a 开启了 ledger，因此只推送 user-a
+    // 5 分钟后产生第一笔流水：未到 30 分钟合并间隔，暂不推送且不吞掉水位线
+    clockMs = Date.parse('2026-12-29T02:05:00.000Z');
     setEntries(adminAcc, [
         { time: '2026-12-29T02:01:00.000Z', action: '农场 · 出售果实', income: [{ id: 1001, count: '9000' }], expense: [] },
         { time: '2026-12-29T01:00:00.000Z', action: '历史出售', income: [{ id: 1001, count: '500' }], expense: [] },
@@ -90,14 +97,30 @@ test('createLedgerPushService skips historical backfill and enforces admin vs us
         { time: '2026-12-29T02:01:00.000Z', action: '农场 · 出售果实', income: [{ id: 1001, count: '4200' }], expense: [] },
         { time: '2026-12-29T01:00:00.000Z', action: '历史出售', income: [{ id: 1001, count: '800' }], expense: [] },
     ]);
+    assert.equal(await service.flushOnce(), 0);
+    assert.equal(sent.length, 0);
 
+    // 20 分钟后追加第二笔流水：仍在 30 分钟间隔内，继续累积
+    clockMs = Date.parse('2026-12-29T02:20:00.000Z');
+    setEntries(userAcc, [
+        { time: '2026-12-29T02:18:00.000Z', action: '餐厅 · 自动结账', income: [{ id: 1034, count: '1500' }], expense: [] },
+        { time: '2026-12-29T02:01:00.000Z', action: '农场 · 出售果实', income: [{ id: 1001, count: '4200' }], expense: [] },
+        { time: '2026-12-29T01:00:00.000Z', action: '历史出售', income: [{ id: 1001, count: '800' }], expense: [] },
+    ]);
+    assert.equal(await service.flushOnce(), 0);
+
+    // 到达 30 分钟合并间隔：仅 user-a 开启了 ledger，两笔流水合并为 1 条推送发出
+    clockMs = Date.parse('2026-12-29T02:31:00.000Z');
     assert.equal(await service.flushOnce(), 1);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].ownerId, 'user-a');
     assert.equal(sent[0].payload.candidates[0].type, 'ledger');
+    assert.match(sent[0].payload.candidates[0].content, /近 30 分钟/);
     assert.match(sent[0].payload.candidates[0].content, /金币：\+4,200/);
+    assert.match(sent[0].payload.candidates[0].content, /美食金币：\+1,500/);
 
     // 再次 flush 无新流水时不重复推送
+    clockMs = Date.parse('2026-12-29T03:05:00.000Z');
     assert.equal(await service.flushOnce(), 0);
 });
 

@@ -5,6 +5,7 @@ import api, { getApiErrorMessage } from '@/api'
 import SettingsSectionHeader from '@/components/settings/SettingsSectionHeader.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
+import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
 import { getPushChannelLabel, normalizeOfflineConfig } from '@/stores/setting'
@@ -22,6 +23,15 @@ const NOTIFICATION_TYPE_OPTIONS = [
   { key: 'systemUpdate', label: '版本更新' },
 ] as const
 
+const LEDGER_INTERVAL_PRESETS = [
+  { label: '每 30 分钟合并一次', value: 30 },
+  { label: '每 1 小时合并一次（推荐）', value: 60 },
+  { label: '每 2 小时合并一次', value: 120 },
+  { label: '每 4 小时合并一次', value: 240 },
+  { label: '每 12 小时合并一次', value: 720 },
+  { label: '每天汇总一次（24 小时）', value: 1440 },
+]
+
 const localOffline = ref(normalizeOfflineConfig())
 const supportsChannels = shallowRef<boolean | null>(null)
 const offlineSaving = shallowRef(false)
@@ -31,10 +41,20 @@ const error = shallowRef('')
 const saved = shallowRef('')
 
 const hasActivePushChannel = computed(() => localOffline.value.channels.some(row => row.enabled))
+const ledgerPresetValue = computed({
+  get() {
+    const val = Number(localOffline.value.ledgerPushIntervalMinutes || 60)
+    return LEDGER_INTERVAL_PRESETS.some(opt => opt.value === val) ? val : 0
+  },
+  set(v: number) {
+    if (v >= 15 && v <= 1440)
+      localOffline.value.ledgerPushIntervalMinutes = v
+  },
+})
 
 function generalSnapshot() {
-  const { title, msg, offlineDeleteSec, notificationTypes } = localOffline.value
-  return JSON.stringify({ title, msg, offlineDeleteSec, notificationTypes })
+  const { title, msg, offlineDeleteSec, notificationTypes, ledgerPushIntervalMinutes } = localOffline.value
+  return JSON.stringify({ title, msg, offlineDeleteSec, notificationTypes, ledgerPushIntervalMinutes })
 }
 
 const dirty = computed(() => Boolean(saved.value) && generalSnapshot() !== saved.value)
@@ -99,8 +119,11 @@ async function handleSaveOffline() {
   offlineSaving.value = true
   error.value = ''
   try {
-    const { title, msg, offlineDeleteSec, notificationTypes } = localOffline.value
-    await saveConfig({ title, msg, offlineDeleteSec, notificationTypes })
+    const { title, msg, offlineDeleteSec, notificationTypes, ledgerPushIntervalMinutes } = localOffline.value
+    const mins = Math.round(Number(ledgerPushIntervalMinutes ?? 60))
+    if (!Number.isInteger(mins) || mins < 15 || mins > 1440)
+      throw new Error('收支流水合并推送间隔需在 15–1440 分钟之间')
+    await saveConfig({ title, msg, offlineDeleteSec, notificationTypes, ledgerPushIntervalMinutes: mins })
     useToastStore().success('通知设置已保存')
   }
   catch (cause) {
@@ -162,6 +185,25 @@ onMounted(load)
               :key="item.key"
               v-model="localOffline.notificationTypes[item.key]"
               :label="item.label"
+            />
+          </div>
+          <div class="notif-ledger-row">
+            <BaseSelect
+              v-model="ledgerPresetValue"
+              label="收支流水合并周期"
+              :options="[...LEDGER_INTERVAL_PRESETS, { label: '自定义分钟数', value: 0 }]"
+              :disabled="!localOffline.notificationTypes.ledger"
+            />
+            <BaseInput
+              v-model.number="localOffline.ledgerPushIntervalMinutes"
+              label="推送间隔 (15–1440 分钟)"
+              type="number"
+              inputmode="numeric"
+              min="15"
+              max="1440"
+              step="15"
+              :disabled="!localOffline.notificationTypes.ledger"
+              autocomplete="off"
             />
           </div>
         </div>
@@ -318,6 +360,13 @@ onMounted(load)
   gap: 12px 14px;
 }
 
+.notif-ledger-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 186px;
+  gap: 12px 14px;
+  margin-top: 4px;
+}
+
 .notif-reminder-grid__wide {
   grid-column: 1 / -1;
 }
@@ -364,7 +413,8 @@ onMounted(load)
     border-bottom: none;
   }
 
-  .notif-reminder-grid {
+  .notif-reminder-grid,
+  .notif-ledger-row {
     grid-template-columns: minmax(0, 1fr);
   }
 

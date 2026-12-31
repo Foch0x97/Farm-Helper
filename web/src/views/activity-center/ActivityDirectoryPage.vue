@@ -9,6 +9,7 @@ import { storeToRefs } from 'pinia'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import api from '@/api'
 import { activityHasGameplay } from '@/components/activity/gameplays'
+import AnnualReportEntry from '@/components/AnnualReportEntry.vue'
 import PetJourneyEntry from '@/components/PetJourneyEntry.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
@@ -592,6 +593,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
       </button>
     </div>
     <div v-if="currentAccountId && !(error && !hasActivities) && !(loading && !accountDataLoaded)" class="picker-sections">
+      <AnnualReportEntry v-if="space === 'farm'" />
       <section class="ov-module picker-section" aria-labelledby="current-activities-title">
         <header class="ov-module__head">
           <div class="ov-module__title-group">

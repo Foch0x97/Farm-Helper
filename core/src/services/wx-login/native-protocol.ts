@@ -47,7 +47,82 @@ function pskClientHello(ticket: Buffer, timestamp: number) {
     ]);
     return hs(0x01, body);
 }
-async function socket(host: string, port: number, timeout = 30000) { const s = net.createConnection({ host, port }); const chunks: Buffer[] = []; let ended = false; s.on('data', x => chunks.push(Buffer.from(x))); s.on('end', () => { ended = true; }); await new Promise<void>((ok, no) => { s.once('connect', ok); s.once('error', no); setTimeout(() => no(new Error('connection timeout')), timeout); }); let offset = 0; async function take() { const until = Date.now() + timeout; for (;;) { const all = Buffer.concat(chunks); if (all.length - offset >= 5) { const n = all.readUInt16BE(offset + 3); if (all.length - offset >= n + 5) { const out = { type: all[offset], body: all.subarray(offset + 5, offset + 5 + n) }; offset += 5 + n; return out; } } if (ended || Date.now() > until) throw new Error('socket read timeout'); await new Promise(r => setTimeout(r, 10)); } } return { s, take, send: (b: Buffer) => new Promise<void>((ok, no) => s.write(b, e => e ? no(e) : ok())), close: () => s.destroy() }; }
+async function socket(host: string, port: number, timeout = 30000) {
+    const s = net.createConnection({ host, port });
+    const chunks: Buffer[] = [];
+    let ended = false;
+    let socketError: Error | null = null;
+    s.on('data', x => chunks.push(Buffer.from(x)));
+    s.on('end', () => { ended = true; });
+    s.on('close', () => { ended = true; });
+    await new Promise<void>((ok, no) => {
+        let settled = false;
+        const finish = (err?: Error) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(connectTimer);
+            s.removeListener('connect', onConnect);
+            s.removeListener('error', onError);
+            s.removeListener('close', onClose);
+            if (err) {
+                socketError = err;
+                ended = true;
+                s.destroy();
+                no(err);
+            } else {
+                ok();
+            }
+        };
+        const onConnect = () => finish();
+        const onError = (err: Error) => finish(err);
+        const onClose = () => finish(new Error('connection closed'));
+        const connectTimer = setTimeout(() => finish(new Error('connection timeout')), timeout);
+        s.once('connect', onConnect);
+        s.once('error', onError);
+        s.once('close', onClose);
+    });
+    s.on('error', err => {
+        socketError = err;
+        ended = true;
+    });
+    let offset = 0;
+    let buffered = Buffer.alloc(0);
+    let consumedChunks = 0;
+    async function take() {
+        const until = Date.now() + timeout;
+        for (;;) {
+            if (chunks.length !== consumedChunks) {
+                const pending = chunks.slice(consumedChunks);
+                consumedChunks = chunks.length;
+                buffered = buffered.length ? Buffer.concat([buffered, ...pending]) : Buffer.concat(pending);
+            }
+            if (buffered.length - offset >= 5) {
+                const n = buffered.readUInt16BE(offset + 3);
+                if (buffered.length - offset >= n + 5) {
+                    const out = { type: buffered[offset], body: buffered.subarray(offset + 5, offset + 5 + n) };
+                    offset += 5 + n;
+                    return out;
+                }
+            }
+            if (socketError) throw socketError;
+            if (ended) throw new Error('socket closed');
+            if (Date.now() > until) throw new Error('socket read timeout');
+            await new Promise(r => setTimeout(r, 10));
+        }
+    }
+    return {
+        s,
+        take,
+        send: (b: Buffer) => new Promise<void>((ok, no) => {
+            if (socketError) { no(socketError); return; }
+            s.write(b, e => e ? no(e) : ok());
+        }),
+        close: () => {
+            ended = true;
+            s.destroy();
+        },
+    };
+}
 function keys(secret: Buffer, label: string, hash: Buffer, size = 56) { const z = expand(secret, label, hash, size); return { ck: z.subarray(0, 16), sk: z.subarray(16, 32), ci: z.subarray(32, 44), si: z.subarray(44, 56) }; }
 function oneWayKeys(secret: Buffer, label: string, hash: Buffer) { const z = expand(secret, label, hash, 28); return { key: z.subarray(0, 16), iv: z.subarray(16, 28) }; }
 function manualRequest(buffer: string, app: Buffer) { const raw = Buffer.from(buffer, 'base64'); const f = pbf(raw); const ticket = f.get(1); const device = f.get(2); const host = f.get(3); if (!Buffer.isBuffer(ticket) || !ticket.length || !Buffer.isBuffer(device) || !device.length) throw new Error('invalid login buffer'); const base = Buffer.concat([pbl(1, app), pbv(2, 1901)]); const req = Buffer.concat([pbl(1, base), pbl(3, pbl(1, ticket)), pbv(4, 4), pbl(6, Buffer.alloc(0)), pbv(7, 0), pbv(8, 6)]); return { req, device, host: Buffer.isBuffer(host) && host.length ? host : HOST_APP }; }
@@ -171,40 +246,45 @@ export async function getNativeWxLoginCode(loginBuffer: string, appId: string): 
     for (const t of (await targets('long', exchange)).slice(0, 6)) {
         try {
             const c = await socket(t.ip, t.port);
-            const a = ecdh(); const b = ecdh(); const hello = ch(a.pub, b.pub);
-            await c.send(rec(0x16, hello));
-            const sh = await c.take();
-            const serverHello = splitHs(sh.body).body;
-            const extLength = serverHello.readUInt32BE(36);
-            const ext = serverHello.subarray(40, 40 + extLength);
-            if (ext.length < 78 || ext[0] !== 0x01) throw new Error('invalid ServerHello key-share extension');
-            const secret = crypto.createHash('sha256').update(a.e.computeSecret(ext.subarray(13, 78))).digest();
-            const transcript: Buffer[] = [hello, sh.body];
-            const hsKeys = keys(secret, 'handshake key expansion', crypto.createHash('sha256').update(Buffer.concat(transcript)).digest());
-            let certHash: Buffer | undefined; const ticketEntries: Buffer[] = [];
-            // ServerHello is the first received MMTLS record, so encrypted records
-            // continue at sequence 1. The sequence also continues into AppData.
-            let rxSeq = 1;
-            for (;;) {
-                const r = await c.take(); const plain = gcm(hsKeys.sk, hsKeys.si, rxSeq++, r.type, r.body, true); const x = splitHs(plain);
-                if (x.type !== 0x14) transcript.push(plain);
-                if (x.type === 0x0F) certHash = crypto.createHash('sha256').update(Buffer.concat(transcript)).digest();
-                if (x.type === 0x04) { let o = 1; for (let i = 0; i < x.body[0]; i++) { const n = x.body.readUInt32BE(o); const e = x.body.subarray(o + 4, o + 4 + n); o += 4 + n; ticketEntries.push(e); } }
-                if (x.type === 0x14) {
-                    const hash = crypto.createHash('sha256').update(Buffer.concat(transcript)).digest();
-                    const verify = hmac(expand(secret, 'server finished', Buffer.alloc(0), 32), hash);
-                    if (!x.body.subarray(2).equals(verify)) throw new Error('MMTLS server verification failed');
-                    const appKeys = keys(expand(secret, 'expanded secret', hash, 32), 'application data key expansion', hash);
-                    const finish = hs(0x14, Buffer.concat([Buffer.from([0, 32]), hmac(expand(secret, 'client finished', Buffer.alloc(0), 32), hash)]));
-                    await c.send(rec(0x16, gcm(hsKeys.ck, hsKeys.ci, 1, 0x16, finish)));
-                    const h = hybrid(req);
-                    const body = Buffer.concat([wpkg({ 1:1,2:0,3:0,4:0,5:524545,6:11,7:0,8:0,9:0,10:1,11:0,12:0,13:0,17:0,18:1,20:1504,21:0,22:0,23:0,25:17,26:4,28:1,29:1,30:0 }, {14:Buffer.alloc(0),24:device,27:Buffer.alloc(0)}), h.wire]);
-                    await c.send(rec(0x17, gcm(appKeys.ck, appKeys.ci, 2, 0x17, short(0x0D7D, 0, body))));
-                    const ar = await c.take(); const auth = parseShort(gcm(appKeys.sk, appKeys.si, rxSeq++, ar.type, ar.body, true)); const s = parseManual(auth.body, h.temp);
-                    const tickets = certHash ? ticketEntries.filter(entry => entry[0] === 1).map(ticket => ({ psk: expand(secret, 'PSK_ACCESS', certHash!, 32), ticket })) : [];
-                    if (!s.sendKey || !s.recvKey || !s.uin || !tickets.length) throw new Error('ManualAuth did not return a usable session');
-                    session = { ...s, deviceId: device, hostAppId: host, ...tickets[0] }; c.close(); break;
+            try {
+                const a = ecdh(); const b = ecdh(); const hello = ch(a.pub, b.pub);
+                await c.send(rec(0x16, hello));
+                const sh = await c.take();
+                const serverHello = splitHs(sh.body).body;
+                const extLength = serverHello.readUInt32BE(36);
+                const ext = serverHello.subarray(40, 40 + extLength);
+                if (ext.length < 78 || ext[0] !== 0x01) throw new Error('invalid ServerHello key-share extension');
+                const secret = crypto.createHash('sha256').update(a.e.computeSecret(ext.subarray(13, 78))).digest();
+                const transcript: Buffer[] = [hello, sh.body];
+                const hsKeys = keys(secret, 'handshake key expansion', crypto.createHash('sha256').update(Buffer.concat(transcript)).digest());
+                let certHash: Buffer | undefined; const ticketEntries: Buffer[] = [];
+                // ServerHello is the first received MMTLS record, so encrypted records
+                // continue at sequence 1. The sequence also continues into AppData.
+                let rxSeq = 1;
+                for (;;) {
+                    const r = await c.take(); const plain = gcm(hsKeys.sk, hsKeys.si, rxSeq++, r.type, r.body, true); const x = splitHs(plain);
+                    if (x.type !== 0x14) transcript.push(plain);
+                    if (x.type === 0x0F) certHash = crypto.createHash('sha256').update(Buffer.concat(transcript)).digest();
+                    if (x.type === 0x04) { let o = 1; for (let i = 0; i < x.body[0]; i++) { const n = x.body.readUInt32BE(o); const e = x.body.subarray(o + 4, o + 4 + n); o += 4 + n; ticketEntries.push(e); } }
+                    if (x.type === 0x14) {
+                        const hash = crypto.createHash('sha256').update(Buffer.concat(transcript)).digest();
+                        const verify = hmac(expand(secret, 'server finished', Buffer.alloc(0), 32), hash);
+                        if (!x.body.subarray(2).equals(verify)) throw new Error('MMTLS server verification failed');
+                        const appKeys = keys(expand(secret, 'expanded secret', hash, 32), 'application data key expansion', hash);
+                        const finish = hs(0x14, Buffer.concat([Buffer.from([0, 32]), hmac(expand(secret, 'client finished', Buffer.alloc(0), 32), hash)]));
+                        await c.send(rec(0x16, gcm(hsKeys.ck, hsKeys.ci, 1, 0x16, finish)));
+                        const h = hybrid(req);
+                        const body = Buffer.concat([wpkg({ 1:1,2:0,3:0,4:0,5:524545,6:11,7:0,8:0,9:0,10:1,11:0,12:0,13:0,17:0,18:1,20:1504,21:0,22:0,23:0,25:17,26:4,28:1,29:1,30:0 }, {14:Buffer.alloc(0),24:device,27:Buffer.alloc(0)}), h.wire]);
+                        await c.send(rec(0x17, gcm(appKeys.ck, appKeys.ci, 2, 0x17, short(0x0D7D, 0, body))));
+                        const ar = await c.take(); const auth = parseShort(gcm(appKeys.sk, appKeys.si, rxSeq++, ar.type, ar.body, true)); const s = parseManual(auth.body, h.temp);
+                        const tickets = certHash ? ticketEntries.filter(entry => entry[0] === 1).map(ticket => ({ psk: expand(secret, 'PSK_ACCESS', certHash!, 32), ticket })) : [];
+                        if (!s.sendKey || !s.recvKey || !s.uin || !tickets.length) throw new Error('ManualAuth did not return a usable session');
+                        session = { ...s, deviceId: device, hostAppId: host, ...tickets[0] };
+                        break;
+                    }
                 }
+            } finally {
+                c.close();
             }
         } catch (error: any) { failures.push(`${t.ip}:${t.port} ${String(error?.message || error).slice(0, 120)}`); }
         if (session) break;
@@ -222,10 +302,29 @@ export async function getNativeWxLoginCode(loginBuffer: string, appId: string): 
         const requestHead = `POST /mmtls/${ts.toString(16).padStart(8, '0')} HTTP/1.0\r\nAccept: */*\r\nCache-Control: no-cache\r\nConnection: close\r\nContent-Length: ${body.length}\r\nContent-Type: application/octet-stream\r\nHost: shortcloud.weixin.com\r\nUpgrade: mmtls\r\nUser-Agent: MicroMessenger Client\r\nX-Online-Host: shortcloud.weixin.com\r\n\r\n`;
         const c = await socket(target.ip, target.port, 8000);
         const chunks: Buffer[] = [];
-        c.s.on('data', chunk => chunks.push(Buffer.from(chunk)));
-        await c.send(Buffer.concat([U8(requestHead), body]));
-        await new Promise<void>(resolve => { c.s.on('end', resolve); setTimeout(resolve, 8000); });
-        c.close();
+        try {
+            c.s.removeAllListeners('data');
+            c.s.on('data', chunk => chunks.push(Buffer.from(chunk)));
+            await c.send(Buffer.concat([U8(requestHead), body]));
+            await new Promise<void>((resolve) => {
+                let done = false;
+                const finish = () => {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(readTimer);
+                    c.s.removeListener('end', finish);
+                    c.s.removeListener('close', finish);
+                    c.s.removeListener('error', finish);
+                    resolve();
+                };
+                const readTimer = setTimeout(finish, 8000);
+                c.s.once('end', finish);
+                c.s.once('close', finish);
+                c.s.once('error', finish);
+            });
+        } finally {
+            c.close();
+        }
         const raw = Buffer.concat(chunks);
         const headerEnd = raw.indexOf('\r\n\r\n');
         if (headerEnd < 0) throw new Error('ShortLink returned an invalid HTTP response');

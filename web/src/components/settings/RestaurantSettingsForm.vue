@@ -44,7 +44,23 @@ const strategyKeys = new Set([
   'restaurant_coin_daily_limit',
   'restaurant_coin_reserve',
   'restaurant_auto_buy_takeout_count',
+  'restaurant_hire_hours',
+  'restaurant_hire_duration_by_grade',
+  'restaurant_hire_allow_no_buff',
+  'restaurant_auto_dismiss',
+  'restaurant_dismiss_min_grade',
 ])
+
+const hireHoursOptions = [
+  { label: '6 小时', value: 6 },
+  { label: '12 小时', value: 12 },
+  { label: '24 小时', value: 24 },
+]
+
+const dismissMinGradeOptions = [
+  { label: '2 级及以上特长', value: 2 },
+  { label: '仅 3 级特长', value: 3 },
+]
 
 const dishStrategyOptions = [
   { label: '收益优先（净利润最高）', value: 'profit' },
@@ -115,7 +131,7 @@ const DEFAULTS: Record<string, boolean | number | string | string[]> = {
   restaurant_auto_daily_gift: true,
   restaurant_auto_share: true,
   restaurant_auto_clean_social: true,
-  restaurant_auto_friend_interact: false,
+  restaurant_auto_friend_interact: true,
   restaurant_auto_staff_claim: true,
   restaurant_auto_trust_check: true,
   restaurant_auto_study: false,
@@ -130,6 +146,11 @@ const DEFAULTS: Record<string, boolean | number | string | string[]> = {
   restaurant_auto_research: false,
   restaurant_auto_speed_research: false,
   restaurant_auto_hire: false,
+  restaurant_hire_hours: 6,
+  restaurant_hire_duration_by_grade: false,
+  restaurant_hire_allow_no_buff: true,
+  restaurant_auto_dismiss: false,
+  restaurant_dismiss_min_grade: 2,
   restaurant_auto_build: false,
   restaurant_auto_skin: false,
   restaurant_check_seconds: 300,
@@ -215,6 +236,13 @@ function buildPatch() {
     }
     else if (key === 'restaurant_auto_buy_takeout_count') {
       out[key] = clampInt(auto[key], 1, 20, 1)
+    }
+    else if (key === 'restaurant_hire_hours') {
+      const h = Number(auto[key])
+      out[key] = h === 24 ? 24 : h === 12 ? 12 : 6
+    }
+    else if (key === 'restaurant_dismiss_min_grade') {
+      out[key] = Number(auto[key]) === 3 ? 3 : 2
     }
     else if (key === 'restaurant_coin_daily_limit' || key === 'restaurant_coin_reserve'
       || key === 'restaurant_main_dish' || key === 'restaurant_side_dish') {
@@ -445,10 +473,49 @@ async function confirmSaveAll() {
                 step="1"
               />
               <p class="m-0 text-xs text-[var(--ui-muted)]">
-                任意已上架餐槽余量低于该百分比时自动补满；配合「低库存自动补货」开关生效。
+                任意已上架餐槽余量低于该百分比时优先给高收益菜补货，资金紧张时按余额部分补货，不再因低级菜消耗资金导致高级菜断货。
               </p>
             </StrategySettingsCard>
 
+            <StrategySettingsCard title="员工雇佣策略" icon="i-carbon-events" tone="green">
+              <div class="flex flex-col gap-3">
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <BaseSelect
+                    v-model="model.automation.restaurant_hire_hours"
+                    label="默认雇佣班次时长"
+                    :options="hireHoursOptions"
+                    :disabled="model.automation.restaurant_hire_duration_by_grade"
+                  />
+                  <BaseSelect
+                    v-model="model.automation.restaurant_dismiss_min_grade"
+                    label="满员替换触发品阶"
+                    :options="dismissMinGradeOptions"
+                    :disabled="!model.automation.restaurant_auto_dismiss"
+                  />
+                </div>
+                <div class="rst-compact-switch">
+                  <BaseSwitch
+                    v-model="model.automation.restaurant_hire_duration_by_grade"
+                    label="按特长品阶自动匹配班次（3级24h / 2级12h / 其余6h，预算不足自动降级）"
+                  />
+                </div>
+                <div class="rst-compact-switch">
+                  <BaseSwitch
+                    v-model="model.automation.restaurant_hire_allow_no_buff"
+                    label="空位时允许无特长候选补位"
+                  />
+                </div>
+                <div class="rst-compact-switch">
+                  <BaseSwitch
+                    v-model="model.automation.restaurant_auto_dismiss"
+                    label="满员时自动替换无特长或低阶重复员工"
+                  />
+                </div>
+              </div>
+            </StrategySettingsCard>
+          </div>
+
+          <div class="rst-strategy-pair">
             <StrategySettingsCard title="操作延迟" icon="i-carbon-timer" tone="amber">
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <BaseInput

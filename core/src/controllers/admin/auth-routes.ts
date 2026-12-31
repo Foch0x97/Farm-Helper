@@ -449,8 +449,11 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
             const owner = notificationOwner(req);
             const data = panelNotifications.inbox(owner);
             if (owner === ADMIN_OWNER_ID) {
-                const notificationTypes = require('../../config/notification-types').normalizeNotificationTypes(require('../../models/store').getOfflineReminder()?.notificationTypes);
-                data.preferences = { ...data.preferences, notificationTypes, offline:notificationTypes.offline, event:Object.entries(notificationTypes).some(([key,value])=>key!=='offline' && value) };
+                const notifMod = require('../../config/notification-types');
+                const adminCfg = require('../../models/store').getOfflineReminder();
+                const notificationTypes = notifMod.normalizeNotificationTypes(adminCfg?.notificationTypes);
+                const ledgerPushIntervalMinutes = notifMod.normalizeLedgerPushIntervalMinutes(adminCfg?.ledgerPushIntervalMinutes);
+                data.preferences = { ...data.preferences, notificationTypes, ledgerPushIntervalMinutes, offline: notificationTypes.offline, event: Object.entries(notificationTypes).some(([key, value]) => key !== 'offline' && value) };
             }
             return res.json({ ok: true, data });
         } catch (error) {
@@ -477,7 +480,13 @@ function mountAuthRoutes(app: Application, ctx: AdminContext): void {
                 const notificationTypes = { ...(input.notificationTypes || {}) };
                 if (typeof input.offline === 'boolean') notificationTypes.offline = input.offline;
                 if (typeof input.event === 'boolean') for (const key of ['activityDeadline','dailyReport','mysteryArrival','mysteryPurchase']) notificationTypes[key] = input.event;
-                data.notificationTypes = require('../../models/store').setOfflineReminder({notificationTypes}).notificationTypes;
+                const patch: Record<string, any> = { notificationTypes };
+                if (Object.hasOwn(input, 'ledgerPushIntervalMinutes')) {
+                    patch.ledgerPushIntervalMinutes = data.ledgerPushIntervalMinutes;
+                }
+                const savedReminder = require('../../models/store').setOfflineReminder(patch);
+                data.notificationTypes = savedReminder.notificationTypes;
+                data.ledgerPushIntervalMinutes = savedReminder.ledgerPushIntervalMinutes;
             }
             return res.json({ ok: true, data });
         } catch (error) {

@@ -66,6 +66,26 @@ function createDataProvider(options: DataProviderOptions) {
         return findAccountByRef(getStoredAccountsList(), accountRef);
     }
 
+    const accountTransitions = new Map<string, { action: 'start' | 'stop' | 'restart'; promise: Promise<boolean> }>();
+
+    function runAccountTransition(accountId: string, action: 'start' | 'stop' | 'restart', work: () => Promise<boolean>): Promise<boolean> {
+        if (!accountId) return work();
+        const existing = accountTransitions.get(accountId);
+        if (existing && existing.action === action) {
+            return existing.promise;
+        }
+        const runPromise = (existing ? existing.promise.catch(() => false) : Promise.resolve(false))
+            .then(() => work());
+        const entry = { action, promise: runPromise };
+        accountTransitions.set(accountId, entry);
+        runPromise.finally(() => {
+            if (accountTransitions.get(accountId) === entry) {
+                accountTransitions.delete(accountId);
+            }
+        }).catch(() => {});
+        return runPromise;
+    }
+
     return {
         resolveAccountId: (accountRef: string) => resolveAccountRefId(accountRef),
 
@@ -196,6 +216,7 @@ function createDataProvider(options: DataProviderOptions) {
         operateRestaurant: (accountRef: string, action: string, input: unknown = {}) => callWorkerApi(resolveAccountRefId(accountRef), 'operateRestaurant', action, input),
         claimRestaurantEvents: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimRestaurantEvents'),
         getActivityGroupDetail: (accountRef: string, groupId: string, sceneId = 1) => callWorkerApi(resolveAccountRefId(accountRef), 'getActivityGroupDetail', groupId, sceneId),
+        getAnnualReportStatus: (accountRef: string, force = false) => callWorkerApi(resolveAccountRefId(accountRef), 'getAnnualReportStatus', force),
         redeemGiftCode: (accountRef: string, code: string) => callWorkerApi(resolveAccountRefId(accountRef), 'redeemGiftCode', code),
         getActivityCenterSnapshot: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getActivityCenterSnapshot'),
         getCurrentSeasonEvent: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getCurrentSeasonEvent'),
@@ -432,27 +453,33 @@ function createDataProvider(options: DataProviderOptions) {
         configureYybScan: (id: string, config: any) => yybScan?.configure(id, config),
         retryYybScan: (id: string) => yybScan?.retryNow(id),
 
-        startAccount: async (accountRef: string, refreshWechat = false) => {
+        startAccount: (accountRef: string, refreshWechat = false) => {
             const accountId = resolveAccountRefId(accountRef);
-            const acc = findAccountByAnyRef(accountId || accountRef);
-            if (!acc) return false;
-            const started = await startWorker(acc, refreshWechat);
-            return started || !!(workers[accountId] && !workers[accountId].stopping && !workers[accountId].terminalHandled);
+            return runAccountTransition(accountId || String(accountRef || ''), 'start', async () => {
+                const acc = findAccountByAnyRef(accountId || accountRef);
+                if (!acc) return false;
+                const started = await startWorker(acc, refreshWechat);
+                return started || !!(workers[accountId] && !workers[accountId].stopping && !workers[accountId].terminalHandled);
+            });
         },
 
-        stopAccount: async (accountRef: string) => {
+        stopAccount: (accountRef: string) => {
             const accountId = resolveAccountRefId(accountRef);
-            const acc = findAccountByAnyRef(accountId || accountRef);
-            if (!acc) return false;
-            if (accountId) await stopWorker(acc);
-            return true;
+            return runAccountTransition(accountId || String(accountRef || ''), 'stop', async () => {
+                const acc = findAccountByAnyRef(accountId || accountRef);
+                if (!acc) return false;
+                if (accountId) await stopWorker(acc);
+                return true;
+            });
         },
 
-        restartAccount: async (accountRef: string) => {
+        restartAccount: (accountRef: string) => {
             const accountId = resolveAccountRefId(accountRef);
-            const acc = findAccountByAnyRef(accountId || accountRef);
-            if (!acc) return false;
-            return await restartWorker(acc);
+            return runAccountTransition(accountId || String(accountRef || ''), 'restart', async () => {
+                const acc = findAccountByAnyRef(accountId || accountRef);
+                if (!acc) return false;
+                return await restartWorker(acc);
+            });
         },
 
         isAccountRunning: (accountRef: string) => {

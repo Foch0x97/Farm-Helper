@@ -151,6 +151,11 @@ export interface AutomationConfig extends RanchAutomationConfig {
   restaurant_flower_friend_gids?: string[];
   restaurant_auto_staff_claim?: boolean;
   restaurant_auto_hire?: boolean;
+  restaurant_hire_hours?: 6 | 12 | 24;
+  restaurant_hire_duration_by_grade?: boolean;
+  restaurant_hire_allow_no_buff?: boolean;
+  restaurant_auto_dismiss?: boolean;
+  restaurant_dismiss_min_grade?: 2 | 3;
   restaurant_auto_trust_check?: boolean;
   restaurant_auto_buy_takeout?: boolean;
   restaurant_auto_buy_takeout_diamond?: boolean;
@@ -274,6 +279,7 @@ export interface OfflineReminder {
   title: string;
   msg: string;
   offlineDeleteSec: number;
+  ledgerPushIntervalMinutes?: number;
 }
 
 export interface UIConfig {

@@ -229,22 +229,29 @@ function buildRestaurantPage(page: string) {
     case 'study':
       return {
         exists: true,
-        friends: state.friends.map(f => ({
+        friends: state.friends.map((f, idx) => ({
           gid: Number(f.gid),
           name: f.name,
-          avatar_url: f.avatarUrl,
-          level: Math.max(20, f.level - 40),
-          cuisineId: 1,
-          cuisineName: '川菜',
-          canMooch: f.canSteal,
-          canCleanTrash: f.canHelp,
-          canStudy: true,
-          receptionFree: 2,
+          remark: '',
+          avatarUrl: f.avatarUrl,
+          hostType: 0,
+          staffInfo: idx === 0
+            ? { status: 'employed', job: 1, buffs: [{ type: 2, grade: 4, name: '精准火候', effectValue: 400, scopeRole: 1 }] }
+            : idx === 1
+              ? { status: 'available', state: 1, workingJob: 2, buffs: [{ type: 6, grade: 3, name: '招牌推荐', effectValue: 300, scopeRole: 2 }] }
+              : null,
+          restaurant: {
+            name: `${f.name}的茶餐厅`,
+            level: Math.max(20, f.level - 40),
+            canMooch: f.canSteal,
+            canCleanTrash: f.canHelp,
+            canStudy: true,
+            receptionFree: 2,
+          },
         })),
-        dispatches: rs.studyRecords,
-        learners: [],
-        dailyTuitionEarned: 1200,
-        dailyTuitionCap: 10000,
+        records: rs.studyRecords,
+        hostLearners: { learners: [] },
+        dishes: rs.dishes,
       }
     case 'items':
       return {
@@ -513,6 +520,19 @@ function routeDemoRequest(config: InternalAxiosRequestConfig) {
   }
   if (path === '/api/account-logs')
     return okResponse(config, state.logs.slice(-20).map(l => ({ time: l.time, action: l.tag, msg: l.msg })))
+  if (path === '/api/activity-center/annual-report') {
+    return okResponse(config, {
+      active: true,
+      inSeason: true,
+      groupId: '2027010100',
+      childId: '2027010101',
+      title: '年度报告',
+      startTime: Math.floor(Date.parse('2026-12-31T10:00:00+08:00') / 1000),
+      endTime: Math.floor(Date.parse('2027-01-08T00:00:00+08:00') / 1000) - 1,
+      readAt: Date.now(),
+      entry: 'listed',
+    })
+  }
   if (path === '/api/account-ledger') {
     return okResponse(config, {
       today: { gold: 624800, exp: 148200, coupon: 320, foodCoin: 84200 },
@@ -752,6 +772,7 @@ function routeDemoRequest(config: InternalAxiosRequestConfig) {
   // Backend-only sensitive actions
   if (
     path.startsWith('/api/yyb-scan/tasks')
+    || path.startsWith('/api/qq-login/tasks')
     || path.startsWith('/api/qq-scan')
     || path.includes('/credentials')
     || path.startsWith('/api/system/update/')

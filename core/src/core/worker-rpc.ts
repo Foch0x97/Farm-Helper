@@ -181,6 +181,7 @@ const activityHandlers: Record<string, RpcHandler> = {
     getRestaurantActivityDirectorySnapshot: () => require('../services/activity-center').getRestaurantActivityDirectorySnapshot(),
     getActivityDirectorySnapshot: () => require('../services/activity-center').getActivityDirectorySnapshot(),
     getActivityGroupDetail: args => require('../services/activity-center').getActivityGroupDetail(String(args[0] || ''), Number(args[1] || 1)),
+    getAnnualReportStatus: args => require('../services/activity-center').getAnnualReportStatus(Boolean(args[0])),
     getActivityCenterSnapshot: () => require('../services/activity-center').getActivityCenterSnapshot(),
     getCurrentSeasonEvent: () => require('../services/activity-center').getCurrentSeasonEvent(),
     getCurrentStellarActivity: () => require('../services/activity-center').getCurrentStellarActivity(),

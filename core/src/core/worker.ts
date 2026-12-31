@@ -531,7 +531,10 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                 ? mysteryShopAuto.mysteryShopConfigChanged(prevAuto, nextAuto)
                 : true;
             startMysteryShopTimer({ forceReset: mysteryChanged, afterSave: mysteryChanged });
-            scheduleRareShop();
+            const rareShopChanged = prevAuto.rare_shop_auto_buy !== nextAuto.rare_shop_auto_buy
+                || prevAuto.rare_shop_only_uncollected !== nextAuto.rare_shop_only_uncollected
+                || Number(prevAuto.rare_shop_daily_gold || 0) !== Number(nextAuto.rare_shop_daily_gold || 0);
+            if (rareShopChanged) scheduleRareShop();
             const travelAuto = require('../services/travel-auto');
             const travelChanged = typeof travelAuto.travelAutoConfigChanged === 'function'
                 ? travelAuto.travelAutoConfigChanged(prevAuto, nextAuto)

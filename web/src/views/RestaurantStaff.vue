@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useIntervalFn } from '@vueuse/core'
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, reactive, ref, watch } from 'vue'
@@ -77,8 +78,64 @@ const JOB_OPTIONS = [
 const jobChoices = reactive<Record<string, number>>({})
 const tierChoices = reactive<Record<string, number>>({})
 const dismissTarget = ref<any>(null)
+const dismissPreviewText = ref('')
 const resignTarget = ref<any>(null)
 const trustReceiptByJob = reactive<Record<number, any>>({})
+const staffNowMs = ref(Date.now())
+useIntervalFn(() => {
+  staffNowMs.value = Date.now()
+}, 1000)
+
+function toTimestampMs(raw: unknown): number {
+  const n = Number(raw || 0)
+  if (!Number.isFinite(n) || n <= 0)
+    return 0
+  return n > 1e12 ? n : n * 1000
+}
+
+function formatShiftCountdown(endAt: unknown): string {
+  const endMs = toTimestampMs(endAt)
+  if (!endMs)
+    return ''
+  const remainSec = Math.max(0, Math.floor((endMs - staffNowMs.value) / 1000))
+  if (remainSec <= 0)
+    return '已到期'
+  const h = Math.floor(remainSec / 3600)
+  const m = Math.floor((remainSec % 3600) / 60)
+  const s = remainSec % 60
+  const mm = String(m).padStart(2, '0')
+  const ss = String(s).padStart(2, '0')
+  return h > 0 ? `剩余 ${h}:${mm}:${ss}` : `剩余 ${mm}:${ss}`
+}
+
+function formatBuffBadges(buffs: any[]): Array<{ text: string, grade: number }> {
+  return (Array.isArray(buffs) ? buffs : [])
+    .filter(b => b && (b.name || Number(b.type || 0) > 0))
+    .map((b) => {
+      const grade = Math.max(1, Number(b.grade || 1))
+      const name = String(b.name || `特长 #${b.type || b.cfg_id || 0}`)
+      return { text: `${name} · ${grade}级`, grade }
+    })
+}
+
+async function openDismissModal(staff: any) {
+  dismissTarget.value = staff
+  dismissPreviewText.value = ''
+  const id = String(currentAccountId.value || '')
+  if (!id || !staff?.employment_id)
+    return
+  const res = await restaurantStore.runAction(id, 'previewDismissStaff', { employmentId: Number(staff.employment_id) })
+  if (res.ok && dismissTarget.value?.employment_id === staff.employment_id) {
+    const penaltyCount = Number(res.data?.penalty?.count || 0)
+    const refundCount = Number(res.data?.refund?.count || 0)
+    const hints: string[] = []
+    if (penaltyCount > 0)
+      hints.push(`违约金 ${penaltyCount.toLocaleString('zh-CN')} 美食金币`)
+    if (refundCount > 0)
+      hints.push(`退还 ${refundCount.toLocaleString('zh-CN')} 美食金币`)
+    dismissPreviewText.value = hints.length ? `（${hints.join('，')}）` : ''
+  }
+}
 
 // 切换账号或切换页签时清理发起回执，避免展示上一个账号或雇佣记录的过期互动状态
 watch([currentAccountId, activeTab], () => {
@@ -142,7 +199,7 @@ function jobName(job: unknown) {
 }
 
 function sourceName(source: unknown) {
-  return Number(source) === 2 ? '餐厅 NPC' : '好友'
+  return Number(source) === 2 ? '好友' : '餐厅 NPC'
 }
 
 function empStatusLabel(status: unknown) {
@@ -168,6 +225,12 @@ function getJobChoice(c: any) {
 function getTierChoice(c: any) {
   const k = candidateKey(c)
   return tierChoices[k] || Number(c.hire_costs?.[0]?.tier_id || tiers.value[0]?.id || 1)
+}
+
+function tierOptionLabel(hc: any) {
+  const base = tierName(Number(hc?.tier_id || 0))
+  const wage = Number(hc?.wage || 0)
+  return wage > 0 ? `${base} · ${wage.toLocaleString('zh-CN')} 金币` : `${base} · 免费`
 }
 
 function tierName(tierId: number) {
@@ -326,11 +389,24 @@ const claimableWageIds = computed(() =>
           <article v-for="staff in staffs" :key="staff.employment_id || staff.staff_id" class="rst-sub-card">
             <div class="rst-sub-card__top">
               <strong>{{ staff.profile?.name || `员工 #${staff.staff_id}` }}</strong>
-              <span class="rst-pill">{{ jobName(staff.job) }}</span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span v-if="formatShiftCountdown(staff.end_at)" class="rst-pill rst-pill--countdown">{{ formatShiftCountdown(staff.end_at) }}</span>
+                <span class="rst-pill">{{ jobName(staff.job) }}</span>
+              </div>
             </div>
             <p class="rst-muted">
               {{ staff.employment_id ? `雇佣编号 #${staff.employment_id}` : '常驻员工' }}
             </p>
+            <div v-if="formatBuffBadges(staff.buffs).length" class="rst-buff-list">
+              <span
+                v-for="(buff, bIdx) in formatBuffBadges(staff.buffs)"
+                :key="bIdx"
+                class="rst-buff"
+                :class="`is-grade-${Math.min(3, buff.grade)}`"
+              >
+                {{ buff.text }}
+              </span>
+            </div>
             <div v-if="staff.employment_id" class="rst-actions">
               <BaseButton
                 v-for="opt in JOB_OPTIONS.filter(o => o.value !== Number(staff.job))"
@@ -342,7 +418,7 @@ const claimableWageIds = computed(() =>
               >
                 转{{ opt.label }}
               </BaseButton>
-              <BaseButton variant="text" size="sm" :disabled="busy" @click="dismissTarget = staff">
+              <BaseButton variant="text" size="sm" :disabled="busy" @click="openDismissModal(staff)">
                 解雇
               </BaseButton>
             </div>
@@ -376,6 +452,16 @@ const claimableWageIds = computed(() =>
             <p class="rst-muted">
               {{ sourceName(c.target?.source) }} · {{ c.shop?.name || '暂无餐厅名' }}
             </p>
+            <div v-if="formatBuffBadges(c.buffs).length" class="rst-buff-list">
+              <span
+                v-for="(buff, bIdx) in formatBuffBadges(c.buffs)"
+                :key="bIdx"
+                class="rst-buff"
+                :class="`is-grade-${Math.min(3, buff.grade)}`"
+              >
+                {{ buff.text }}
+              </span>
+            </div>
             <div class="rst-select-pair">
               <BaseSelect
                 :model-value="getJobChoice(c)"
@@ -385,7 +471,7 @@ const claimableWageIds = computed(() =>
               <BaseSelect
                 v-if="(c.hire_costs || []).length"
                 :model-value="getTierChoice(c)"
-                :options="(c.hire_costs || []).map((hc: any) => ({ label: tierName(hc.tier_id), value: Number(hc.tier_id) }))"
+                :options="(c.hire_costs || []).map((hc: any) => ({ label: tierOptionLabel(hc), value: Number(hc.tier_id) }))"
                 @update:model-value="v => tierChoices[candidateKey(c)] = Number(v)"
               />
             </div>
@@ -427,7 +513,10 @@ const claimableWageIds = computed(() =>
             <div class="min-w-0 flex-1">
               <div class="rst-sub-card__top">
                 <strong>{{ row.shop?.name || '好友餐厅' }}</strong>
-                <span class="rst-pill">{{ empStatusLabel(row.status) }}</span>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span v-if="Number(row.status) === 1 && formatShiftCountdown(row.end_at)" class="rst-pill rst-pill--countdown">{{ formatShiftCountdown(row.end_at) }}</span>
+                  <span class="rst-pill">{{ empStatusLabel(row.status) }}</span>
+                </div>
               </div>
               <p class="rst-muted mt-1">
                 {{ jobName(row.job) }} · 预计薪资 {{ Number(row.expect_wage || 0).toLocaleString('zh-CN') }}
@@ -455,7 +544,7 @@ const claimableWageIds = computed(() =>
     <ConfirmModal
       :show="!!dismissTarget"
       title="确认解雇员工"
-      :message="`确定解雇「${dismissTarget?.profile?.name || '该员工'}」吗？`"
+      :message="`确定解雇「${dismissTarget?.profile?.name || '该员工'}」吗？${dismissPreviewText}`"
       confirm-text="确认解雇"
       type="danger"
       :loading="busy"
@@ -566,6 +655,42 @@ const claimableWageIds = computed(() =>
   font-size: var(--text-caption, 12px);
   font-weight: var(--fw-600, 600);
   white-space: nowrap;
+}
+
+.rst-pill--countdown {
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning);
+  font-variant-numeric: tabular-nums;
+}
+
+.rst-buff-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rst-buff {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: var(--fw-600, 600);
+  background: var(--ui-bg-soft);
+  color: var(--ui-ink);
+}
+
+.rst-buff.is-grade-1 {
+  background: var(--ui-blue-soft);
+  color: var(--ui-blue);
+}
+
+.rst-buff.is-grade-2 {
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+}
+
+.rst-buff.is-grade-3 {
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning);
 }
 
 .rst-muted {

@@ -78,8 +78,16 @@ const taskNames: Record<string, string> = {
   'claimCloseFriendReward': '领取密友奖励',
 }
 
+function scopeSpace(scope: string): 'farm' | 'ranch' | 'restaurant' {
+  if (scope.startsWith('ranch-'))
+    return 'ranch'
+  if (scope === 'restaurant' || scope.startsWith('restaurant-'))
+    return 'restaurant'
+  return 'farm'
+}
+
 const spendingPending = computed(() =>
-  (data.value?.spendingPending || []).filter(row => String(row.scope).startsWith('ranch-') === (props.space === 'ranch')),
+  (data.value?.spendingPending || []).filter(row => scopeSpace(String(row.scope || '')) === props.space),
 )
 
 const spendingNames: Record<string, string> = {
@@ -87,6 +95,9 @@ const spendingNames: Record<string, string> = {
   'ranch-market': '集市兑换',
   'ranch-cans': '罐头使用',
   'firework': '好友烟花互动',
+  'restaurant': '餐厅自动经营支出',
+  'rare-shop': '稀有商店抢购',
+  'close-friend-item': '密友道具互动',
 }
 
 const reviewing = ref<any>(null)

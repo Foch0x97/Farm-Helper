@@ -1,5 +1,5 @@
 import { gameassistChannel } from './channels/gameassist';
-import type { ChannelCredential } from './channels/types';
+import { ChannelExchangeError, type ChannelCredential } from './channels/types';
 import { CookieJar } from './channels/http';
 import crypto from 'node:crypto';
 import { fetchPCMgrBuffer, renewPCMgr, validatePCMgr } from './pcmgr';
@@ -45,8 +45,9 @@ export class WxCredentialStageError extends Error {
 
 export function extractWxErrorDiagnostics(error: unknown): { stage: string | null; code: number | null } {
     const source = (error && typeof error === 'object') ? error as any : {};
-    const stage = typeof source.wxStage === 'string' && source.wxStage ? source.wxStage.toLowerCase() : null;
-    const rawCode = source.wxCode;
+    const rawStage = source.wxStage ?? source.stage;
+    const stage = typeof rawStage === 'string' && rawStage ? rawStage.toLowerCase() : null;
+    const rawCode = source.wxCode ?? source.code;
     let code: number | null = (typeof rawCode === 'number' || (typeof rawCode === 'string' && /^-?\d+$/.test(rawCode)))
         && Number.isSafeInteger(Number(rawCode)) ? Number(rawCode) : null;
     if (code === null) {
@@ -55,6 +56,29 @@ export function extractWxErrorDiagnostics(error: unknown): { stage: string | nul
         if (match) code = Number(match[1]);
     }
     return { stage, code };
+}
+
+function mapChannelError(error: unknown, fallbackStage: string): Error {
+    if (error instanceof WxAuthorizationExpired || error instanceof WxCredentialStageError) {
+        return error;
+    }
+    if (error instanceof ChannelExchangeError) {
+        const stage = error.stage || fallbackStage;
+        if (error.code !== null && Number.isFinite(error.code) && error.code !== 0) {
+            if (stage === 'login_buffer' && error.code === -101) {
+                return new WxCredentialStageError(`换取登录票据被拒（代码 ${error.code}）`, 'login_buffer', error.code);
+            }
+            return new WxAuthorizationExpired(`微信授权已失效（代码 ${error.code}），请重新扫码`, { wxStage: stage, wxCode: error.code });
+        }
+        if (/HTTP\s+401\b/i.test(error.message)) {
+            return new WxAuthorizationExpired('微信授权已失效，请重新扫码', { wxStage: stage, wxCode: 401 });
+        }
+        if (/empty token/i.test(error.message)) {
+            return new WxAuthorizationExpired('微信授权已失效，请重新扫码', { wxStage: stage, wxCode: null });
+        }
+        return new WxCredentialStageError(error.message || '微信授权服务暂时不可用', stage, null);
+    }
+    return new WxCredentialStageError(error instanceof Error ? error.message : '微信授权服务暂时无法连接', fallbackStage, null);
 }
 
 export function hasSavedAuthorization(c?: WxCredentials): boolean {
@@ -105,11 +129,18 @@ async function signedRequest(endpoint: string, value: unknown, cookies?: WxCrede
 export async function refreshWxCredentials(credentials: WxCredentials, onRotated?: (value: WxCredentials) => Promise<void> | void): Promise<WxCredentials> {
     if (credentials.provider === 'gameassist') {
         if (!hasSavedAuthorization(credentials)) throw new WxAuthorizationExpired();
-        const refreshed=await gameassistChannel.refresh!(credentials.gameassist!,{
-            jar:new CookieJar(),state:'',timeoutMs:35000,
-            onRotated: onRotated ? value => onRotated({...credentials,gameassist:value,accessToken:value.accessToken,refreshToken:value.refreshToken}) : undefined,
-        });
-        return {...credentials,gameassist:refreshed,accessToken:refreshed.accessToken,refreshToken:refreshed.refreshToken};
+        try {
+            const refreshed = await gameassistChannel.refresh!(credentials.gameassist!, {
+                jar: new CookieJar(),
+                state: '',
+                timeoutMs: 35000,
+                skipLoginBuffer: true,
+                onRotated: onRotated ? value => onRotated({ ...credentials, gameassist: value, accessToken: value.accessToken, refreshToken: value.refreshToken }) : undefined,
+            });
+            return { ...credentials, gameassist: refreshed, accessToken: refreshed.accessToken, refreshToken: refreshed.refreshToken };
+        } catch (error) {
+            throw mapChannelError(error, 'refresh_token');
+        }
     }
     if (credentials.provider === 'pcmgr') {
         if (!hasSavedAuthorization(credentials)) throw new WxAuthorizationExpired();
@@ -129,7 +160,11 @@ export async function fetchWxLoginBuffer(credentials: WxCredentials): Promise<st
     if (credentials.provider === 'gameassist') {
         if (!hasSavedAuthorization(credentials)) throw new WxAuthorizationExpired();
         const { requestSyzsLoginBuffer } = await import('./channels/gameassist');
-        return (await requestSyzsLoginBuffer(credentials.gameassist!, 35000)).loginBuffer;
+        try {
+            return (await requestSyzsLoginBuffer(credentials.gameassist!, 35000)).loginBuffer;
+        } catch (error) {
+            throw mapChannelError(error, 'login_buffer');
+        }
     }
     if (credentials.provider === 'pcmgr') {
         if (!hasSavedAuthorization(credentials)) throw new WxAuthorizationExpired();

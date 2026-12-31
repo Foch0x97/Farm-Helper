@@ -1,5 +1,5 @@
 import type { GlobalConfig, OfflineReminder, SavedSystemConfig, UIConfig } from '../../types/config';
-import { normalizeNotificationTypes } from '../../config/notification-types';
+import { normalizeLedgerPushIntervalMinutes, normalizeNotificationTypes } from '../../config/notification-types';
 import { isPushChannelConfigured, mergeAdminPushChannels, readPushChannels, singlePushChannel } from '../../config/push-channels';
 export {};
 
@@ -41,6 +41,7 @@ function normalizeOfflineReminder(input: unknown): OfflineReminder {
         title,
         msg,
         offlineDeleteSec,
+        ledgerPushIntervalMinutes: normalizeLedgerPushIntervalMinutes(src.ledgerPushIntervalMinutes),
     };
 }
 

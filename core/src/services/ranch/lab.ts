@@ -71,6 +71,45 @@ export function describeLabAnimalNeed(animalId: number, shineBook: { entries?: a
     };
 }
 
+export function selectShineStockCub<T extends { id: number; animalId?: number; husbandryType?: string }>(
+    cubs: T[],
+    husbandryType: string,
+    auto: { ranch_lab_plan?: string; ranch_lab_animals?: number[]; ranch_lab_animal?: number } | null | undefined,
+    shineBook?: { entries?: any[] } | null,
+): T | null {
+    const pool = (Array.isArray(cubs) ? cubs : []).filter(item => item.husbandryType === husbandryType);
+    if (!pool.length) return null;
+
+    const fixedId = auto?.ranch_lab_plan === 'fixed' ? Number(auto?.ranch_lab_animal || 0) : 0;
+    const selectedSet = Array.isArray(auto?.ranch_lab_animals) && auto.ranch_lab_animals.length
+        ? new Set(auto.ranch_lab_animals.map(Number).filter(id => id > 0))
+        : null;
+
+    const ranked = [...pool].sort((a, b) => {
+        const aId = Number(a.animalId || 0);
+        const bId = Number(b.animalId || 0);
+        if (fixedId > 0) {
+            const aFixed = aId === fixedId ? 0 : 1;
+            const bFixed = bId === fixedId ? 0 : 1;
+            if (aFixed !== bFixed) return aFixed - bFixed;
+        }
+        if (selectedSet) {
+            const aSel = selectedSet.has(aId) ? 0 : 1;
+            const bSel = selectedSet.has(bId) ? 0 : 1;
+            if (aSel !== bSel) return aSel - bSel;
+            if (aSel === 0 && shineBook) {
+                const needA = describeLabAnimalNeed(aId, shineBook);
+                const needB = describeLabAnimalNeed(bId, shineBook);
+                if (needA.complete !== needB.complete) return Number(needA.complete) - Number(needB.complete);
+                if (needA.minTier !== needB.minTier) return needA.minTier - needB.minTier;
+                if (needA.tierGap !== needB.tierGap) return needB.tierGap - needA.tierGap;
+            }
+        }
+        return bId - aId || Number(a.id || 0) - Number(b.id || 0);
+    });
+    return ranked[0] || null;
+}
+
 export function isLabBookTargetComplete(
     auto: { ranch_lab_plan?: string; ranch_lab_animals?: number[] },
     shineBook: { entries?: any[] } | null | undefined,

@@ -679,8 +679,11 @@ const restaurantStaffBuildSummary = computed(() => {
 })
 
 const restaurantTabSummary = computed(() => {
-  const on = countEnabled(restaurantAllSwitches.map(([k]) => settings.value.automation[k]))
-  return { text: `${on}/${restaurantAllSwitches.length}`, active: on > 0 }
+  const on = countEnabled([
+    ...restaurantAllSwitches.map(([k]) => settings.value.automation[k]),
+    settings.value.automation.restaurant_auto_buy_takeout,
+  ])
+  return { text: `${on}/${restaurantAllSwitches.length + 1}`, active: on > 0 }
 })
 
 const restaurantModules = computed<WorkbenchModule[]>(() => [

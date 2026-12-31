@@ -5,8 +5,10 @@ cd /app
 token_file=/app/napcat-auth/token
 mkdir -p "$(dirname "$token_file")"
 if [[ ! -s "$token_file" ]]; then
-  umask 077
-  od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$token_file"
+  (
+    umask 077
+    od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$token_file"
+  )
 fi
 NAPCAT_TOKEN=$(tr -d '\r\n' < "$token_file")
 export NAPCAT_WEBUI_SECRET_KEY="$NAPCAT_TOKEN"
@@ -42,6 +44,12 @@ else
   jq -n '{"qq-miniapp-openauth": true}' > "$plugins_config.tmp"
 fi
 mv "$plugins_config.tmp" "$plugins_config"
+
+napcat_uid="${NAPCAT_UID:-1000}"
+napcat_gid="${NAPCAT_GID:-1000}"
+chown -R "${napcat_uid}:${napcat_gid}" /app/napcat/plugins/qq-miniapp-openauth /app/napcat/config/plugins 2>/dev/null || true
+chown "${napcat_uid}:${napcat_gid}" "$plugin_config" "$plugins_config" 2>/dev/null || true
+chmod 644 "$plugins_config" 2>/dev/null || true
 
 if [[ -f /app/launcher.sh ]]; then
   chmod +x /app/launcher.sh 2>/dev/null || true

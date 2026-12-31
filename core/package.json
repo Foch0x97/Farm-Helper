@@ -1,6 +1,6 @@
 {
   "name": "farm-helper-core",
-  "version": "20261231b",
+  "version": "20270101a",
   "description": "",
   "license": "SEE LICENSE IN ../LICENSE",
   "author": "",
@@ -50,6 +50,7 @@
       "dist/**/*.js"
     ],
     "assets": [
+      "../package.json",
       "../web/dist/**/*",
       "dist/gameConfig/**/*",
       "dist/proto/**/*",

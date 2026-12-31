@@ -54,9 +54,14 @@ export const useAccountStore = defineStore('account', () => {
   const accounts = ref<Account[]>([])
   const currentAccountId = useStorage('current_account_id', '')
   const loading = ref(false)
+  const transitioningIds = ref<Record<string, 'starting' | 'stopping'>>({})
   const logs = ref<AccountLog[]>([])
   let accountsRequestSequence = 0
   let logsRequestSequence = 0
+
+  function getAccountTransition(id: string) {
+    return transitioningIds.value[String(id || '')] || null
+  }
 
   function resetPrivateState() {
     accountsRequestSequence++
@@ -65,6 +70,7 @@ export const useAccountStore = defineStore('account', () => {
     logs.value = []
     currentAccountId.value = ''
     loading.value = false
+    transitioningIds.value = {}
   }
 
   const currentAccount = computed(() =>
@@ -130,13 +136,35 @@ export const useAccountStore = defineStore('account', () => {
   }
 
   async function startAccount(id: string) {
-    await api.post(`/api/accounts/${id}/start`)
-    await fetchAccounts()
+    const key = String(id || '')
+    if (!key || transitioningIds.value[key])
+      return
+    transitioningIds.value = { ...transitioningIds.value, [key]: 'starting' }
+    try {
+      await api.post(`/api/accounts/${id}/start`)
+      await fetchAccounts()
+    }
+    finally {
+      const next = { ...transitioningIds.value }
+      delete next[key]
+      transitioningIds.value = next
+    }
   }
 
   async function stopAccount(id: string) {
-    await api.post(`/api/accounts/${id}/stop`)
-    await fetchAccounts()
+    const key = String(id || '')
+    if (!key || transitioningIds.value[key])
+      return
+    transitioningIds.value = { ...transitioningIds.value, [key]: 'stopping' }
+    try {
+      await api.post(`/api/accounts/${id}/stop`)
+      await fetchAccounts()
+    }
+    finally {
+      const next = { ...transitioningIds.value }
+      delete next[key]
+      transitioningIds.value = next
+    }
   }
 
   async function deleteAccount(id: string) {
@@ -190,6 +218,8 @@ export const useAccountStore = defineStore('account', () => {
     currentAccountId,
     currentAccount,
     loading,
+    transitioningIds,
+    getAccountTransition,
     logs,
     fetchAccounts,
     resetPrivateState,

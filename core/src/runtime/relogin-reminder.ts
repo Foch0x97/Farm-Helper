@@ -113,10 +113,7 @@ function createReloginReminderService(options: ReloginReminderOptions) {
         const logLabel = String(payload.logLabel || '事件提醒').trim() || '事件提醒';
         try {
             const targets = readPushChannels(cfg || {}).filter(entry => entry.enabled);
-            if (!targets.length) {
-                logDelivery(accountId, 'notification_push', '未启用已配置的推送渠道');
-                return;
-            }
+            if (!targets.length) return; // 未配置/未启用推送渠道时静默跳过，避免重复写入错误日志
             if (!title || !content) {
                 logDelivery(accountId, 'notification_push', '推送标题或内容为空', true);
                 return;

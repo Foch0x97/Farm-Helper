@@ -138,6 +138,7 @@ function readLocalVersionInfo(appRoot: string, repoRoot: string | null): Version
     const rootCandidates = [
         repoRoot ? path.join(repoRoot, 'package.json') : '',
         path.resolve(appRoot, '..', 'package.json'),
+        path.resolve(__dirname, '..', '..', '..', 'package.json'),
         path.resolve(appRoot, 'package.json'),
     ].filter(Boolean);
     let releaseVersion = normalizeSemverTag(process.env.FARM_RELEASE_VERSION);
@@ -159,7 +160,7 @@ function readLocalVersionInfo(appRoot: string, repoRoot: string | null): Version
     let webVersion = '';
     for (const candidate of webCandidates) {
         const meta = readJsonSafe(candidate);
-        const v = String(meta?.version || '').trim();
+        const v = String(meta?.appVersion || meta?.version || '').trim();
         if (v) {
             webVersion = v;
             break;
@@ -398,7 +399,7 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
 
     const detectEnv = async () => {
         const paths = getPaths();
-        const packaged = options.isPackaged ?? isPackaged;
+        const packaged = options.isPackaged ?? (isPackaged || process.env.FARM_LAUNCHER_MANAGED === '1');
         const docker = options.isDocker ?? (process.env.FARM_RELEASE_ID === 'docker' || fs.existsSync('/.dockerenv'));
         const repoRoot = packaged || docker ? null : resolveSourceRepoRoot(paths.appRoot, options.repoRoot);
 
@@ -712,7 +713,14 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
             const key = `${root}:${repo.commit}:${stampTime}`;
             if (!deployBusy && (refresh || !targets || key !== targetsKey)) {
                 targetsKey = key;
-                targets = inspectInstallation(root).needed ? Promise.resolve(null) : targetFingerprints(root);
+                const pendingTargets = inspectInstallation(root).needed ? Promise.resolve(null) : targetFingerprints(root);
+                targets = pendingTargets.catch((err) => {
+                    if (targets === pendingTargets) {
+                        targets = null;
+                        targetsKey = '';
+                    }
+                    throw err;
+                });
             }
             const hashes = await targets;
             if (hashes) {

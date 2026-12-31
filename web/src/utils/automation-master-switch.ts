@@ -24,6 +24,7 @@ export const AUTOMATION_SPACE_SWITCH_KEYS: Record<AutomationSpace, readonly stri
     'fertilizer_buy_normal',
     'mystery_shop_auto_buy',
     'mystery_shop_arrival_notify',
+    'mystery_shop_purchase_notify',
     'rare_shop_auto_buy',
     'friend_steal',
     'friend_help',
@@ -62,6 +63,8 @@ export const AUTOMATION_SPACE_SWITCH_KEYS: Record<AutomationSpace, readonly stri
     'ranch_market_organic_poop',
     'ranch_market_organic_pinecone',
     'ranch_market_discount_pinecone',
+    'ranch_market_ticket',
+    'ranch_market_all_goods',
     'ranch_feed_normal',
     'ranch_feed_organic',
     'ranch_friend_enabled',
@@ -223,6 +226,8 @@ export function toggleSpaceMasterSwitch(
     }
     for (const key of keys)
       automation[key] = false
+    if (space === 'ranch')
+      automation.ranch_market_organic = false
     return { nextEnabled: false, affectedCount: snapshot.length, fromSnapshot: false }
   }
 

@@ -944,7 +944,7 @@ test('餐厅自动雇佣识别 max=0 空位、兼容 NPC(gid=0) 与好友并按�
     const prevGetUserState = network.getUserState;
     const prevGetWs = network.getWs;
     const prevGetAuto = store.getAutomation;
-    let hiredTarget = null;
+    const hiredTargets = [];
 
     try {
         const fakeWs = { readyState: 1 };
@@ -1017,7 +1017,7 @@ test('餐厅自动雇佣识别 max=0 空位、兼容 NPC(gid=0) 与好友并按�
             }
             if (method === 'HireStaff') {
                 const req = types.RstHireStaffRequest.decode(body);
-                hiredTarget = req.targets?.[0] || null;
+                if (req.targets?.[0]) hiredTargets.push(req.targets[0]);
                 return { body: types.RstHireStaffResponse.encode({ results: [{ source: 1, code: 0 }] }).finish() };
             }
             throw new Error(`unexpected ${service}.${method}`);
@@ -1031,6 +1031,7 @@ test('餐厅自动雇佣识别 max=0 空位、兼容 NPC(gid=0) 与好友并按�
         rstAuto.resetSchedule();
         await rstAuto.run();
 
+        const hiredTarget = hiredTargets[0] || null;
         assert.ok(hiredTarget, '应成功雇佣候选员工');
         assert.equal(Number(hiredTarget.source), 1);
         assert.equal(Number(hiredTarget.cfg_id), 802, '应优先选择高品阶岗位对口大厨 NPC');

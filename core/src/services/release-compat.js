@@ -15,7 +15,12 @@ function readOptionalText(filename) {
 
 function readReleaseMeta(dir) {
     const text = readOptionalText(path.join(dir, RELEASE_META_FILENAME));
-    return text ? JSON.parse(text) : null;
+    if (!text) return null;
+    try {
+        return JSON.parse(text);
+    } catch {
+        return null;
+    }
 }
 
 function pairedWebReleases(backendBaseDir, backendIds) {

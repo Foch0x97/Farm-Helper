@@ -226,11 +226,14 @@ async function confirmDelete() {
 }
 
 async function toggleAccount(account: any) {
+  const id = String(account?.id || '')
+  if (!id || accountStore.getAccountTransition(id))
+    return
   if (account.running || account.yybScan?.pending) {
-    await accountStore.stopAccount(account.id)
+    await accountStore.stopAccount(id)
   }
   else {
-    await accountStore.startAccount(account.id)
+    await accountStore.startAccount(id)
   }
 }
 
@@ -1794,12 +1797,14 @@ onBeforeUnmount(() => {
                   <BaseButton
                     variant="secondary"
                     size="sm"
+                    :disabled="!!accountStore.getAccountTransition(String(acc.id))"
+                    :loading="!!accountStore.getAccountTransition(String(acc.id))"
                     class="border rounded-full shadow-sm transition-all duration-500 ease-in-out sm:w-20 active:scale-95"
                     :class="acc.running ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100 focus:ring-red-500 active:border-red-300 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30 dark:focus:ring-red-500 dark:active:border-red-700' : 'border-green-200 bg-green-50 text-green-600 hover:bg-green-100 focus:ring-green-500 active:border-green-300 dark:border-green-800 dark:bg-green-900/20 dark:text-green-400 dark:hover:bg-green-900/30 dark:focus:ring-green-500 dark:active:border-green-700'"
                     @click="toggleAccount(acc)"
                   >
-                    <span class="mr-1" :class="acc.running ? 'i-carbon-stop-filled' : 'i-carbon-play-filled'" />
-                    {{ (acc.running || acc.yybScan?.pending) ? '停止' : '启动' }}
+                    <span v-if="!accountStore.getAccountTransition(String(acc.id))" class="mr-1" :class="acc.running ? 'i-carbon-stop-filled' : 'i-carbon-play-filled'" />
+                    {{ accountStore.getAccountTransition(String(acc.id)) === 'starting' ? '启动中…' : accountStore.getAccountTransition(String(acc.id)) === 'stopping' ? '停止中…' : (acc.running || acc.yybScan?.pending) ? '停止' : '启动' }}
                   </BaseButton>
                 </div>
               </div>

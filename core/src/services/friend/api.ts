@@ -18,6 +18,7 @@ const {
     fetchQqFriendsByLegacyMethod,
     dedupeFriendsByGid,
     buildFriendReply,
+    discoverQqFriendsFromSyncAll,
 } = require('./gid-manager');
 
 // 延迟引用 scheduler 模块，避免循环依赖
@@ -41,6 +42,12 @@ async function fetchAllFriends(forceSync: boolean, priority: 'low' | 'normal'): 
             await syncKnownFriendGidsFromRecentVisitors(forceSync, priority);
         } catch {
             // 访客同步偶发失败时保留已有已知好友名单，继续拉取好友列表
+        }
+        try {
+            // 开启「更多好友授权」后新出现的 QQ 好友不在访客名单里，从 SyncAll 回包补捞并校验
+            await discoverQqFriendsFromSyncAll(priority);
+        } catch {
+            // 发现失败不影响已有好友列表读取
         }
         const { friends, partial } = await fetchQqFriendsByKnownGids(priority, forceSync);
         if (friends.length || partial) {
@@ -388,7 +395,8 @@ export async function putPlantItemsDetailed(friendGid: number, landIds: number[]
         }
 
         if (index < ids.length - 1 && !schedulerRef().isBadOperationLimitReached()) {
-            await randomDelay(80, 160);
+            // 逐块写操作放慢至接近手动点击节奏，避免瞬时连续写被服务端风控断流
+            await randomDelay(450, 750);
         }
     }
 

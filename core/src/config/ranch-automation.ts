@@ -251,7 +251,7 @@ export function migrateRanchAutomation(input: Record<string, any>): Record<strin
 
 export function isRanchMarketEnabled(input: Partial<RanchAutomationConfig>): boolean {
     if (input[RANCH_MARKET_DISCOUNT_PINECONE_KEY] === true) return true;
-    return RANCH_MARKET_SWITCH_KEYS.some(key => (input[key] ?? input.ranch_market_organic) === true);
+    return RANCH_MARKET_SWITCH_KEYS.some(key => (input[key] ?? (key === 'ranch_market_ticket' ? false : input.ranch_market_organic)) === true);
 }
 
 export function isRanchMarketCurrencyEnabled(input: Partial<RanchAutomationConfig>, currencyId: 7002 | 1008 | 1007): boolean {

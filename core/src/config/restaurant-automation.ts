@@ -6,6 +6,10 @@ export const RESTAURANT_FALLBACK_STRATEGIES = ['level', 'exp', 'profit'] as cons
 export type RestaurantFallbackStrategy = typeof RESTAURANT_FALLBACK_STRATEGIES[number];
 export const RESTAURANT_SHELF_SLOT_MODES = ['all', 'single_best'] as const;
 export type RestaurantShelfSlotMode = typeof RESTAURANT_SHELF_SLOT_MODES[number];
+export const RESTAURANT_HIRE_HOURS_OPTIONS = [6, 12, 24] as const;
+export type RestaurantHireHours = typeof RESTAURANT_HIRE_HOURS_OPTIONS[number];
+export const RESTAURANT_DISMISS_MIN_GRADES = [2, 3] as const;
+export type RestaurantDismissMinGrade = typeof RESTAURANT_DISMISS_MIN_GRADES[number];
 
 export const RESTAURANT_AUTOMATION_DEFAULTS = {
     restaurant_auto_orders: true,
@@ -27,6 +31,11 @@ export const RESTAURANT_AUTOMATION_DEFAULTS = {
     restaurant_flower_friend_gids: [] as string[],
     restaurant_auto_staff_claim: true,
     restaurant_auto_hire: false,
+    restaurant_hire_hours: 6 as RestaurantHireHours,
+    restaurant_hire_duration_by_grade: false,
+    restaurant_hire_allow_no_buff: true,
+    restaurant_auto_dismiss: false,
+    restaurant_dismiss_min_grade: 2 as RestaurantDismissMinGrade,
     restaurant_auto_trust_check: true,
     restaurant_auto_buy_takeout: false,
     restaurant_auto_buy_takeout_diamond: false,
@@ -225,6 +234,20 @@ export function normalizeRestaurantSetting(key: string, value: unknown): boolean
         const number = Number(value);
         if (!Number.isSafeInteger(number) || number < 0) {
             throw Object.assign(new Error('餐厅指定菜品编号必须是非负整数'), { code: 'INVALID_CONFIG' });
+        }
+        return number;
+    }
+    if (key === 'restaurant_hire_hours') {
+        const number = Number(value);
+        if (!RESTAURANT_HIRE_HOURS_OPTIONS.includes(number as RestaurantHireHours)) {
+            throw Object.assign(new Error('餐厅自动雇佣班次时长仅支持 6、12 或 24 小时'), { code: 'INVALID_CONFIG' });
+        }
+        return number;
+    }
+    if (key === 'restaurant_dismiss_min_grade') {
+        const number = Number(value);
+        if (!RESTAURANT_DISMISS_MIN_GRADES.includes(number as RestaurantDismissMinGrade)) {
+            throw Object.assign(new Error('满员替换最低特长品阶仅支持 2 级或 3 级'), { code: 'INVALID_CONFIG' });
         }
         return number;
     }

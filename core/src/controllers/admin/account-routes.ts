@@ -487,6 +487,12 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                     return res.status(400).json({ ok: false, error: '通知类型的开关值无效' });
                 }
             }
+            if (Object.hasOwn(body, 'ledgerPushIntervalMinutes')) {
+                const mins = Number(body.ledgerPushIntervalMinutes);
+                if (!Number.isInteger(mins) || mins < 15 || mins > 1440) {
+                    return res.status(400).json({ ok: false, error: '收支流水合并推送间隔需为 15–1440 的整数分钟' });
+                }
+            }
             let error = '';
             if (Object.hasOwn(body, 'channels')) {
                 error = channelListError(body.channels);
@@ -558,7 +564,13 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const runtimeOverrides = id ? store.getConfigSnapshot(id).runtimeOverrides || {} : {};
             const preferredSeed = id ? store.getPreferredSeed(id) : null;
             const friendQuietHours = id ? store.getFriendQuietHours(id) : null;
+            const friendStealQuietHours = id && (typeof store.getFriendStealQuietHours === 'function')
+                ? store.getFriendStealQuietHours(id)
+                : { enabled: false, start: '23:00', end: '07:00' };
             const automation = id ? store.getAutomation(id) : {};
+            const emailClaimHour = id
+                ? (store.getConfigSnapshot?.(id)?.emailClaimHour ?? 10)
+                : 10;
             const stealDelaySeconds = id && (typeof store.getStealDelaySeconds === 'function') ? store.getStealDelaySeconds(id) : 0;
             const plantOrderRandom = id && (typeof store.getPlantOrderRandom === 'function') ? store.getPlantOrderRandom(id) : false;
             const plantDelaySeconds = id && (typeof store.getPlantDelaySeconds === 'function') ? store.getPlantDelaySeconds(id) : 0;
@@ -579,7 +591,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const ui = store.getUI();
             const offlineReminder = (req as any).panelUser ? undefined : store.getOfflineReminder();
             const automationPausedUntil = id ? store.getConfigSnapshot?.(id)?.automationPausedUntil ?? 0 : 0;
-            res.json({ ok: true, data: { runtimeOverrides, plantingLandOverrides: id ? store.getConfigSnapshot(id).plantingLandOverrides || {} : {}, twoByTwoRegion: id ? store.getConfigSnapshot(id).twoByTwoRegion || [] : [], intervals, strategy, preferredSeed, friendQuietHours, automation, automationPausedUntil, stealDelaySeconds, plantOrderRandom, plantDelaySeconds, fertilizerBuyOrganicCount, fertilizerBuyOrganicThresholdHours, fertilizerBuyNormalCount, fertilizerBuyNormalThresholdHours, fertilizerBuyCheckIntervalMinutes, bagSeedPriority, bagSeedMultiLandReservationEnabled, bagSeedLandTypes, bagSeedFallbackStrategy, autoAcceptFriendMinLevel, autoAcceptRequireOwnLevel, autoAcceptHarvestStealEnabled, autoAcceptHarvestStealHarvest, autoAcceptHarvestStealSteal, ui, offlineReminder } });
+            res.json({ ok: true, data: { runtimeOverrides, plantingLandOverrides: id ? store.getConfigSnapshot(id).plantingLandOverrides || {} : {}, twoByTwoRegion: id ? store.getConfigSnapshot(id).twoByTwoRegion || [] : [], intervals, strategy, preferredSeed, friendQuietHours, friendStealQuietHours, automation, automationPausedUntil, stealDelaySeconds, plantOrderRandom, plantDelaySeconds, fertilizerBuyOrganicCount, fertilizerBuyOrganicThresholdHours, fertilizerBuyNormalCount, fertilizerBuyNormalThresholdHours, fertilizerBuyCheckIntervalMinutes, emailClaimHour, bagSeedPriority, bagSeedMultiLandReservationEnabled, bagSeedLandTypes, bagSeedFallbackStrategy, autoAcceptFriendMinLevel, autoAcceptRequireOwnLevel, autoAcceptHarvestStealEnabled, autoAcceptHarvestStealHarvest, autoAcceptHarvestStealSteal, ui, offlineReminder } });
         } catch (e: any) {
             handleApiError(res, e);
         }

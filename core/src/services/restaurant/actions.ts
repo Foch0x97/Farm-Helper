@@ -332,10 +332,34 @@ async function execute(action: string, input: any = {}): Promise<any> {
         case 'researchRecipe': return rpc('researchRecipe', { dish_id: toNum(data.dishId ?? data.dish_id) }, true);
         case 'speedUpResearch': return rpc('speedUpRecipeResearch', { dish_id: toNum(data.dishId ?? data.dish_id), count: toNum(data.count) || 1 }, true);
         case 'selectCuisine': return rpc('selectCuisine', { cuisine_id: toNum(data.cuisineId ?? data.cuisine_id) }, true);
-        case 'trialRecipe': return rpc('trialRecipe', { dish_id: toNum(data.dishId ?? data.dish_id), ingredient_ids: (data.ingredientIds || data.ingredient_ids || []).map(toNum) }, true);
+        case 'trialRecipe': {
+            const expectedErrorCodes = Array.isArray(data.expectedErrorCodes)
+                ? data.expectedErrorCodes.map(toNum).filter((n: number) => n > 0)
+                : [];
+            return rpc(
+                'trialRecipe',
+                { dish_id: toNum(data.dishId ?? data.dish_id), ingredient_ids: (data.ingredientIds || data.ingredient_ids || []).map(toNum) },
+                true,
+                expectedErrorCodes.length ? { expectedErrorCodes } : {},
+            );
+        }
         case 'revealRecipe': return rpc('revealRecipe', { dish_id: toNum(data.dishId ?? data.dish_id) }, true);
         case 'replaceDish': return rpc('replaceDish', { slot_id: toNum(data.slotId ?? data.slot_id), dish_id: toNum(data.dishId ?? data.dish_id) }, true);
-        case 'recycleDish': return rpc('recycleDish', { slot_id: toNum(data.slotId ?? data.slot_id), dish_id: toNum(data.dishId ?? data.dish_id), count: toNum(data.count) }, true);
+        case 'recycleDish': {
+            const slotId = toNum(data.slotId ?? data.slot_id);
+            const dishId = toNum(data.dishId ?? data.dish_id);
+            const count = toNum(data.count);
+            if (slotId <= 0 || dishId <= 0 || count <= 0) {
+                throw Object.assign(new Error('回收参数无效：需要有效的槽位、菜品与数量'), { code: 'INVALID_CONFIG' });
+            }
+            // 免费起始菜回收价为 0，服务端 RecycleDish 会返回 1000020 请求参数错误；直接换菜即可，无需回收。
+            const dish = cfg.getRestaurantDish(dishId);
+            const recycleCoin = cfg.parseRestaurantCosts(dish?.recycle_price).find((row: any) => toNum(row?.id) === 1034);
+            if (!recycleCoin || toNum(recycleCoin.count) <= 0) {
+                throw Object.assign(new Error('该菜品回收价为 0，无需回收，可直接换菜'), { code: 'RECYCLE_NOT_AVAILABLE' });
+            }
+            return rpc('recycleDish', { slot_id: slotId, dish_id: dishId, count }, true);
+        }
         case 'expandLayout': return rpc('expandLayout', { x_cells: toNum(data.xCells ?? data.x_cells), y_cells: toNum(data.yCells ?? data.y_cells) }, true);
         case 'upgradeFurniture': return rpc('upgradeFurniture', { instance_id: toNum(data.instanceId ?? data.instance_id) }, true);
         case 'switchLayout': return rpc('switchLayout', { layout_id: toNum(data.layoutId ?? data.layout_id) }, true);

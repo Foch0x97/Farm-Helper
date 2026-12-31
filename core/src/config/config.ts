@@ -43,15 +43,16 @@ interface RuntimeConfig extends SystemConfig {
 // ============ 设备预设 ============
 
 // clientVersion 由 CONFIG.clientVersion 动态获取，不写死在预设中
-// 2026-12-29: QQ 与微信统一升级至 1.19.0.8_20261228，匹配最新客户端版本校验。
-const DEFAULT_CLIENT_VERSION = '1.19.0.8_20261228';
-const DEFAULT_CLIENT_VERSION_UPDATED_AT = 1798516773137;
-const DEFAULT_WX_CLIENT_VERSION = '1.19.0.8_20261228';
-const DEFAULT_WX_CLIENT_VERSION_UPDATED_AT = 1798516773137;
+// 2026-12-31: QQ 与微信统一升级至 1.19.0.10_20261228，匹配最新客户端版本校验。
+const DEFAULT_CLIENT_VERSION = '1.19.0.10_20261228';
+const DEFAULT_CLIENT_VERSION_UPDATED_AT = 1798703206000;
+const DEFAULT_WX_CLIENT_VERSION = '1.19.0.10_20261228';
+const DEFAULT_WX_CLIENT_VERSION_UPDATED_AT = 1798703206000;
 const DEFAULT_TIME_ZONE = 'Asia/Shanghai';
 
 const LEGACY_DEFAULT_CLIENT_VERSIONS: Record<'qq' | 'wx', readonly string[]> = {
     qq: [
+        '1.19.0.8_20261228',
         '1.19.0.2_20261228',
         '1.18.3.29_20261223',
         '1.18.3.27_20261223',
@@ -61,6 +62,7 @@ const LEGACY_DEFAULT_CLIENT_VERSIONS: Record<'qq' | 'wx', readonly string[]> = {
         '1.18.1.19_20261210',
     ],
     wx: [
+        '1.19.0.8_20261228',
         '1.19.0.2_20261228',
         '1.18.3.29_20261223',
         '1.18.3.27_20261223',
