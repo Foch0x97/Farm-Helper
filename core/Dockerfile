@@ -40,11 +40,15 @@ RUN pnpm -C web build \
 
 FROM workspace-deps AS core-builder
 
+ARG FARM_HUB_SIGNING_SECRET=""
 COPY packages/session-contract ./packages/session-contract
 RUN pnpm -C packages/session-contract build
 COPY tools/record-build.cjs ./tools/
 COPY core ./core
-RUN pnpm -C core build:ts
+RUN pnpm -C core build:ts \
+    && if [ -n "$FARM_HUB_SIGNING_SECRET" ]; then \
+         node -e "const fs=require('fs'); const p='core/dist/config/hub-release-secret.js'; if(fs.existsSync(p)){ const s=fs.readFileSync(p,'utf8').replace(\"INJECTED_HUB_SIGNING_SECRET = ''\", 'INJECTED_HUB_SIGNING_SECRET = ' + JSON.stringify(process.env.FARM_HUB_SIGNING_SECRET)); fs.writeFileSync(p,s,'utf8'); }"; \
+       fi
 
 # Only install farm-helper-core runtime dependencies (excluding web/dev packages like naive-ui, vue, typescript, esbuild)
 # and normalize mtimes so version-only bumps reuse the exact same node_modules layer digest.

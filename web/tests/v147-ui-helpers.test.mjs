@@ -130,12 +130,12 @@ test('all 5 restaurant views use formatClaimToast for actual received reward toa
   assert.ok(mallSrc.includes('formatPurchaseToast'), 'RestaurantMall.vue must use formatPurchaseToast')
 })
 
-test('Beta badges and autoReclaimOnKick toggle are present in UI views', () => {
+test('room editor removes Beta badges and keeps autoReclaimOnKick toggle', () => {
   const buildSrc = readFileSync(path.resolve(webRoot, 'src/views/RestaurantBuild.vue'), 'utf8')
   const editorSrc = readFileSync(path.resolve(webRoot, 'src/components/restaurant/RestaurantRoomEditor.vue'), 'utf8')
   const yybSrc = readFileSync(path.resolve(webRoot, 'src/components/YybScanLogin.vue'), 'utf8')
-  assert.ok(buildSrc.includes('Beta'), 'RestaurantBuild.vue must display Beta tag')
-  assert.ok(editorSrc.includes('Beta'), 'RestaurantRoomEditor.vue must display Beta tag')
+  assert.ok(!buildSrc.includes('rst-beta-badge') && !buildSrc.includes('>Beta<'), 'RestaurantBuild.vue must not display Beta tag')
+  assert.ok(!editorSrc.includes('room-beta-badge') && !editorSrc.includes('>Beta<'), 'RestaurantRoomEditor.vue must not display Beta tag')
   assert.ok(yybSrc.includes('autoReclaimOnKick'), 'YybScanLogin.vue must bind autoReclaimOnKick')
 })
 

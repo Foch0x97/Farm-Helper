@@ -125,6 +125,11 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
         if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
 
         try {
+            const { isTargetGidProtectedForAccount } = require('../../services/friend-protection');
+            const prot = isTargetGidProtectedForAccount(id, req.params.gid);
+            if (prot.protected) {
+                return res.status(403).json({ ok: false, error: prot.reason || '该好友已被管理员设为全局保护' });
+            }
             const data = await ctx.provider.useFriendFarmInteractionItem(id, req.params.gid, req.body?.itemId);
             res.json({ ok: true, data });
         } catch (e: any) {
@@ -139,6 +144,13 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
 
         try {
             const opType = String((req.body || {}).opType || '');
+            if (['steal', 'weed', 'bug', 'bad', 'put_weed', 'put_bug'].includes(opType)) {
+                const { isTargetGidProtectedForAccount } = require('../../services/friend-protection');
+                const prot = isTargetGidProtectedForAccount(id, req.params.gid);
+                if (prot.protected) {
+                    return res.status(403).json({ ok: false, error: prot.reason || '该好友已被管理员设为全局保护' });
+                }
+            }
             const data = await ctx.provider.doFriendOp(id, req.params.gid, opType);
             if (data && data.ok === false) {
                 return res.json({

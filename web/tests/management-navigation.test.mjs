@@ -57,11 +57,17 @@ test('scheduler presentation handles unknown tasks and invalid times without lea
   assert.ok(!presentation.scheduledTaskTime(Date.now()).includes('Invalid'))
 })
 
-test('ordinary users get personal preferences while admins get full system settings and monitor tab is shared', () => {
-  assert.deepEqual(tabs.visibleSettingsTabs('general', false).map(tab => tab.key), ['personal'])
-  assert.equal(tabs.visibleSettingsTabs('general', false)[0].label, '面板设置')
+test('ordinary users get account management and personal preferences while admins get full system settings and monitor tab is shared', () => {
+  assert.deepEqual(tabs.visibleSettingsTabs('general', false).map(tab => tab.key), ['account', 'personal'])
+  assert.equal(tabs.visibleSettingsTabs('general', false)[0].label, '账号管理')
+  assert.equal(tabs.visibleSettingsTabs('general', false)[1].label, '面板设置')
+  assert.equal(tabs.visibleSettingsTabs('general', false).some(tab => ['users', 'security-audit', 'system'].includes(tab.key)), false)
+  assert.equal(tabs.resolveSettingsTab('general', 'account', null, false), 'account')
   assert.equal(tabs.resolveSettingsTab('general', 'system', 'account', false), 'personal')
+  assert.equal(tabs.resolveSettingsTab('general', 'users', 'account', false), 'personal')
+  assert.equal(tabs.resolveSettingsTab('general', 'security-audit', 'account', false), 'personal')
   assert.equal(tabs.resolveSettingsTab('general', 'security', null, false), 'personal')
+  assert.equal(tabs.resolveSettingsTab('general', undefined, 'account', false), 'account')
   assert.equal(tabs.visibleSettingsTabs('general', true).at(-1).key, 'system')
   assert.ok(tabs.visibleSettingsTabs('general', true).some(tab => tab.key === 'notifications'))
   assert.ok(tabs.visibleSettingsTabs('general', true).some(tab => tab.key === 'security'))

@@ -17,13 +17,24 @@ export const settingsTabs = {
 export type SettingsSection = keyof typeof settingsTabs
 
 export function visibleSettingsTabs(section: SettingsSection, canManageUsers: boolean) {
-  if (section === 'general' && !canManageUsers)
-    return [{ key: 'personal', label: '面板设置', icon: 'i-carbon-settings' }]
+  if (section === 'general' && !canManageUsers) {
+    return [
+      { key: 'account', label: '账号管理', icon: 'i-carbon-user-profile' },
+      { key: 'personal', label: '面板设置', icon: 'i-carbon-settings' },
+    ]
+  }
   return settingsTabs[section].filter(tab => !('adminOnly' in tab && tab.adminOnly) || canManageUsers)
 }
 
 export function resolveSettingsTab(section: SettingsSection, query: unknown, stored: string | null, canManageUsers = false) {
   const tabs = visibleSettingsTabs(section, canManageUsers)
+  if (section === 'general' && !canManageUsers) {
+    if (query === 'account' || query === 'personal')
+      return query
+    if (query !== undefined && query !== null && String(query).trim() !== '')
+      return 'personal'
+    return stored === 'account' || stored === 'personal' ? stored : 'personal'
+  }
   const legacySystemTab = (value: unknown) => value === 'official-resources' || value === 'runtime-diagnostics'
   if (section === 'general' && canManageUsers && (legacySystemTab(query) || (!query && legacySystemTab(stored))))
     return 'system'

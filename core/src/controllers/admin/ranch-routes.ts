@@ -28,13 +28,29 @@ export function mountRanchRoutes(app: Application, ctx: AdminContext): void {
         ctx.provider.clearRanchIllustratedNew(accountId)
     )));
 
-    app.post('/api/ranch/:action/quote', withAccount((accountId: string, req: Request) => (
-        ctx.provider.prepareRanchAction(accountId, String(req.params.action), req.body)
-    )));
+    app.post('/api/ranch/:action/quote', withAccount((accountId: string, req: Request) => {
+        const action = String(req.params.action);
+        if ((action === 'steal' || action === 'putMosquito') && req.body?.hostGid) {
+            const { isTargetGidProtectedForAccount } = require('../../services/friend-protection');
+            const prot = isTargetGidProtectedForAccount(accountId, req.body.hostGid);
+            if (prot.protected) {
+                throw Object.assign(new Error(prot.reason || '该好友已被管理员设为全局保护'), { code: 'FRIEND_PROTECTED', status: 403 });
+            }
+        }
+        return ctx.provider.prepareRanchAction(accountId, action, req.body);
+    }));
 
-    app.post('/api/ranch/:action', withAccount((accountId: string, req: Request) => (
-        ctx.provider.operateRanch(accountId, String(req.params.action), req.body)
-    )));
+    app.post('/api/ranch/:action', withAccount((accountId: string, req: Request) => {
+        const action = String(req.params.action);
+        if ((action === 'steal' || action === 'putMosquito') && req.body?.hostGid) {
+            const { isTargetGidProtectedForAccount } = require('../../services/friend-protection');
+            const prot = isTargetGidProtectedForAccount(accountId, req.body.hostGid);
+            if (prot.protected) {
+                throw Object.assign(new Error(prot.reason || '该好友已被管理员设为全局保护'), { code: 'FRIEND_PROTECTED', status: 403 });
+            }
+        }
+        return ctx.provider.operateRanch(accountId, action, req.body);
+    }));
 
     // 牧场拜访黑名单：非好友（服务端拒绝拜访）等不再巡查与展示。
     app.get('/api/ranch-friend-blacklist', withAccount(async (accountId: string) => ({

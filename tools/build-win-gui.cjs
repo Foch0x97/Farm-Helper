@@ -252,6 +252,15 @@ function main() {
     fs.copyFileSync(path.join(CORE_DIR, 'client.js'), path.join(dstCore, 'client.js'))
     fs.copyFileSync(path.join(CORE_DIR, 'package.json'), path.join(dstCore, 'package.json'))
     copyDirDereference(path.join(CORE_DIR, 'dist'), path.join(dstCore, 'dist'), (_p, name) => name !== 'bin')
+    const hubSecret = String(process.env.FARM_HUB_SIGNING_SECRET || '').trim()
+    const stagedSecretFile = path.join(dstCore, 'dist', 'config', 'hub-release-secret.js')
+    if (hubSecret && fs.existsSync(stagedSecretFile)) {
+      const secretSrc = fs.readFileSync(stagedSecretFile, 'utf8')
+      const patchedSecretSrc = secretSrc.replace("INJECTED_HUB_SIGNING_SECRET = ''", `INJECTED_HUB_SIGNING_SECRET = ${JSON.stringify(hubSecret)}`)
+      if (patchedSecretSrc !== secretSrc) {
+        fs.writeFileSync(stagedSecretFile, patchedSecretSrc, 'utf8')
+      }
+    }
     copyDirDereference(path.join(CORE_DIR, 'src', 'proto'), path.join(dstCore, 'src', 'proto'))
     copyDirDereference(path.join(CORE_DIR, 'src', 'gameConfig'), path.join(dstCore, 'src', 'gameConfig'))
     copyDirDereference(path.join(CORE_DIR, 'src', 'activity-data'), path.join(dstCore, 'src', 'activity-data'))

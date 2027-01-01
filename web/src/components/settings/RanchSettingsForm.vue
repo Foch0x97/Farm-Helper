@@ -301,37 +301,36 @@ async function confirmSaveAll() {
           </template>
         </AutomationSettingsForm>
         <template v-if="props.panel === 'strategy'">
+          <div class="ranch-bento-3">
           <StrategySettingsCard title="闪耀培育与极曜图鉴方案" icon="i-carbon-chemistry" tone="violet">
             <div class="flex flex-col gap-3">
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <BaseSelect
-                  v-model="model.automation.ranch_lab_plan"
-                  label="培育方案"
-                  :options="labPlanOptions"
-                />
-                <BaseSelect
-                  v-if="model.automation.ranch_lab_plan === 'fixed'"
-                  v-model="model.automation.ranch_lab_animal"
-                  label="固定培育动物"
-                  :options="labFixedAnimalOptions"
-                />
-                <div v-else class="flex flex-col gap-1.5">
-                  <span class="text-xs font-medium text-[var(--ui-ink)]">参与补图鉴的闪耀动物（不选表示全部）</span>
-                  <div class="flex flex-wrap gap-2">
-                    <button
-                      v-for="opt in labAnimalChoices"
-                      :key="opt.value"
-                      type="button"
-                      class="ranch-lab-chip"
-                      :class="{ 'is-selected': (model.automation.ranch_lab_animals || []).includes(opt.value) }"
-                      @click="toggleLabAnimal(opt.value)"
-                    >
-                      {{ opt.label }}
-                    </button>
-                  </div>
+              <BaseSelect
+                v-model="model.automation.ranch_lab_plan"
+                label="培育方案"
+                :options="labPlanOptions"
+              />
+              <BaseSelect
+                v-if="model.automation.ranch_lab_plan === 'fixed'"
+                v-model="model.automation.ranch_lab_animal"
+                label="固定培育动物"
+                :options="labFixedAnimalOptions"
+              />
+              <div v-else class="flex flex-col gap-1.5">
+                <span class="text-xs font-medium text-[var(--ui-ink)]">参与补图鉴的闪耀动物（不选表示全部）</span>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    v-for="opt in labAnimalChoices"
+                    :key="opt.value"
+                    type="button"
+                    class="ranch-lab-chip"
+                    :class="{ 'is-selected': (model.automation.ranch_lab_animals || []).includes(opt.value) }"
+                    @click="toggleLabAnimal(opt.value)"
+                  >
+                    {{ opt.label }}
+                  </button>
                 </div>
               </div>
-              <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+              <div class="flex flex-col gap-2">
                 <div class="ranch-compact-switch">
                   <BaseSwitch
                     v-model="model.automation.ranch_lab_allow_coupon"
@@ -384,6 +383,7 @@ async function confirmSaveAll() {
               </div>
             </StrategySettingsCard>
           </div>
+          </div>
         </template>
         <SettingsSaveBar>
           <BaseButton
@@ -415,6 +415,27 @@ async function confirmSaveAll() {
 </template>
 
 <style scoped>
+.ranch-bento-3 {
+  display: contents;
+}
+
+@media (min-width: 1200px) {
+  .ranch-bento-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  .ranch-bento-3 > .ranch-strategy-pair {
+    display: contents;
+  }
+
+  .ranch-bento-3 :deep(.strategy-card) {
+    height: 100%;
+  }
+}
+
 .ranch-strategy-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

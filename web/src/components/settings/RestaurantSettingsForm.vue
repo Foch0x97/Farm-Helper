@@ -34,6 +34,7 @@ const strategyKeys = new Set([
   'restaurant_action_delay_seconds',
   'restaurant_study_delay_seconds',
   'restaurant_restock_threshold_percent',
+  'restaurant_research_priority',
   'restaurant_dish_strategy',
   'restaurant_fallback_strategy',
   'restaurant_main_dish',
@@ -49,7 +50,20 @@ const strategyKeys = new Set([
   'restaurant_hire_allow_no_buff',
   'restaurant_auto_dismiss',
   'restaurant_dismiss_min_grade',
+  'restaurant_auto_place_decor',
+  'restaurant_auto_replace_low_decor',
+  'restaurant_skin_strategy',
 ])
+
+const skinStrategyOptions = [
+  { label: '纯最高分优先（推荐冲档）', value: 'score' },
+  { label: '同主题套装优先（美观统一）', value: 'set_first' },
+]
+
+const researchPriorityOptions = [
+  { label: '高等级优先（高收益/高经验菜优先）', value: 'high' },
+  { label: '低等级优先（低成本快研、清空低级菜）', value: 'low' },
+]
 
 const hireHoursOptions = [
   { label: '6 小时', value: 6 },
@@ -144,6 +158,7 @@ const DEFAULTS: Record<string, boolean | number | string | string[]> = {
   restaurant_auto_buy_takeout_count: 1,
   restaurant_auto_use_takeout: false,
   restaurant_auto_research: false,
+  restaurant_research_priority: 'high',
   restaurant_auto_speed_research: false,
   restaurant_auto_hire: false,
   restaurant_hire_hours: 6,
@@ -152,7 +167,10 @@ const DEFAULTS: Record<string, boolean | number | string | string[]> = {
   restaurant_auto_dismiss: false,
   restaurant_dismiss_min_grade: 2,
   restaurant_auto_build: false,
+  restaurant_auto_place_decor: false,
+  restaurant_auto_replace_low_decor: false,
   restaurant_auto_skin: false,
+  restaurant_skin_strategy: 'score',
   restaurant_check_seconds: 300,
   restaurant_check_minutes: 5,
   restaurant_check_min_seconds: 300,
@@ -201,6 +219,8 @@ function syncFromStore() {
   next.automation = {
     ...DEFAULTS,
     ...rawAuto,
+    restaurant_skin_strategy: rawAuto.restaurant_skin_strategy === 'set_first' ? 'set_first' : 'score',
+    restaurant_research_priority: rawAuto.restaurant_research_priority === 'low' ? 'low' : 'high',
     restaurant_check_min_seconds: Number(rawAuto.restaurant_check_min_seconds) > 0 ? Number(rawAuto.restaurant_check_min_seconds) : legacySec,
     restaurant_check_max_seconds: Number(rawAuto.restaurant_check_max_seconds) > 0 ? Number(rawAuto.restaurant_check_max_seconds) : legacySec,
     restaurant_friend_check_min_seconds: Number(rawAuto.restaurant_friend_check_min_seconds) > 0 ? Number(rawAuto.restaurant_friend_check_min_seconds) : legacySec,
@@ -251,6 +271,12 @@ function buildPatch() {
     }
     else if (key === 'restaurant_dish_strategy' || key === 'restaurant_fallback_strategy' || key === 'restaurant_shelf_slot_mode') {
       out[key] = String(auto[key] || DEFAULTS[key])
+    }
+    else if (key === 'restaurant_skin_strategy') {
+      out[key] = auto[key] === 'set_first' ? 'set_first' : 'score'
+    }
+    else if (key === 'restaurant_research_priority') {
+      out[key] = auto[key] === 'low' ? 'low' : 'high'
     }
     else if (key === 'restaurant_quiet_start' || key === 'restaurant_quiet_end') {
       out[key] = String(auto[key] || (key === 'restaurant_quiet_start' ? '01:00' : '07:30'))
@@ -373,7 +399,8 @@ async function confirmSaveAll() {
 
       <template v-else>
         <template v-if="props.panel === 'strategy'">
-          <div class="rst-strategy-pair">
+          <!-- 方案 A：响应式三列 Bento 网格（6 张均衡卡片 2×3，彻底消除半屏空白） -->
+          <div class="rst-bento-3">
             <StrategySettingsCard title="上架与换菜策略" icon="i-carbon-restaurant" tone="green">
               <div class="flex flex-col gap-3">
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -405,8 +432,23 @@ async function confirmSaveAll() {
                   />
                   <BaseSelect
                     v-model="model.automation.restaurant_fallback_strategy"
-                    label="指定不可用时回退"
+                    label="不可用时回退"
                     :options="fallbackStrategyOptions"
+                  />
+                </div>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <BaseInput
+                    v-model.number="model.automation.restaurant_restock_threshold_percent"
+                    label="低库存自动补货阈值（%）"
+                    type="number"
+                    min="1"
+                    max="100"
+                    step="1"
+                  />
+                  <BaseSelect
+                    v-model="model.automation.restaurant_research_priority"
+                    label="自动研发顺序"
+                    :options="researchPriorityOptions"
                   />
                 </div>
                 <div class="rst-compact-switch">
@@ -416,7 +458,7 @@ async function confirmSaveAll() {
                   />
                 </div>
                 <p class="m-0 text-xs text-[var(--ui-muted)]">
-                  需配合「自动控制 → 自动上架与换菜」生效；同时开启「自动回收旧菜」可在换菜前按进货价无损退回剩余份数。
+                  低于阈值优先给高收益菜补货，资金紧张时按余额部分补货。
                 </p>
               </div>
             </StrategySettingsCard>
@@ -456,25 +498,9 @@ async function confirmSaveAll() {
                   step="1"
                 />
                 <p class="m-0 text-xs text-[var(--ui-muted)]">
-                  预算护栏约束补货、研发、雇佣、扩建与家具升级的美食金币消耗；不花钱的结账、领工资与领奖不受影响。
+                  预算护栏约束补货、研发、雇佣、扩建与家具升级消耗。
                 </p>
               </div>
-            </StrategySettingsCard>
-          </div>
-
-          <div class="rst-strategy-pair">
-            <StrategySettingsCard title="补货阈值" icon="i-carbon-restaurant" tone="amber">
-              <BaseInput
-                v-model.number="model.automation.restaurant_restock_threshold_percent"
-                label="低库存自动补货阈值（%）"
-                type="number"
-                min="1"
-                max="100"
-                step="1"
-              />
-              <p class="m-0 text-xs text-[var(--ui-muted)]">
-                任意已上架餐槽余量低于该百分比时优先给高收益菜补货，资金紧张时按余额部分补货，不再因低级菜消耗资金导致高级菜断货。
-              </p>
             </StrategySettingsCard>
 
             <StrategySettingsCard title="员工雇佣策略" icon="i-carbon-events" tone="green">
@@ -496,7 +522,7 @@ async function confirmSaveAll() {
                 <div class="rst-compact-switch">
                   <BaseSwitch
                     v-model="model.automation.restaurant_hire_duration_by_grade"
-                    label="按特长品阶自动匹配班次（3级24h / 2级12h / 其余6h，预算不足自动降级）"
+                    label="按特长品阶自动匹配班次（3级24h / 2级12h）"
                   />
                 </div>
                 <div class="rst-compact-switch">
@@ -513,50 +539,65 @@ async function confirmSaveAll() {
                 </div>
               </div>
             </StrategySettingsCard>
-          </div>
 
-          <div class="rst-strategy-pair">
-            <StrategySettingsCard title="操作延迟" icon="i-carbon-timer" tone="amber">
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <BaseInput
-                  v-model.number="model.automation.restaurant_action_delay_seconds"
-                  label="自家操作间隔（秒）"
-                  type="number"
-                  min="0"
-                  max="60"
-                  step="1"
+            <StrategySettingsCard title="装修摆放与换肤策略" icon="i-carbon-paint-brush" tone="green">
+              <div class="flex flex-col gap-3">
+                <BaseSelect
+                  v-model="model.automation.restaurant_skin_strategy"
+                  label="自动换肤策略"
+                  :options="skinStrategyOptions"
                 />
-                <BaseInput
-                  v-model.number="model.automation.restaurant_study_delay_seconds"
-                  label="好友偷师间隔（秒）"
-                  type="number"
-                  min="0"
-                  max="300"
-                  step="1"
-                />
+                <div class="rst-compact-switch">
+                  <BaseSwitch
+                    v-model="model.automation.restaurant_auto_place_decor"
+                    label="自动摆放高分装饰（地毯/墙饰/摆件）"
+                  />
+                </div>
+                <div class="rst-compact-switch">
+                  <BaseSwitch
+                    v-model="model.automation.restaurant_auto_replace_low_decor"
+                    label="允许高分装饰替换已摆低分装饰"
+                    :disabled="!model.automation.restaurant_auto_place_decor"
+                  />
+                </div>
+                <p class="m-0 text-xs text-[var(--ui-muted)]">
+                  严格遵循当前选中方案与双规则动线体检，绝不堵门或产生红 !。
+                </p>
               </div>
-              <p class="m-0 text-xs text-[var(--ui-muted)]">
-                操作间隔用于连续的餐厅补货/经营动作或好友偷师巡查，设为 0 时关闭额外间隔。
-              </p>
             </StrategySettingsCard>
-          </div>
 
-          <div class="rst-strategy-pair">
-            <StrategySettingsCard title="巡查间隔" icon="i-carbon-time" tone="blue">
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <BaseInput
-                  v-for="field in patrolFields" :key="field.key"
-                  v-model.number="model.automation[field.key]"
-                  :label="field.label"
-                  type="number"
-                  min="20"
-                  max="3600"
-                  step="1"
-                />
+            <StrategySettingsCard title="操作延迟与巡查间隔" icon="i-carbon-time" tone="blue">
+              <div class="flex flex-col gap-3">
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <BaseInput
+                    v-model.number="model.automation.restaurant_action_delay_seconds"
+                    label="自家操作间隔（秒）"
+                    type="number"
+                    min="0"
+                    max="60"
+                    step="1"
+                  />
+                  <BaseInput
+                    v-model.number="model.automation.restaurant_study_delay_seconds"
+                    label="好友偷师间隔（秒）"
+                    type="number"
+                    min="0"
+                    max="300"
+                    step="1"
+                  />
+                </div>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <BaseInput
+                    v-for="field in patrolFields" :key="field.key"
+                    v-model.number="model.automation[field.key]"
+                    :label="field.label"
+                    type="number"
+                    min="20"
+                    max="3600"
+                    step="1"
+                  />
+                </div>
               </div>
-              <p class="m-0 text-xs text-[var(--ui-muted)]">
-                自家与好友巡查在最小与最大秒数之间随机间隔执行（20–3600 秒），最小与最大一致即为固定间隔。
-              </p>
             </StrategySettingsCard>
 
             <StrategySettingsCard title="静默时段" icon="i-carbon-moon" tone="violet">
@@ -577,7 +618,7 @@ async function confirmSaveAll() {
                   />
                 </div>
                 <p class="m-0 text-xs text-[var(--ui-muted)]">
-                  静默时暂停好友偷师巡查；继续自家时暂缓研发、雇佣、使用外卖与装修消耗。起止时间相同表示全天静默，以北京时间为准。
+                  静默时暂停好友偷师巡查；继续自家时暂缓研发、雇佣、外卖与装修消耗。
                 </p>
               </div>
             </StrategySettingsCard>
@@ -631,20 +672,26 @@ async function confirmSaveAll() {
 </template>
 
 <style scoped>
-.rst-strategy-pair {
+.rst-bento-3 {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: stretch;
 }
 
-.rst-strategy-pair :deep(.strategy-card) {
+.rst-bento-3 :deep(.strategy-card) {
   height: 100%;
 }
 
-@media (max-width: 1099px) {
-  .rst-strategy-pair {
-    grid-template-columns: minmax(0, 1fr);
+@media (min-width: 760px) {
+  .rst-bento-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .rst-bento-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

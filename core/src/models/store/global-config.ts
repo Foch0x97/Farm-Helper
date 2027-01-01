@@ -234,9 +234,50 @@ function setLoginSettings(input: any) {
     saveGlobalConfig({ loginSettings: next });
     return getLoginSettings();
 }
+export interface FriendProtectionConfig {
+    protectedGids: number[];
+    exemptAdminAccounts: boolean;
+    exemptHarvestLinked: boolean;
+}
+
+function normalizeFriendProtection(input: any): FriendProtectionConfig {
+    const src = input && typeof input === 'object' ? input : {};
+    const rawList = Array.isArray(src.protectedGids) ? src.protectedGids : [];
+    const seen = new Set<number>();
+    const protectedGids: number[] = [];
+    for (const item of rawList) {
+        const n = Number.parseInt(String(item || '').trim(), 10);
+        if (Number.isSafeInteger(n) && n > 0 && !seen.has(n)) {
+            seen.add(n);
+            protectedGids.push(n);
+        }
+    }
+    return {
+        protectedGids,
+        exemptAdminAccounts: src.exemptAdminAccounts !== false,
+        exemptHarvestLinked: src.exemptHarvestLinked !== false,
+    };
+}
+
+function getFriendProtection(): FriendProtectionConfig {
+    return normalizeFriendProtection((globalConfig as any).friendProtection);
+}
+
+function setFriendProtection(input: Partial<FriendProtectionConfig>): FriendProtectionConfig {
+    const current = getFriendProtection();
+    const next = normalizeFriendProtection({
+        ...current,
+        ...(input || {}),
+    });
+    saveGlobalConfig({ friendProtection: next } as any);
+    return next;
+}
+
 module.exports = {
     getLoginSettings,
     setLoginSettings,
+    getFriendProtection,
+    setFriendProtection,
     saveGlobalConfig,
     getUI,
     setUITheme,

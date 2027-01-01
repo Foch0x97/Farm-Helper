@@ -66,6 +66,8 @@ jobs:
       - run: pnpm build
       - name: 构建可执行文件
         shell: bash
+        env:
+          FARM_HUB_SIGNING_SECRET: ${{ secrets.FARM_HUB_SIGNING_SECRET }}
         run: |
           set -euo pipefail
           node tools/package-release.cjs "$PKG_TARGET"
@@ -99,6 +101,7 @@ jobs:
     secrets:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
       DOCKERHUB_OVERVIEW_TOKEN: ${{ secrets.DOCKERHUB_OVERVIEW_TOKEN }}
+      FARM_HUB_SIGNING_SECRET: ${{ secrets.FARM_HUB_SIGNING_SECRET }}
 
   publish:
     name: 发布到 GitHub Releases

@@ -343,6 +343,11 @@ async function automateFriend(
         async function act(plan: any, run: () => Promise<any>): Promise<any> {
             const { action, label } = plan;
             if (!enabled(action)) return null;
+            if (action === 'steal' || action === 'putMosquito') {
+                const { isTargetGidProtectedForAccount } = require('../friend-protection');
+                const prot = isTargetGidProtectedForAccount(String(process.env.FARM_ACCOUNT_ID || ''), host);
+                if (prot.protected) return null;
+            }
             const parent = getAmbientSendContext();
             let outcome: any;
             try {

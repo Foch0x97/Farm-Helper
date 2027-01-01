@@ -165,6 +165,17 @@ function caption(item: any) {
   const prices = item.sellPrices?.map((price: RanchItem) => `${formatCount(price.count)} ${price.name}`).join(' + ')
   return prices ? `单价 ${prices} · 库存 ${formatCount(item.count)}` : `库存 ${formatCount(item.count)}`
 }
+function shineColorClass(colorId: number): string {
+  switch (colorId) {
+    case 1: return 'shine-dot--gold'
+    case 2: return 'shine-dot--purple'
+    case 3: return 'shine-dot--blue'
+    case 4: return 'shine-dot--white'
+    case 5: return 'shine-dot--black'
+    default: return 'shine-dot--default'
+  }
+}
+
 watch(category, () => {
   failed.value = {}
   selectedUids.value = []
@@ -261,6 +272,13 @@ watch(currentAccountId, () => {
               <span v-if="item.locked" class="bag-item__lock" title="已锁定"><span class="i-carbon-locked" /></span>
             </div>
             <strong class="bag-item__name" :title="item.name">{{ item.name }}</strong>
+            <div v-if="item.shine" class="bag-item__shine">
+              <span class="bag-shine-label">
+                <span class="bag-shine-dot" :class="shineColorClass(Number(item.shine.colorId))" aria-hidden="true" />
+                {{ item.shine.colorName }}·{{ item.shine.tierName }}
+              </span>
+              <span class="bag-shine-score">成色值 {{ item.shine.score }}</span>
+            </div>
             <div class="bag-item__meta">
               <span class="bag-type" :class="`bag-type--${categoryOf(item)}`">{{ SHORT[categoryOf(item)] }}</span>
               <span v-if="item.giantCub" class="is-giant">巨大</span>
@@ -462,6 +480,62 @@ watch(currentAccountId, () => {
 .bag-item__meta .is-giant {
   color: #b07a0c;
   font-weight: var(--fw-650);
+}
+
+.bag-item__shine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 8px;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.bag-shine-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-ink);
+  font-weight: var(--fw-600);
+}
+
+.bag-shine-score {
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bag-shine-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 999px;
+}
+
+.shine-dot--gold {
+  background: #f59e0b;
+}
+
+.shine-dot--purple {
+  background: #a855f7;
+}
+
+.shine-dot--blue {
+  background: #0ea5e9;
+}
+
+.shine-dot--white {
+  background: #f3f4f6;
+  border: 1px solid rgba(100, 116, 139, 0.5);
+}
+
+.shine-dot--black {
+  background: #1f2937;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+}
+
+.shine-dot--default {
+  background: var(--ui-subtle);
 }
 
 .bag-item__meta .is-locked {

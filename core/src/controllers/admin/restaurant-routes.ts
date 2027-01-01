@@ -2,7 +2,8 @@ import type { Application, Request, Response } from 'express';
 import type { AdminContext } from './context';
 export {};
 
-const { getAccId } = require('./middleware');
+const { getAccId, panelActorId } = require('./middleware');
+const decorHub = require('../../services/restaurant/decor-hub');
 
 const ERROR_MESSAGES: Record<string, string> = {
     RESTAURANT_LOCKED: '餐厅尚未解锁，请先在游戏中开启餐厅',
@@ -50,6 +51,63 @@ export function mountRestaurantRoutes(app: Application, ctx: AdminContext): void
     )));
     app.post('/api/restaurant/events/claim', withAccount((accountId: string) => (
         ctx.provider.claimRestaurantEvents(accountId)
+    )));
+
+    // 装修方案 / 装修广场（管理员与普通用户平等访问，按 ownerId + accountId 严格隔离）
+    const withHub = (handler: (ownerId: string, accountId: string, req: Request) => Promise<any> | any) => async (req: Request, res: Response) => {
+        const accountId = getAccId(ctx, req);
+        if (!accountId) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        try {
+            const data = await handler(panelActorId(req), accountId, req);
+            return res.json({ ok: true, data });
+        } catch (error: any) {
+            const result = friendlyError(error);
+            return res.json({ ok: false, error: result.message, errorMessage: result.message, errorCode: result.code });
+        }
+    };
+
+    app.get('/api/restaurant/decor-hub/state', withHub((ownerId, accountId) => (
+        decorHub.getDecorHubState(ownerId, accountId)
+    )));
+    app.post('/api/restaurant/decor-hub/select', withHub((ownerId, accountId, req) => (
+        decorHub.selectLocalScheme(ownerId, accountId, req.body?.type === 'curated' ? 'curated' : 'mine', String(req.body?.id || 'mine'))
+    )));
+    app.post('/api/restaurant/decor-hub/my-scheme', withHub((ownerId, accountId, req) => (
+        decorHub.savePersonalScheme(ownerId, accountId, req.body?.payload, req.body?.title, String(req.body?.originPlazaHash || ''))
+    )));
+    app.post('/api/restaurant/decor-hub/personal-schemes', withHub((ownerId, accountId, req) => (
+        decorHub.saveCustomPersonalScheme(ownerId, accountId, req.body || {})
+    )));
+    app.delete('/api/restaurant/decor-hub/personal-schemes/:id', withHub((ownerId, accountId, req) => (
+        decorHub.removeCustomPersonalScheme(ownerId, accountId, String(req.params.id || ''))
+    )));
+    app.get('/api/restaurant/decor-hub/plaza', withHub((ownerId, _accountId, req) => {
+        const query: Record<string, string> = {};
+        for (const [k, v] of Object.entries(req.query || {})) {
+            if (v !== undefined && v !== null) query[k] = String(v);
+        }
+        return decorHub.browsePlaza(ownerId, query);
+    }));
+    app.get('/api/restaurant/decor-hub/plaza/:id', withHub((ownerId, _accountId, req) => (
+        decorHub.getPlazaItemDetail(ownerId, String(req.params.id || ''))
+    )));
+    app.post('/api/restaurant/decor-hub/plaza', withHub((ownerId, accountId, req) => (
+        decorHub.publishToPlaza(ownerId, accountId, req.body || {})
+    )));
+    app.put('/api/restaurant/decor-hub/plaza/:id', withHub((ownerId, accountId, req) => (
+        decorHub.revisePlazaSubmission(ownerId, accountId, String(req.params.id || ''), req.body || {})
+    )));
+    app.delete('/api/restaurant/decor-hub/plaza/:id', withHub((ownerId, _accountId, req) => (
+        decorHub.withdrawPlazaSubmission(ownerId, String(req.params.id || ''))
+    )));
+    app.post('/api/restaurant/decor-hub/plaza/:id/favorite', withHub((ownerId, _accountId, req) => (
+        decorHub.togglePlazaFavorite(ownerId, String(req.params.id || ''), req.body?.summary)
+    )));
+    app.post('/api/restaurant/decor-hub/plaza/:id/use', withHub((ownerId, accountId, req) => (
+        decorHub.usePlazaScheme(ownerId, accountId, String(req.params.id || ''))
+    )));
+    app.post('/api/restaurant/decor-hub/plaza/:id/report', withHub((ownerId, _accountId, req) => (
+        decorHub.reportPlazaScheme(ownerId, String(req.params.id || ''), String(req.body?.reason || ''))
     )));
 }
 

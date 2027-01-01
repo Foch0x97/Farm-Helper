@@ -57,6 +57,8 @@ module.exports = {
 
     getLoginSettings: globalConfig.getLoginSettings,
     setLoginSettings: globalConfig.setLoginSettings,
+    getFriendProtection: globalConfig.getFriendProtection,
+    setFriendProtection: globalConfig.setFriendProtection,
     // Global config
     getUI: globalConfig.getUI,
     setUITheme: globalConfig.setUITheme,

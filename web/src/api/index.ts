@@ -81,13 +81,15 @@ api.interceptors.response.use((response) => {
 
   const toast = useToastStore()
   const appUpdate = useAppUpdateStore()
-  const isLoginRequest = String(error.config?.url || '').includes('/api/login')
+  const reqUrl = String(error.config?.url || '')
+  const isLoginRequest = reqUrl.includes('/api/login')
+  const isDecorHubRequest = reqUrl.includes('/api/restaurant/decor-hub/')
   const transient = isTransientNetworkError(error)
   if (error.response && Number(error.response.status) < 500)
     appUpdate.notifyBackendReachable()
-  if (transient && !isLoginRequest)
+  if (transient && !isLoginRequest && !isDecorHubRequest)
     appUpdate.notifyBackendUnavailable()
-  const suppressTransientToast = transient && !isLoginRequest && appUpdate.reconnecting
+  const suppressTransientToast = transient && !isLoginRequest && (appUpdate.reconnecting || isDecorHubRequest)
 
   const normalizedMessage = getApiErrorMessage(error, '')
   if (normalizedMessage) {

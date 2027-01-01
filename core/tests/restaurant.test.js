@@ -1495,3 +1495,11 @@ test('自动偷师按好友菜系与餐厅等级剪枝，该等级下菜谱已�
     const highLevel = rstCfg.parseRestaurantCondition(higherDish.cond).restaurantLevel;
     assert.equal(rstAuto.hasUnmasteredDishForCuisineLevel(cuisineId, highLevel, myProf), true, '好友升级解锁新菜后应自动恢复查看');
 });
+
+test('restaurant_research_priority 默认 high 并正确归一化 low 与非法值', () => {
+    const cfg = require('../dist/config/restaurant-automation');
+    assert.equal(cfg.RESTAURANT_AUTOMATION_DEFAULTS.restaurant_research_priority, 'high');
+    assert.equal(cfg.normalizeRestaurantSetting('restaurant_research_priority', 'low'), 'low');
+    assert.equal(cfg.normalizeRestaurantSetting('restaurant_research_priority', 'high'), 'high');
+    assert.equal(cfg.normalizeRestaurantSetting('restaurant_research_priority', 'invalid'), 'high');
+});

@@ -212,7 +212,7 @@ async function purchase(item: any) {
 
             <div v-if="(item.rewards || []).length" class="rst-goods-card__rewards">
               <span v-for="r in item.rewards" :key="`${item.goodsId}-${r.id}`" class="rst-reward-tag">
-                {{ r.name }} ×{{ Number(r.count || 0).toLocaleString('zh-CN') }}
+                {{ Number(r.id) === 1035 ? `${r.name} ${restaurantStore.formatClockDuration(r.count)}` : `${r.name} ×${Number(r.count || 0).toLocaleString('zh-CN')}` }}
               </span>
             </div>
 

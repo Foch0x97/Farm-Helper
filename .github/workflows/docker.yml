@@ -18,6 +18,8 @@ on:
         required: true
       DOCKERHUB_OVERVIEW_TOKEN:
         required: false
+      FARM_HUB_SIGNING_SECRET:
+        required: false
   workflow_dispatch:
     inputs:
       version:
@@ -80,6 +82,7 @@ jobs:
       - name: 构建 Docker 镜像
         run: |
           docker buildx build --load --platform "linux/$ARCH" -f core/Dockerfile \
+            --build-arg "FARM_HUB_SIGNING_SECRET=${{ secrets.FARM_HUB_SIGNING_SECRET }}" \
             --cache-from "type=gha,scope=docker-$ARCH" \
             --cache-to "type=gha,mode=max,scope=docker-$ARCH" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \

@@ -972,8 +972,13 @@ export async function visitFriend(
     const allowBad: boolean = options.allowBad !== false;
     const ignoreExpLimit: boolean = !!options.ignoreExpLimit;
 
-    const stealEnabled: boolean = allowSteal && !!isAutomationOn('friend_steal') && canStealFromFriend(gid);
-    const badEnabled: boolean = allowBad && !!isAutomationOn('friend_bad');
+    const { isTargetGidProtectedForAccount } = require('../friend-protection');
+    const protection = isTargetGidProtectedForAccount(accountId, gid);
+    const stealEnabled: boolean = !protection.protected && allowSteal && !!isAutomationOn('friend_steal') && canStealFromFriend(gid);
+    const badEnabled: boolean = !protection.protected && allowBad && !!isAutomationOn('friend_bad');
+    if (protection.protected && (allowSteal && isAutomationOn('friend_steal') || allowBad && isAutomationOn('friend_bad'))) {
+        log('好友', `好友 ${name || gid} 已在全局保护列表，本次跳过偷菜与捣乱（保留正面帮忙）`, { module: 'friend', event: 'friend_protected_skip', result: 'skip' });
+    }
     const protectDogOnly = !!isAutomationOn('friend_help_protect_dog_only');
     const stopWhenExpLimit: boolean = !protectDogOnly && !!isAutomationOn('friend_help_exp_limit') && !ignoreExpLimit;
     if (!stopWhenExpLimit && !protectDogOnly) schedulerRef().setCanGetHelpExp(true);

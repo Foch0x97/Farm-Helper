@@ -822,7 +822,8 @@ async function autoResearch(restaurant: any, delayMs = 0): Promise<string> {
     const level = toNum(restaurant?.profile?.level);
     const decorLevel = toNum(restaurant?.score?.decor_level);
 
-    // 筛选当前可研发菜谱并按最高等级 → 售价 → 经验 → dishId 降序优先研发
+    // 筛选当前可研发菜谱，支持按高等级优先（默认）或低等级优先（低成本快研）排序
+    const researchPriority = getAutomation()?.restaurant_research_priority === 'low' ? 'low' : 'high';
     const researchQueue = recipes
         .filter((row: any) => toNum(row?.recipe_state) === 1)
         .map((row: any) => {
@@ -846,12 +847,11 @@ async function autoResearch(restaurant: any, delayMs = 0): Promise<string> {
             };
         })
         .filter(Boolean)
-        .sort((a: any, b: any) =>
-            b.requiredLevel - a.requiredLevel
-            || b.sellPrice - a.sellPrice
-            || b.exp - a.exp
-            || b.dishId - a.dishId,
-        ) as Array<{ row: any; dishId: number; dish: any; cost: number; requiredLevel: number; sellPrice: number; exp: number }>;
+        .sort((a: any, b: any) => (
+            researchPriority === 'low'
+                ? (a.requiredLevel - b.requiredLevel || a.cost - b.cost || a.dishId - b.dishId)
+                : (b.requiredLevel - a.requiredLevel || b.sellPrice - a.sellPrice || b.exp - a.exp || b.dishId - a.dishId)
+        )) as Array<{ row: any; dishId: number; dish: any; cost: number; requiredLevel: number; sellPrice: number; exp: number }>;
 
     for (const item of researchQueue) {
         const { row, dishId, dish, cost } = item;
@@ -2730,14 +2730,14 @@ function conditionMet(cond: string | undefined, level: number, decorLevel: numbe
         && (!parsed.decorLevel || decorLevel >= parsed.decorLevel);
 }
 
-async function autoSkin(delayMs = 0): Promise<number> {
+async function autoSkin(delayMs = 0, strategy: 'score' | 'set_first' = 'score'): Promise<number> {
     if (isFeatureBlocked('build')) return 0;
     try {
         await waitOwnDelay(delayMs);
-        const result = await execute('autoEquipBestSkins');
+        const result = await execute('autoEquipBestSkins', { strategy });
         const count = toNum(result?.updatedCount);
         if (count > 0) {
-            log('餐厅', `自动装备最高分家具皮肤 ×${count}（+${toNum(result?.scoreGain)} 装修分）`, { module: 'restaurant', event: 'restaurant_skin', result: 'ok' });
+            log('餐厅', `自动装备${strategy === 'set_first' ? '同主题套装优先' : '最高分'}家具皮肤 ×${count}（+${toNum(result?.scoreGain)} 装修分）`, { module: 'restaurant', event: 'restaurant_skin', result: 'ok' });
         }
         return count;
     } catch (error) {
@@ -2746,14 +2746,16 @@ async function autoSkin(delayMs = 0): Promise<number> {
     }
 }
 
-async function autoBuild(restaurant: any, delayMs = 0): Promise<number> {
+async function autoBuild(restaurant: any, delayMs = 0, autoCfg: any = {}): Promise<number> {
     if (isFeatureBlocked('build')) return 0;
     if (!isFeatureBlocked('place_tables')) {
         try {
             await waitOwnDelay(delayMs);
-            const placed = await execute('autoPlaceTables');
+            const includeDecor = autoCfg?.restaurant_auto_place_decor === true;
+            const replaceLowDecor = autoCfg?.restaurant_auto_replace_low_decor === true;
+            const placed = await execute('autoPlaceTables', { includeDecor, replaceLowDecor });
             if (toNum(placed?.placedCount) > 0) {
-                log('餐厅', `自动摆放空闲功能家具 ×${toNum(placed.placedCount)}`, { module: 'restaurant', event: 'restaurant_build', result: 'ok' });
+                log('餐厅', `按当前方案自动摆放空闲${includeDecor ? '家具与装饰' : '功能家具'} ×${toNum(placed.placedCount)}`, { module: 'restaurant', event: 'restaurant_build', result: 'ok' });
                 return toNum(placed.placedCount);
             }
             // 无空闲家具或无合法摆放格时冷却 60 分钟，避免每轮巡查反复试探 10 次 PreviewSaveLayout
@@ -3140,11 +3142,12 @@ async function run(): Promise<void> {
                 if (enabled('restaurant_auto_share')) {
                     try { const n = await mall.claimRestaurantShareGift(); if (n) actions.push(`分享礼包${n}`); } catch (error) { noteError('分享礼包', error); }
                 }
-                if (!quietNonSpending && enabled('restaurant_auto_build')) {
-                    try { const n = await autoBuild(restaurant, ownDelayMs); if (n) actions.push(`装修推进${n}`); } catch (error) { noteError('自动装修', error); }
+                if (!quietNonSpending && (enabled('restaurant_auto_build') || enabled('restaurant_auto_place_decor'))) {
+                    try { const n = await autoBuild(restaurant, ownDelayMs, auto); if (n) actions.push(`装修推进${n}`); } catch (error) { noteError('自动装修', error); }
                 }
                 if (!quietNonSpending && enabled('restaurant_auto_skin')) {
-                    try { const n = await autoSkin(ownDelayMs); if (n) actions.push(`装备皮肤${n}`); } catch (error) { noteError('自动皮肤', error); }
+                    const skinStrat = auto?.restaurant_skin_strategy === 'set_first' ? 'set_first' : 'score';
+                    try { const n = await autoSkin(ownDelayMs, skinStrat); if (n) actions.push(`装备皮肤${n}`); } catch (error) { noteError('自动皮肤', error); }
                 }
             }
 

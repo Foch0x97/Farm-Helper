@@ -149,6 +149,9 @@ test('餐厅商店、详情页自动领奖开关、统一标签顺序与秒级�
 
   assert.match(rstSettings, /'restaurant_auto_speed_research'/)
   assert.match(rstSettings, /'restaurant_auto_trust_check'/)
-  assert.match(rstBuild, /房间布置<span class="rst-beta-badge">Beta<\/span>/)
-  assert.match(read('src/components/restaurant/RestaurantRoomEditor.vue'), /可视化房间布置[\s\S]*Beta/)
+  assert.match(rstBuild, /房间布置/)
+  assert.doesNotMatch(rstBuild, /rst-beta-badge/)
+  const roomEditorSrc = read('src/components/restaurant/RestaurantRoomEditor.vue')
+  assert.match(roomEditorSrc, /可视化房间布置/)
+  assert.doesNotMatch(roomEditorSrc, /room-beta-badge/)
 })

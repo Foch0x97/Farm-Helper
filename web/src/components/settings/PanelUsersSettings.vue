@@ -7,6 +7,7 @@ import AnnouncementEditor from '@/components/settings/AnnouncementEditor.vue'
 import PanelAuditSettings from '@/components/settings/PanelAuditSettings.vue'
 import PanelFreeVoucherSettings from '@/components/settings/PanelFreeVoucherSettings.vue'
 import PanelVoucherSettings from '@/components/settings/PanelVoucherSettings.vue'
+import ProtectedGidsSettings from '@/components/settings/ProtectedGidsSettings.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseDateTimeInput from '@/components/ui/BaseDateTimeInput.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
@@ -370,6 +371,7 @@ onMounted(loadUsers)
     <AnnouncementEditor v-model:show="showAnnouncementModal" />
     <PanelVoucherSettings />
     <PanelFreeVoucherSettings />
+    <ProtectedGidsSettings />
     <PanelAuditSettings :users="users" />
     <ConfirmModal
       :show="confirmDisable" title="停用选中的用户"

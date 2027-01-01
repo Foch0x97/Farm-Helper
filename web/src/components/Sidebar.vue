@@ -580,7 +580,6 @@ async function copyToken() {
               <span>批量操作</span>
             </NButton>
             <router-link
-              v-if="userStore.userInfo?.role !== 'user'"
               :to="{ name: settingsRouteName, query: { tab: 'account' } }"
               class="account-dropdown-action"
               @click="showAccountDropdown = false"

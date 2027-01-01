@@ -507,7 +507,9 @@ async function evictLearner(learner: any) {
                   <div class="rst-bar__fill" :style="{ width: `${studyProficiencyProgress(friend.activeStudy)}%` }" />
                 </div>
                 <div class="rst-friend-study__foot">
-                  <span class="rst-muted min-w-0 truncate">偷师：{{ dishMeta(friend.activeStudy.dish_id).name }}</span>
+                  <span class="rst-muted min-w-0 truncate">
+                    偷师：{{ dishMeta(friend.activeStudy.dish_id).name }}<template v-if="dishBriefTag(friend.activeStudy.dish_id)"> · {{ dishBriefTag(friend.activeStudy.dish_id) }}</template>
+                  </span>
                   <BaseButton
                     variant="primary"
                     size="sm"

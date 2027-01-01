@@ -370,8 +370,9 @@ const claimableWageIds = computed(() =>
             <h3>在职员工</h3>
             <p class="rst-muted">
               <template v-if="quotas.length">
-                <span v-for="(q, idx) in quotas" :key="q.job">
-                  {{ idx > 0 ? ' · ' : '' }}{{ jobName(q.job) }}上限 {{ q.max }}
+                总上限 {{ maxStaffs }} 人
+                <span v-for="q in quotas" :key="q.job">
+                  · {{ jobName(q.job) }} {{ Number(q.max) > 0 ? `${q.count}/${q.max}` : `${q.count} 人` }}
                 </span>
               </template>
               <template v-else>

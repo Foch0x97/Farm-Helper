@@ -318,7 +318,7 @@ onBeforeUnmount(() => {
         {{ status }}
       </p>
     </div>
-    <details v-if="!renewalNoticeId" class="wechat-reconnect-settings" :open="!!accountId && !!state?.available">
+    <details v-if="!renewalNoticeId" class="wechat-reconnect-settings">
       <summary class="cursor-pointer py-2 text-sm">
         自动重连设置
       </summary>

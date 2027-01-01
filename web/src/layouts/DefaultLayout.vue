@@ -6,6 +6,7 @@ import { useRoute } from 'vue-router'
 import MobileBottomNav from '@/components/MobileBottomNav.vue'
 import NotificationCenter from '@/components/NotificationCenter.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import RestaurantWorkshopPromoModal from '@/components/restaurant/RestaurantWorkshopPromoModal.vue'
 import PanelVoucherRedeem from '@/components/settings/PanelVoucherRedeem.vue'
 import Sidebar from '@/components/Sidebar.vue'
 import { useAppStore } from '@/stores/app'
@@ -14,9 +15,15 @@ import { useUserStore } from '@/stores/user'
 const appStore = useAppStore()
 const userStore = useUserStore()
 const isDesktop = useMediaQuery('(min-width: 1024px)')
+const isRoomDesktop = useMediaQuery('(min-width: 1101px)')
 const route = useRoute()
 const { sidebarOpen, activityDetailOpen } = storeToRefs(appStore)
 const isOrdinaryUser = computed(() => userStore.userInfo?.role === 'user')
+const roomFill = computed(() =>
+  isRoomDesktop.value
+  && String(route.name || '') === 'restaurant-decor'
+  && (!route.query.tab || String(route.query.tab) === 'room'),
+)
 const DemoPreviewBanner = __DEMO_MODE__
   ? defineAsyncComponent(() => import('@/demo/DemoPreviewBanner.vue'))
   : null
@@ -87,8 +94,15 @@ useResizeObserver(scrollEl, measureHeader)
           tabindex="-1"
           class="page-scroll custom-scrollbar flex flex-1 flex-col"
           :class="[
-            route.meta.fullBleed ? 'overflow-hidden !p-0' : 'overflow-y-auto',
-            { 'page-scroll--fill': activityDetail },
+            route.meta.fullBleed
+              ? 'overflow-hidden !p-0'
+              : roomFill
+                ? 'overflow-hidden'
+                : 'overflow-y-auto',
+            {
+              'page-scroll--fill': activityDetail,
+              'page-scroll--room-fill': roomFill,
+            },
           ]"
           @scroll.passive="onPageScroll"
         >
@@ -110,6 +124,7 @@ useResizeObserver(scrollEl, measureHeader)
 
     <MobileBottomNav v-if="!route.meta.fullBleed" :inert="sidebarOpen && !isDesktop" />
     <NotificationCenter />
+    <RestaurantWorkshopPromoModal />
     <PanelVoucherRedeem v-if="isOrdinaryUser" v-model="appStore.voucherRedeemOpen" />
   </div>
 </template>
@@ -262,6 +277,17 @@ useResizeObserver(scrollEl, measureHeader)
 .page-scroll--fill :deep(.activity-shell) {
   flex: 1 1 auto;
   min-height: 0;
+}
+
+/* 房间布置桌面端：保留通用页头与页签，禁用外层滚动并撑满剩余视口高度。 */
+.page-scroll--room-fill {
+  overflow: hidden;
+}
+
+.page-scroll--room-fill > .page-view {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
 }
 
 @media (min-width: 1024px) {

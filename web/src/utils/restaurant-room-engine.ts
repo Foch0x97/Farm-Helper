@@ -49,8 +49,8 @@ export interface GridMetrics {
   wallH: number
 }
 
-export const STAGE_W = 1000
-export const STAGE_H = 680
+export const STAGE_W = 920
+export const STAGE_H = 560
 export const MIN_FLOOR_COORD = 3
 
 export const FLOOR_BASE_ID = 18040001
@@ -291,6 +291,28 @@ export function countFloorCoverCells(covers: any[]): number {
   return maxCount
 }
 
+export function resolveRoomDimensions(
+  expansion: { x?: number | string, y?: number | string, x_size?: number | string, y_size?: number | string } | null | undefined,
+  covers: any[] = [],
+): { width: number, height: number } {
+  const expX = Math.round(Number(expansion?.x ?? expansion?.x_size) || 0)
+  const expY = Math.round(Number(expansion?.y ?? expansion?.y_size) || 0)
+  const floorCount = countFloorCoverCells(covers)
+
+  if (expX > 0 && expX <= 10 && expY > 0 && expY <= 10) {
+    return { width: 12 + expX, height: 12 + expY }
+  }
+  if (expX >= 14 && expY >= 14) {
+    if (floorCount > 0 && floorCount === expX * expY)
+      return { width: expX, height: expY }
+    return { width: expX - MIN_FLOOR_COORD + 1, height: expY - MIN_FLOOR_COORD + 1 }
+  }
+  if (expX >= 12 && expY >= 12) {
+    return { width: expX, height: expY }
+  }
+  return { width: 12, height: 12 }
+}
+
 export function computeGridMetrics(
   expansion: { x?: number | string, y?: number | string, x_size?: number | string, y_size?: number | string } | null | undefined,
   covers: any[],
@@ -298,32 +320,9 @@ export function computeGridMetrics(
   cfgMap: Map<number, any>,
   catalogFurniture?: Map<number, { type?: string, w?: number, h?: number }>,
 ): GridMetrics {
-  const expX = Math.round(Number(expansion?.x ?? expansion?.x_size) || 0)
-  const expY = Math.round(Number(expansion?.y ?? expansion?.y_size) || 0)
-  const floorCount = countFloorCoverCells(covers)
-
-  let maxX: number
-  let maxY: number
-  if (expX > 0 && expX <= 10 && expY > 0 && expY <= 10) {
-    // 扩建次数口径（0..10）→ 初始 12×12（坐标 3..14）+ 扩建格数
-    maxX = 14 + expX
-    maxY = 14 + expY
-  }
-  else if (expX >= 10 && expY >= 10) {
-    // 若地板总格数恰好等于 expX * expY，说明 expansion 为室内格数（如 12×12=144 → 3..14）
-    if (floorCount > 0 && floorCount === expX * expY) {
-      maxX = MIN_FLOOR_COORD + expX - 1
-      maxY = MIN_FLOOR_COORD + expY - 1
-    }
-    else {
-      maxX = expX
-      maxY = expY
-    }
-  }
-  else {
-    maxX = 14
-    maxY = 14
-  }
+  const dims = resolveRoomDimensions(expansion, covers)
+  let maxX = MIN_FLOOR_COORD + dims.width - 1
+  let maxY = MIN_FLOOR_COORD + dims.height - 1
 
   for (const p of placedFurnitures || []) {
     const px = Number(p?.placement?.position_x ?? p?.x ?? 0)
@@ -343,12 +342,12 @@ export function computeGridMetrics(
   const roomCols = cols - MIN_FLOOR_COORD + 1
   const roomRows = rows - MIN_FLOOR_COORD + 1
   const sumSpan = roomCols + roomRows
-  const tw = Math.min(32, 860 / sumSpan, 560 / (sumSpan / 2 + 102 / 32))
+  const tw = Math.min(34, (STAGE_W - 28) / sumSpan, (STAGE_H - 18) / (sumSpan / 2 + 102 / 32))
   const th = tw / 2
   const wallH = (102 / 32) * tw
   const mid = (2 * MIN_FLOOR_COORD + cols + rows) / 2
   const cx = STAGE_W / 2 - ((cols - rows) / 2) * tw
-  const cy = STAGE_H / 2 + wallH / 2 + 6
+  const cy = STAGE_H / 2 + wallH / 2
   return { cols, rows, roomCols, roomRows, mid, cx, cy, tw, th, wallH }
 }
 
@@ -497,13 +496,167 @@ export function rotateItemPosition(
 
   const idx = dirs.indexOf(pos.direction)
   const nextDir = dirs[(idx + 1) % dirs.length] ?? dirs[0] ?? 1
-  const fp = footprintForSpec(spec, nextDir)
   const zb = zoneBounds(pos.zoneId, grid)
+
+  // 桌椅以桌面 tableCell 为圆心旋转（椅子绕桌子 4 方向摆动）
+  if (spec.typeCode === 1) {
+    const { table } = tableAndChairCells(pos)
+    const rotated = rotateTableAroundCenter(pos.x, pos.y, pos.direction, nextDir)
+    const fp = footprintForSpec(spec, nextDir)
+    const safeX = clamp(rotated.x, zb.minX, Math.max(zb.minX, zb.maxX - fp.w + 1))
+    const safeY = clamp(rotated.y, zb.minY, Math.max(zb.minY, zb.maxY - fp.h + 1))
+    void table
+    return {
+      zoneId: pos.zoneId,
+      x: safeX,
+      y: safeY,
+      direction: nextDir,
+    }
+  }
+
+  const fp = footprintForSpec(spec, nextDir)
   return {
     zoneId: pos.zoneId,
     x: clamp(pos.x, zb.minX, Math.max(zb.minX, zb.maxX - fp.w + 1)),
     y: clamp(pos.y, zb.minY, Math.max(zb.minY, zb.maxY - fp.h + 1)),
     direction: nextDir,
+  }
+}
+
+export function tableAndChairCells(item: { x: number, y: number, direction: number }): {
+  table: { x: number, y: number }
+  chair: { x: number, y: number }
+} {
+  const d = Number(item.direction || 2)
+  if (d === 1)
+    return { table: { x: item.x, y: item.y }, chair: { x: item.x, y: item.y + 1 } }
+  if (d === 2)
+    return { table: { x: item.x + 1, y: item.y }, chair: { x: item.x, y: item.y } }
+  if (d === 3)
+    return { table: { x: item.x, y: item.y + 1 }, chair: { x: item.x, y: item.y } }
+  return { table: { x: item.x, y: item.y }, chair: { x: item.x + 1, y: item.y } }
+}
+
+export function rotateTableAroundCenter(
+  x: number,
+  y: number,
+  currentDir: number,
+  nextDir: number,
+): { x: number, y: number, direction: number } {
+  const { table } = tableAndChairCells({ x, y, direction: currentDir })
+  const d = ((Math.round(nextDir) - 1 + 4) % 4) + 1
+  if (d === 1)
+    return { x: table.x, y: table.y, direction: 1 }
+  if (d === 2)
+    return { x: table.x - 1, y: table.y, direction: 2 }
+  if (d === 3)
+    return { x: table.x, y: table.y - 1, direction: 3 }
+  return { x: table.x, y: table.y, direction: 4 }
+}
+
+export interface RoomPathingReport {
+  ok: boolean
+  doorBlocked: boolean
+  pickupBlocked: boolean
+  unreachableTables: Array<{ key: string, x: number, y: number, tableCell: { x: number, y: number }, chairCell: { x: number, y: number }, reason: 'guest' | 'waiter' | 'both' }>
+  avgWaiterSteps: number
+  guestCells: Set<string>
+  waiterCells: Set<string>
+}
+
+export function validateRoomPathing(
+  items: RoomItem[],
+  grid: Pick<GridMetrics, 'cols' | 'rows'>,
+  cfgMap: Map<number, any>,
+  catalogFurniture?: Map<number, { type?: string, w?: number, h?: number }>,
+): RoomPathingReport {
+  const solid = new Set<string>()
+  const tables: RoomItem[] = []
+  for (const it of items) {
+    if (it.removed)
+      continue
+    const spec = resolveFurnitureSpec(it.itemId, cfgMap, catalogFurniture)
+    if ([1, 2, 3, 7, 9].includes(spec.typeCode)) {
+      const fp = footprintForSpec(spec, it.direction)
+      for (let dx = 0; dx < fp.w; dx++) {
+        for (let dy = 0; dy < fp.h; dy++)
+          solid.add(`${it.x + dx},${it.y + dy}`)
+      }
+    }
+    if (spec.typeCode === 1)
+      tables.push(it)
+  }
+  const doorBlocked = solid.has('8,3')
+  const pickupBlocked = solid.has('7,4')
+  for (let y = MIN_FLOOR_COORD; y <= grid.rows; y++)
+    solid.add(`6,${y}`)
+  solid.delete('8,2')
+  solid.delete('9,2')
+
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const
+  const bfs = (start: { x: number, y: number }) => {
+    const dist = new Map<string, number>()
+    const sk = `${start.x},${start.y}`
+    if (solid.has(sk))
+      return dist
+    dist.set(sk, 0)
+    const q: Array<{ x: number, y: number, d: number }> = [{ x: start.x, y: start.y, d: 0 }]
+    for (let i = 0; i < q.length; i++) {
+      const cur = q[i]!
+      for (const [dx, dy] of dirs) {
+        const nx = cur.x + dx
+        const ny = cur.y + dy
+        if (nx < 7 || nx > grid.cols || ny < MIN_FLOOR_COORD || ny > grid.rows)
+          continue
+        const k = `${nx},${ny}`
+        if (dist.has(k) || solid.has(k))
+          continue
+        dist.set(k, cur.d + 1)
+        q.push({ x: nx, y: ny, d: cur.d + 1 })
+      }
+    }
+    return dist
+  }
+
+  const gDist = bfs({ x: 8, y: 3 })
+  const wDist = bfs({ x: 7, y: 4 })
+  const unreachableTables: RoomPathingReport['unreachableTables'] = []
+  let stepSum = 0
+  let stepCount = 0
+
+  for (const tbl of tables) {
+    const { table, chair } = tableAndChairCells(tbl)
+    const gOk = dirs.some(([dx, dy]) => gDist.has(`${chair.x + dx},${chair.y + dy}`))
+    let bestW: number | null = null
+    for (const [dx, dy] of dirs) {
+      const d = wDist.get(`${table.x + dx},${table.y + dy}`)
+      if (d !== undefined && (bestW === null || d < bestW))
+        bestW = d
+    }
+    if (bestW !== null) {
+      stepSum += bestW
+      stepCount++
+    }
+    if (!gOk || bestW === null) {
+      unreachableTables.push({
+        key: tbl.key,
+        x: tbl.x,
+        y: tbl.y,
+        tableCell: table,
+        chairCell: chair,
+        reason: !gOk && bestW === null ? 'both' : !gOk ? 'guest' : 'waiter',
+      })
+    }
+  }
+
+  return {
+    ok: !doorBlocked && !pickupBlocked && unreachableTables.length === 0,
+    doorBlocked,
+    pickupBlocked,
+    unreachableTables,
+    avgWaiterSteps: stepCount > 0 ? Math.round((stepSum / stepCount) * 100) / 100 : 0,
+    guestCells: new Set(gDist.keys()),
+    waiterCells: new Set(wDist.keys()),
   }
 }
 
@@ -600,10 +753,8 @@ export function computeSpriteMetrics(
   const depthZ = 40 + Math.round(((x + fp.w - 1) + (y + fp.h - 1)) * 4 + (x + fp.w - 1))
 
   if (spec.typeCode === 8) {
-    const isSmall2x1 = spec.w * spec.h === 2
-    const pxWidth = isSmall2x1
-      ? diamondW * 0.88 * (128 / 95)
-      : diamondW * 0.92 * (128 / 123)
+    // 严格贴合等距地毯占格边界（修复旧版本 18.6% 放大溢出）
+    const pxWidth = diamondW * 0.96
     return {
       leftPct: (center.x / STAGE_W) * 100,
       topPct: (center.y / STAGE_H) * 100,

@@ -204,6 +204,7 @@ export interface AutomationConfig {
   restaurant_allow_stock_loss?: boolean
   restaurant_shelf_slot_mode?: 'all' | 'single_best'
   restaurant_auto_research?: boolean
+  restaurant_research_priority?: 'high' | 'low'
   restaurant_auto_speed_research?: boolean
   restaurant_auto_study?: boolean
   restaurant_fast_study?: boolean

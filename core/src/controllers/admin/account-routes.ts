@@ -151,6 +151,35 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
+    // 管理员专属：全局受保护 GID 硬限制（严禁加入普通用户白名单）
+    app.get('/api/settings/protected-gids', (req: Request, res: Response) => {
+        try {
+            if ((req as any).panelUser) {
+                return res.status(403).json({ ok: false, error: '仅管理员可查看或修改全局好友保护' });
+            }
+            return res.json({ ok: true, data: store.getFriendProtection() });
+        } catch (e: any) {
+            return handleApiError(res, e);
+        }
+    });
+
+    app.post('/api/settings/protected-gids', (req: Request, res: Response) => {
+        try {
+            if ((req as any).panelUser) {
+                return res.status(403).json({ ok: false, error: '仅管理员可查看或修改全局好友保护' });
+            }
+            const body = (req.body && typeof req.body === 'object') ? req.body : {};
+            const data = store.setFriendProtection({
+                ...(body.protectedGids !== undefined ? { protectedGids: body.protectedGids } : {}),
+                ...(body.exemptAdminAccounts !== undefined ? { exemptAdminAccounts: body.exemptAdminAccounts === true } : {}),
+                ...(body.exemptHarvestLinked !== undefined ? { exemptHarvestLinked: body.exemptHarvestLinked === true } : {}),
+            });
+            return res.json({ ok: true, data });
+        } catch (e: any) {
+            return handleApiError(res, e);
+        }
+    });
+
     // API: 更新账号备注（兼容旧接口）
     app.post('/api/account/remark', (req: Request, res: Response) => {
         try {

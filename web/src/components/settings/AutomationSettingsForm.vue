@@ -2035,7 +2035,7 @@ function onRailKeydown(event: KeyboardEvent, index: number) {
   }
 }
 
-@media (min-width: 1600px) {
+@media (min-width: 1200px) {
   .auto-grid-3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

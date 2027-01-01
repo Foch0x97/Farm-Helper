@@ -1688,7 +1688,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="settings-page page-stack">
     <div class="settings-content">
-      <PageTabs v-if="configuration || canManageUsers" :value="activeTab" @update:value="setActiveTab">
+      <PageTabs :value="activeTab" @update:value="setActiveTab">
         <NTab v-for="tab in tabs" :key="tab.key" :name="tab.key">
           <span class="inline-flex items-center gap-2">
             <span :class="tab.icon" aria-hidden="true" />
@@ -1697,7 +1697,7 @@ onBeforeUnmount(() => {
         </NTab>
       </PageTabs>
 
-      <div v-if="!configuration && !canManageUsers" class="settings-body personal-settings space-y-4">
+      <div v-if="!configuration && !canManageUsers && activeTab === 'personal'" class="settings-body personal-settings space-y-4">
         <NotificationSettingsPanel />
         <AccountSecurityPanel />
         <RuntimeEnvironmentSettings />
@@ -1707,7 +1707,12 @@ onBeforeUnmount(() => {
         <div v-if="activeTab === 'account'" class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <span class="text-sm text-[var(--ui-muted)]">
-              共 {{ accounts.length }} 个游戏账号
+              <template v-if="!canManageUsers && Number(userStore.userInfo?.accountLimit || 0) > 0">
+                共 {{ accounts.length }} / {{ userStore.userInfo?.accountLimit }} 个游戏账号
+              </template>
+              <template v-else>
+                共 {{ accounts.length }} 个游戏账号
+              </template>
             </span>
             <div class="flex flex-wrap gap-2">
               <BaseButton

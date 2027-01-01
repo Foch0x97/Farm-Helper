@@ -170,6 +170,8 @@ function startAdminServer(dataProvider: any): void {
     ctx.server.once('close', closeWechatLogin);
     const stopUpdateMonitor = require('../../services/system-update').startSystemUpdateMonitor();
     ctx.server.once('close', stopUpdateMonitor);
+    const stopWorkshopWarmup = require('../../services/restaurant/decor-hub').scheduleStartupWarmup();
+    ctx.server.once('close', stopWorkshopWarmup);
 
     // Setup Socket.IO
     setupSocketIO(ctx);

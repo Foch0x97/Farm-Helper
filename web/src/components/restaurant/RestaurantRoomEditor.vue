@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { NButton } from 'naive-ui/es/button'
+import { NPopover } from 'naive-ui/es/popover'
+import { NTooltip } from 'naive-ui/es/tooltip'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
+import BaseModal from '@/components/ui/BaseModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useRestaurantStore } from '@/stores/restaurant'
 import {
@@ -30,7 +33,9 @@ import {
   rotateItemPosition,
   STAGE_H,
   STAGE_W,
+  tableAndChairCells,
   unprojectIso,
+  validateRoomPathing,
   WALL_BASE_ID,
   WALL_ZONES,
   wallDirectionForSpec,
@@ -63,18 +68,29 @@ const props = defineProps<{
   inventoryFurnitures: any[]
   ownedSkinIds: number[]
   furnitureConfigs: any[]
+  furnitureLevelNeeds?: any[]
   schemes?: any[]
   expansion?: { x?: number, y?: number, x_size?: number, y_size?: number } | null
+  decorScore?: { total_score?: number, decor_level?: number, next_decor_level_score?: number } | null
   busy?: boolean
   previewResult?: any
   initialSchemeId?: number | null
+  activeSchemeTitle?: string
+  activeSchemePayload?: { width: number, height: number, items: any[] } | null
+  showPublishNudge?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'preview', payload: { layoutId: number, change: any }): void
   (e: 'save', payload: { layoutId: number, change: any, name: string, allowDiamond?: boolean }): void
+  (e: 'upgrade-furniture', item: { instance_id: number, item_id: number, level: number }): void
   (e: 'clear-preview'): void
   (e: 'clear-initial-scheme'): void
+  (e: 'clear-doorway'): void
+  (e: 'open-schemes'): void
+  (e: 'save-as-scheme', payload: { width: number, height: number, items: any[] }): void
+  (e: 'publish-to-workshop'): void
+  (e: 'dismiss-publish-nudge'): void
 }>()
 
 const restaurantStore = useRestaurantStore()
@@ -243,6 +259,13 @@ const zoneOverlays = computed(() => {
   }
 })
 
+// ===== 浏览 / 编辑双态 =====
+const isEditing = ref(false)
+const exitConfirmOpen = ref(false)
+const exitAfterSave = ref(false)
+const browseTypeFilter = ref('全部')
+const browseKeyword = ref('')
+
 // ===== 本地编辑态 =====
 const localItems = ref<RoomItem[]>([])
 const pendingFloorCoverSkinId = ref<number>(0)
@@ -252,8 +275,11 @@ const trayTab = ref<'furniture' | 'skin'>('furniture')
 const trayTypeFilter = ref('全部')
 const trayKeyword = ref('')
 const showZoneGuide = ref(true)
+const hideFurnitureForRugs = ref(false)
+const selectAllSameTypeSkins = ref(true)
 const stageZoom = ref<100 | 125 | 150>(100)
 const statusTip = ref('')
+let previewDebounceTimer: number | null = null
 
 const pendingInventory = ref<{ itemId: number, instanceId: number, name: string, type: string, skinId: number, direction: number } | null>(null)
 const pendingSkin = ref<{ id: number, name: string, furnitureId: number, type: string, score: number, icon: string } | null>(null)
@@ -317,9 +343,165 @@ function resetFromServer() {
 }
 
 watch(computeServerSignature, (sig) => {
-  if (sig !== lastServerSig)
+  if (sig !== lastServerSig) {
     resetFromServer()
+    if (exitAfterSave.value) {
+      exitAfterSave.value = false
+      forceExitEditMode()
+    }
+  }
 }, { immediate: true })
+
+// ===== 浏览态设施属性与原地升级 =====
+function isLeveledFurniture(itemId: number): boolean {
+  const code = specOf(itemId).typeCode
+  return code === 1 || code === 2
+}
+
+function itemSkinMeta(item: RoomItem) {
+  if (!item.skinId)
+    return null
+  return restaurantStore.catalog?.skins.get(Number(item.skinId)) || null
+}
+
+function itemScoreValue(item: RoomItem): number {
+  const sk = itemSkinMeta(item)
+  if (sk && Number(sk.score) > 0)
+    return Number(sk.score)
+  return Number(restaurantStore.catalog?.furniture.get(item.itemId)?.score || 0)
+}
+
+function formatUpgradeCostText(raw?: string): string {
+  if (!raw)
+    return '无'
+  return String(raw)
+    .split(';')
+    .map((seg) => {
+      const [idStr, cntStr] = seg.split(':')
+      const id = Number(idStr || 0)
+      const cnt = Number(cntStr || 0)
+      if (!id || !cnt)
+        return ''
+      const name = restaurantStore.catalog?.currencies.get(id)?.name
+        || restaurantStore.catalog?.props.get(id)?.name
+        || `道具 #${id}`
+      return `${name}×${cnt.toLocaleString('zh-CN')}`
+    })
+    .filter(Boolean)
+    .join('、') || '无'
+}
+
+function nextUpgradeNeedFor(item: RoomItem) {
+  const curLv = Number(item.level || 1)
+  return (props.furnitureLevelNeeds || []).find(n => Number(n.item_id) === item.itemId && Number(n.level) === curLv + 1) || null
+}
+
+function upgradeTooltipFor(item: RoomItem): string {
+  const need = nextUpgradeNeedFor(item)
+  if (!need)
+    return '已达到当前最高等级或暂不支持升级'
+  const parts: string[] = []
+  if (need.cond)
+    parts.push(`条件：${need.cond}`)
+  const cost = formatUpgradeCostText(need.items_need)
+  if (cost && cost !== '无')
+    parts.push(`消耗：${cost}`)
+  return parts.length ? parts.join(' · ') : '可立即升级'
+}
+
+function showUpgradeButtonFor(item: RoomItem): boolean {
+  return isLeveledFurniture(item.itemId) || Boolean(nextUpgradeNeedFor(item))
+}
+
+function emitUpgradeItem(item: RoomItem) {
+  if (!item.instanceId || !nextUpgradeNeedFor(item))
+    return
+  emit('upgrade-furniture', {
+    instance_id: item.instanceId,
+    item_id: item.itemId,
+    level: Number(item.level || 1),
+  })
+}
+
+const browseTypeOrder = new Map<number, number>([[1, 1], [2, 2], [7, 3], [3, 4], [9, 5], [8, 6], [10, 7], [11, 8], [6, 9]])
+const browseItems = computed(() => {
+  return [...visibleItems.value].sort((a, b) => {
+    const oa = browseTypeOrder.get(specOf(a.itemId).typeCode) ?? 99
+    const ob = browseTypeOrder.get(specOf(b.itemId).typeCode) ?? 99
+    if (oa !== ob)
+      return oa - ob
+    if (b.level !== a.level)
+      return b.level - a.level
+    return a.itemId - b.itemId
+  })
+})
+
+const browseTypes = computed(() => {
+  const types = new Set<string>(['全部'])
+  for (const it of browseItems.value)
+    types.add(itemType(it.itemId))
+  return [...types]
+})
+
+const filteredBrowseItems = computed(() => {
+  const kw = browseKeyword.value.trim().toLowerCase()
+  return browseItems.value.filter((it) => {
+    const type = itemType(it.itemId)
+    if (browseTypeFilter.value !== '全部' && type !== browseTypeFilter.value)
+      return false
+    if (!kw)
+      return true
+    return itemName(it.itemId).toLowerCase().includes(kw) || type.toLowerCase().includes(kw)
+  })
+})
+
+const browseUpgradableCount = computed(() => browseItems.value.filter(it => Boolean(nextUpgradeNeedFor(it))).length)
+const browseSkinnedCount = computed(() => browseItems.value.filter(it => Number(it.skinId) > 0).length)
+
+function enterEditMode() {
+  isEditing.value = true
+  emit('dismiss-publish-nudge')
+}
+
+watch(selectedKey, (key) => {
+  if (key && props.showPublishNudge)
+    emit('dismiss-publish-nudge')
+})
+
+function forceExitEditMode() {
+  isEditing.value = false
+  exitConfirmOpen.value = false
+  exitAfterSave.value = false
+  pendingInventory.value = null
+  pendingSkin.value = null
+  ghostPos.value = null
+  hoverCell.value = null
+  hideFurnitureForRugs.value = false
+}
+
+function requestExitEditMode() {
+  if (changeSummary.value.total === 0) {
+    forceExitEditMode()
+    return
+  }
+  exitConfirmOpen.value = true
+}
+
+function discardChangesAndExit() {
+  resetFromServer()
+  forceExitEditMode()
+}
+
+function saveAndExit() {
+  if (conflictItems.value.length > 0) {
+    exitConfirmOpen.value = false
+    statusTip.value = `仍有 ${conflictItems.value.length} 处摆放冲突，请先调整后再保存`
+    return
+  }
+  exitConfirmOpen.value = false
+  exitAfterSave.value = true
+  triggerSave()
+}
 
 // 墙纸/地板表面项与可见家具分层
 const wallSurfaceItems = computed(() =>
@@ -402,21 +584,20 @@ const doorWelcomeBeams = computed(() => {
 const chairSeatOverlays = computed(() => {
   const g = grid.value
   const list: Array<{ key: string, cx: number, cy: number, arrow: string, points: string }> = []
+  if (hideFurnitureForRugs.value)
+    return list
   for (const item of visibleItems.value) {
     const spec = specOf(item.itemId)
     if (item.itemId !== CHAIR_BASE_ID && spec.typeCode !== 1)
       continue
-    if (item.direction !== 1 && item.direction !== 4)
-      continue
-    const seatX = item.direction === 4 ? item.x + 1 : item.x
-    const seatY = item.direction === 1 ? item.y + 1 : item.y
-    const p = projectIso(g, seatX, seatY)
+    const { chair } = tableAndChairCells(item)
+    const p = projectIso(g, chair.x, chair.y)
     list.push({
       key: `chair-${item.key}`,
       cx: p.x,
       cy: p.y,
       arrow: directionArrow(item.direction),
-      points: diamondPoints(seatX, seatY, 3),
+      points: diamondPoints(chair.x, chair.y, 3),
     })
   }
   return list
@@ -647,6 +828,83 @@ const trayFurnitures = computed(() => {
   return list
 })
 
+const pathingReport = computed(() =>
+  validateRoomPathing(visibleItems.value, grid.value, furnCfgMap.value, catalogFurnitureMap.value),
+)
+
+const unreachableByKey = computed(() => {
+  const map = new Map<string, string>()
+  for (const t of pathingReport.value.unreachableTables) {
+    map.set(t.key, t.reason === 'both' ? '客人与服务员均不可达' : t.reason === 'guest' ? '客人无法入座' : '服务员无法送菜')
+  }
+  return map
+})
+
+const doorwayMarkers = computed(() => {
+  const g = grid.value
+  const doorP = projectIso(g, 8, 3)
+  const pickupP = projectIso(g, 7, 4)
+  return {
+    door: { points: diamondPoints(8, 3, 2), cx: doorP.x, cy: doorP.y, blocked: pathingReport.value.doorBlocked },
+    pickup: { points: diamondPoints(7, 4, 2), cx: pickupP.x, cy: pickupP.y, blocked: pathingReport.value.pickupBlocked },
+  }
+})
+
+const localScoreDelta = computed(() => {
+  let delta = 0
+  for (const item of localItems.value) {
+    const furnScore = Number(furnCfgMap.value.get(item.itemId)?.score || 0)
+    const curSkinScore = item.skinId ? Number(restaurantStore.catalog?.skins.get(item.skinId)?.score || 0) : 0
+    if (item.isNew && !item.removed) {
+      delta += furnScore + curSkinScore
+    }
+    else if (!item.isNew && item.removed) {
+      const origSkinScore = item.orig?.skinId ? Number(restaurantStore.catalog?.skins.get(item.orig.skinId)?.score || 0) : 0
+      delta -= furnScore + origSkinScore
+    }
+    else if (item.orig && item.skinId !== item.orig.skinId) {
+      const origSkinScore = item.orig.skinId ? Number(restaurantStore.catalog?.skins.get(item.orig.skinId)?.score || 0) : 0
+      delta += curSkinScore - origSkinScore
+    }
+  }
+  return delta
+})
+
+const hudTotalBefore = computed(() => Number(scorePreview.value?.before_total ?? props.decorScore?.total_score ?? 0))
+const hudTotalAfter = computed(() => scorePreview.value ? Number(scorePreview.value.after_total || 0) : hudTotalBefore.value + localScoreDelta.value)
+const hudDelta = computed(() => hudTotalAfter.value - hudTotalBefore.value)
+const hudDecorLevel = computed(() => Number(props.decorScore?.decor_level || 0))
+
+const unboughtCoinSkinsStats = computed(() => {
+  const cat = restaurantStore.catalog
+  if (!cat)
+    return { count: 0, totalScore: 0, totalCoins: 0 }
+  let count = 0
+  let totalScore = 0
+  let totalCoins = 0
+  for (const sk of cat.skins.values()) {
+    const sid = Number((sk as any).id || 0)
+    if (!sid || ownedSkinSet.value.has(sid))
+      continue
+    const rawCost = String((sk as any).buy_costs || (sk as any).costs || '')
+    if (!rawCost)
+      continue
+    // 严格只统计纯美食金币（1034）皮肤，排除钻石（1004）
+    if (/1004:/.test(rawCost))
+      continue
+    const match = rawCost.match(/1034:(\d+)/)
+    if (!match)
+      continue
+    const coin = Number(match[1] || 0)
+    if (coin <= 0)
+      continue
+    count++
+    totalCoins += coin
+    totalScore += Number((sk as any).score || 0)
+  }
+  return { count, totalScore, totalCoins }
+})
+
 const trayOwnedSkins = computed(() => {
   const cat = restaurantStore.catalog
   if (!cat)
@@ -726,8 +984,12 @@ function rotatePendingInventory() {
     return
   const spec = specOf(pending.itemId)
   const dirs = allowedDirectionsForSpec(spec)
-  if (dirs.length <= 1)
+  if (dirs.length <= 1) {
+    statusTip.value = '该装饰朝向固定，无法旋转'
     return
+  }
+  if (spec.mask === 9)
+    statusTip.value = '该装饰仅支持 2 个朝向'
   const idx = dirs.indexOf(pending.direction)
   pending.direction = dirs[(idx + 1) % dirs.length] ?? dirs[0] ?? 1
   if (ghostPos.value) {
@@ -843,6 +1105,11 @@ function onStageClick(event: MouseEvent) {
     return
   const spec = specOf(pending.itemId)
   const cell = resolvePointerCell(iso.fx, iso.fy, spec, { direction: pending.direction }, grid.value)
+  // 严格执行官方重叠矩阵与边界校验，拒绝非法重叠放置
+  if (!isPlacementValid(spec, cell, visibleItems.value, grid.value, furnCfgMap.value, catalogFurnitureMap.value)) {
+    statusTip.value = `无法放置「${pending.name}」：该位置 (${cell.x}, ${cell.y}) 越界或与现有家具发生非法重叠`
+    return
+  }
   // 若之前有从房间收起但未保存的同款原家具，优先原地恢复复用其 instanceId
   const revived = localItems.value.find(i => !i.isNew && i.removed && i.itemId === pending.itemId)
   if (revived) {
@@ -892,10 +1159,17 @@ function onItemPointerDown(event: PointerEvent, item: RoomItem) {
   if (event.button !== undefined && event.button !== 0)
     return
   event.stopPropagation()
+  if (!isEditing.value) {
+    selectedKey.value = item.key
+    return
+  }
   if (pendingSkin.value) {
     event.preventDefault()
     if (item.itemId === Number(pendingSkin.value.furnitureId)) {
-      applySkinToItem(item, Number(pendingSkin.value.id))
+      if (selectAllSameTypeSkins.value)
+        applyPendingSkinToAll()
+      else
+        applySkinToItem(item, Number(pendingSkin.value.id))
       selectedKey.value = item.key
     }
     return
@@ -1002,6 +1276,8 @@ function rotateSelected() {
   if (!item || !canRotate(item))
     return
   const spec = specOf(item.itemId)
+  if (spec.mask === 9)
+    statusTip.value = '该装饰仅支持 2 个朝向'
   const next = rotateItemPosition(
     spec,
     { zoneId: item.zoneId, x: item.x, y: item.y, direction: item.direction },
@@ -1091,24 +1367,30 @@ watch(() => props.initialSchemeId, (schemeId) => {
     return
   const found = props.schemes.find(s => Number(s.id) === Number(schemeId))
   if (found) {
+    enterEditMode()
     applyPresetScheme(found)
     emit('clear-initial-scheme')
   }
 }, { immediate: true })
 
-// 键盘快捷键：方向键微调、R 旋转、Delete 收纳、Esc 取消
+// 键盘快捷键：浏览态仅 Esc 清选中；编辑态支持分层取消、方向键微调、R 旋转、Delete 收纳
 function onKeyDown(event: KeyboardEvent) {
   const tag = (event.target as HTMLElement | null)?.tagName
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')
     return
   if (event.key === 'Escape') {
+    if (isEditing.value && (pendingInventory.value || pendingSkin.value)) {
+      pendingInventory.value = null
+      pendingSkin.value = null
+      ghostPos.value = null
+      hoverCell.value = null
+      return
+    }
     selectedKey.value = ''
-    pendingInventory.value = null
-    pendingSkin.value = null
-    ghostPos.value = null
-    hoverCell.value = null
     return
   }
+  if (!isEditing.value)
+    return
   if (event.key === 'r' || event.key === 'R') {
     if (pendingInventory.value) {
       event.preventDefault()
@@ -1149,7 +1431,20 @@ function onKeyDown(event: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', onKeyDown))
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
+  if (previewDebounceTimer !== null)
+    window.clearTimeout(previewDebounceTimer)
   onWindowPointerUp()
+})
+
+// 草稿变更后 500ms 自动防抖调用官方 PreviewSaveLayout 同步真实评分与消耗
+watch(() => changeSummary.value.total, (total) => {
+  if (previewDebounceTimer !== null)
+    window.clearTimeout(previewDebounceTimer)
+  if (total <= 0 || props.busy || conflictItems.value.length > 0)
+    return
+  previewDebounceTimer = window.setTimeout(() => {
+    emit('preview', { layoutId: props.layoutId || 1, change: buildChange() })
+  }, 500)
 })
 
 // ===== 预览与保存 =====
@@ -1172,13 +1467,17 @@ function triggerPreview() {
 }
 
 function triggerSave() {
-  if (!changeSummary.value.total)
+  if (!changeSummary.value.total) {
+    exitAfterSave.value = false
     return
+  }
   const diamondCost = previewCosts.value.filter(c => c.id === 1004).reduce((s, c) => s + c.count, 0)
   let allowDiamond = false
   if (diamondCost > 0) {
-    if (typeof window !== 'undefined' && !window.confirm(`本次保存布局将消耗钻石 ×${diamondCost}，确认继续保存吗？`))
+    if (typeof window !== 'undefined' && !window.confirm(`本次保存布局将消耗钻石 ×${diamondCost}，确认继续保存吗？`)) {
+      exitAfterSave.value = false
       return
+    }
     allowDiamond = true
   }
   emit('save', {
@@ -1186,6 +1485,22 @@ function triggerSave() {
     change: buildChange(),
     name: props.layoutName || '',
     allowDiamond,
+  })
+}
+
+function emitSaveAsScheme() {
+  const items = visibleItems.value.map(i => ({
+    itemId: i.itemId,
+    zoneId: i.zoneId,
+    x: i.x,
+    y: i.y,
+    direction: i.direction,
+    ...(i.skinId ? { skinId: i.skinId } : {}),
+  }))
+  emit('save-as-scheme', {
+    width: grid.value.roomCols,
+    height: grid.value.roomRows,
+    items,
   })
 }
 
@@ -1200,56 +1515,100 @@ function allowedZonesHint(itemId: number): string {
       <div class="room-head__info">
         <h3 class="room-title">
           可视化房间布置
-          <span class="room-beta-badge">Beta</span>
         </h3>
         <p class="room-muted">
-          场地 {{ grid.roomCols }} × {{ grid.roomRows }} · 店内 {{ visibleItems.length }} 件 · 拖动调整位置，双击或按 R 旋转朝向，方向键微调
+          {{ grid.roomCols }} × {{ grid.roomRows }} · {{ visibleItems.length }} 件
         </p>
       </div>
       <div class="room-head__actions">
-        <span v-if="changeSummary.total > 0" class="room-dirty-pill">
-          待保存：
-          <template v-if="changeSummary.added">新增 {{ changeSummary.added }}</template>
-          <template v-if="changeSummary.updated">{{ changeSummary.added ? ' · ' : '' }}调整 {{ changeSummary.updated }}</template>
-          <template v-if="changeSummary.removed">{{ (changeSummary.added || changeSummary.updated) ? ' · ' : '' }}收纳 {{ changeSummary.removed }}</template>
-          <template v-if="changeSummary.covers">{{ (changeSummary.added || changeSummary.updated || changeSummary.removed) ? ' · ' : '' }}墙地换肤 {{ changeSummary.covers }}</template>
-        </span>
-        <BaseButton v-if="changeSummary.total > 0" variant="secondary" size="sm" :disabled="busy" @click="resetFromServer">
-          撤销全部
-        </BaseButton>
-        <BaseButton variant="secondary" size="sm" :disabled="busy || !visibleItems.length" @click="recycleAllMovable">
-          一键回收
-        </BaseButton>
-        <BaseButton variant="secondary" size="sm" :disabled="busy || !changeSummary.total" @click="triggerPreview">
-          预览评分
-        </BaseButton>
-        <BaseButton variant="primary" size="sm" :loading="busy" :disabled="!changeSummary.total" @click="triggerSave">
-          保存布局
-        </BaseButton>
+        <template v-if="isEditing">
+          <span v-if="changeSummary.total > 0" class="room-dirty-pill">
+            待保存：
+            <template v-if="changeSummary.added">新增 {{ changeSummary.added }}</template>
+            <template v-if="changeSummary.updated">{{ changeSummary.added ? ' · ' : '' }}调整 {{ changeSummary.updated }}</template>
+            <template v-if="changeSummary.removed">{{ (changeSummary.added || changeSummary.updated) ? ' · ' : '' }}收纳 {{ changeSummary.removed }}</template>
+            <template v-if="changeSummary.covers">{{ (changeSummary.added || changeSummary.updated || changeSummary.removed) ? ' · ' : '' }}墙地换肤 {{ changeSummary.covers }}</template>
+          </span>
+          <BaseButton v-if="changeSummary.total > 0" variant="secondary" size="sm" :disabled="busy" @click="resetFromServer">
+            撤销全部
+          </BaseButton>
+          <BaseButton variant="secondary" size="sm" :disabled="busy || !visibleItems.length" @click="recycleAllMovable">
+            一键回收
+          </BaseButton>
+          <BaseButton variant="secondary" size="sm" :disabled="busy || !visibleItems.length" @click="emitSaveAsScheme">
+            另存为方案
+          </BaseButton>
+          <BaseButton variant="secondary" size="sm" :disabled="busy || !changeSummary.total" @click="triggerPreview">
+            预览评分
+          </BaseButton>
+          <BaseButton variant="primary" size="sm" :loading="busy" :disabled="!changeSummary.total" @click="triggerSave">
+            保存布局
+          </BaseButton>
+        </template>
+        <template v-else>
+          <BaseButton variant="secondary" size="sm" :disabled="busy || !visibleItems.length" @click="emitSaveAsScheme">
+            另存为方案
+          </BaseButton>
+        </template>
       </div>
     </header>
 
-    <!-- 快捷工具行：官方预设一键排布 + 视图控制 -->
-    <div class="room-subbar">
-      <div v-if="schemes?.length" class="room-presets">
-        <span class="room-muted shrink-0">一键套用预设：</span>
-        <button
-          v-for="sc in schemes"
-          :key="sc.id"
-          type="button"
-          class="room-chip-btn"
-          :disabled="busy || !visibleItems.length"
-          @click="applyPresetScheme(sc)"
+    <!-- 真实游戏同款常驻顶部 HUD：档次 / 总分 / 实时 ±Δ / 预计消耗 / 动线健康 -->
+    <div class="room-hud-strip">
+      <div class="room-hud-metric">
+        <span class="room-hud-label">装修档次</span>
+        <strong>{{ hudDecorLevel > 0 ? `${hudDecorLevel} 档` : '—' }}</strong>
+      </div>
+      <div class="room-hud-metric">
+        <span class="room-hud-label">装修总分</span>
+        <strong class="tabular-nums">{{ hudTotalAfter.toLocaleString('zh-CN') }}</strong>
+        <span
+          v-if="hudDelta !== 0"
+          class="room-hud-delta tabular-nums"
+          :class="hudDelta > 0 ? 'is-up' : 'is-down'"
         >
-          {{ sc.name || `预设 #${sc.id}` }}
+          {{ hudDelta > 0 ? `+${hudDelta}` : hudDelta }}
+        </span>
+      </div>
+      <div class="room-hud-metric">
+        <span class="room-hud-label">预计消耗</span>
+        <strong class="tabular-nums">
+          {{ previewCosts.length ? previewCosts.map(formatCostLabel).join('、') : '免费' }}
+        </strong>
+      </div>
+      <div class="room-hud-metric">
+        <span class="room-hud-label">动线体检</span>
+        <strong v-if="pathingReport.ok" class="text-[var(--ui-primary)]">畅通 · 均 {{ pathingReport.avgWaiterSteps }} 步</strong>
+        <button
+          v-else
+          type="button"
+          class="room-hud-bad-btn"
+          @click="emit('clear-doorway')"
+        >
+          {{ pathingReport.doorBlocked ? '堵门' : pathingReport.pickupBlocked ? '堵取餐' : `${pathingReport.unreachableTables.length} 桌不可达` }} · 一键移开
+        </button>
+      </div>
+    </div>
+
+    <!-- 快捷工具行：当前方案入口 + 铺地毯隐藏家具 + 视图控制 -->
+    <div class="room-subbar">
+      <div class="room-presets">
+        <span class="room-muted shrink-0">当前方案：</span>
+        <strong class="text-xs text-[var(--ui-ink)]">{{ props.activeSchemeTitle || '默认方案' }}</strong>
+        <button type="button" class="room-chip-btn" @click="emit('open-schemes')">
+          切换方案
         </button>
       </div>
       <div class="room-view-controls">
+        <label v-if="isEditing" class="room-toggle-inline" title="隐藏桌椅与摆件，直接点击地板铺设地毯">
+          <input v-model="hideFurnitureForRugs" type="checkbox">
+          <span>隐藏家具（铺地毯）</span>
+        </label>
         <label class="room-toggle-inline">
           <input v-model="showZoneGuide" type="checkbox">
           <span>分区标线</span>
         </label>
-        <div class="room-zoom-group" role="group" aria-label="缩放比例">
+        <div v-liquid-pill="'999px'" class="room-zoom-group" role="group" aria-label="缩放比例">
           <button
             v-for="z in ([100, 125, 150] as const)"
             :key="z"
@@ -1264,94 +1623,35 @@ function allowedZonesHint(itemId: number): string {
       </div>
     </div>
 
-    <div v-if="conflictItems.length" class="room-alert-bar is-danger">
-      <span class="i-carbon-warning-alt shrink-0" />
-      <span>
-        有 {{ conflictItems.length }} 件家具位置越界、朝向非法或与同类设施重叠（已红框标出），请调整后再保存。
-      </span>
-    </div>
-
-    <div v-else-if="scorePreview" class="room-preview-bar">
-      <span class="i-carbon-checkmark-filled text-[var(--ui-primary)] shrink-0" />
-      <span>
-        预览校验通过 · 装修分
-        <strong>{{ Number(scorePreview.before_total || 0).toLocaleString('zh-CN') }}</strong>
-        →
-        <strong class="text-[var(--ui-primary)]">{{ Number(scorePreview.after_total || 0).toLocaleString('zh-CN') }}</strong>
-        <template v-if="Number(scorePreview.after_total || 0) !== Number(scorePreview.before_total || 0)">
-          （{{ Number(scorePreview.after_total || 0) > Number(scorePreview.before_total || 0) ? '+' : '' }}{{ Number(scorePreview.after_total || 0) - Number(scorePreview.before_total || 0) }}）
-        </template>
-        <template v-if="previewCosts.length">
-          · 预计消耗 {{ previewCosts.map(formatCostLabel).join('、') }}
-        </template>
-      </span>
-    </div>
-
-    <div v-else-if="statusTip" class="room-preview-bar">
-      <span class="i-carbon-information text-[var(--ui-primary)] shrink-0" />
-      <span>{{ statusTip }}</span>
-    </div>
-
-    <div v-if="pendingInventory" class="room-mode-bar">
-      <span>
-        待摆放：<strong>{{ pendingInventory.name }}</strong>
-        （可放区域：{{ allowedZonesHint(pendingInventory.itemId) }} · 朝向 {{ directionLabel(pendingInventory.direction) }}）
-      </span>
-      <div class="flex items-center gap-2">
-        <NButton
-          v-if="allowedDirectionsForSpec(specOf(pendingInventory.itemId)).length > 1"
-          size="tiny"
-          secondary
-          @click="rotatePendingInventory"
-        >
-          旋转方向 (R)
-        </NButton>
-        <NButton size="tiny" secondary @click="pendingInventory = null; ghostPos = null; hoverCell = null">
-          退出摆放
-        </NButton>
-      </div>
-    </div>
-
-    <div v-else-if="pendingSkin" class="room-mode-bar">
-      <span>
-        待换肤：<strong>{{ pendingSkin.name }}</strong>（+{{ pendingSkin.score }} 分）
-        <template v-if="pendingSkinSurface === 'wall'">· 点击左侧高亮墙面即可替换整面墙纸</template>
-        <template v-else-if="pendingSkinSurface === 'floor'">· 点击左侧高亮地面即可替换整片地板</template>
-        <template v-else-if="skinTargets.length">· 点击高亮家具换肤，或一键应用到全部 {{ skinTargets.length }} 件</template>
-        <template v-else>· 当前店内暂无可换肤的「{{ pendingSkin.type }}」</template>
-      </span>
-      <div class="flex items-center gap-2">
-        <NButton
-          v-if="pendingSkinSurface || skinTargets.length"
-          size="tiny"
-          type="primary"
-          secondary
-          @click="applyPendingSkinToAll"
-        >
-          {{ pendingSkinSurface ? '立即替换整面' : `应用到全部 (${skinTargets.length})` }}
-        </NButton>
-        <NButton size="tiny" secondary @click="pendingSkin = null">
-          取消
-        </NButton>
-      </div>
-    </div>
-
     <div class="room-workspace">
       <div class="room-stage-col">
-        <div class="room-stage-scroll custom-scrollbar">
-          <div
-            ref="stageRef"
-            class="room-stage"
-            :class="{
-              'is-placing': !!pendingInventory,
-              'is-dragging': !!dragState,
-              'is-skinning': !!pendingSkin,
-            }"
-            :style="{ width: `${stageZoom}%` }"
-            @pointermove="onStagePointerMove"
-            @pointerleave="onStagePointerLeave"
-            @click="onStageClick"
+        <div class="room-stage-wrap">
+          <button
+            type="button"
+            class="room-edit-toggle"
+            :class="{ 'is-editing': isEditing }"
+            :disabled="busy"
+            @click="isEditing ? requestExitEditMode() : enterEditMode()"
           >
+            <span :class="isEditing ? 'i-carbon-close' : 'i-carbon-edit'" />
+            <span>{{ isEditing ? '退出编辑' : '编辑布局' }}</span>
+            <span v-if="isEditing && changeSummary.total > 0" class="room-edit-toggle__dot" aria-label="有未保存改动" />
+          </button>
+          <div class="room-stage-scroll custom-scrollbar" :class="{ 'is-zoomed': stageZoom > 100 }">
+            <div
+              ref="stageRef"
+              class="room-stage"
+              :class="{
+                'is-editing': isEditing,
+                'is-placing': isEditing && !!pendingInventory,
+                'is-dragging': isEditing && !!dragState,
+                'is-skinning': isEditing && !!pendingSkin,
+              }"
+              :style="stageZoom === 100 ? undefined : { width: `${stageZoom}%`, height: 'auto', maxHeight: 'none' }"
+              @pointermove="onStagePointerMove"
+              @pointerleave="onStagePointerLeave"
+              @click="onStageClick"
+            >
             <svg :viewBox="`0 0 ${STAGE_W} ${STAGE_H}`" class="room-svg" preserveAspectRatio="xMidYMid meet">
               <defs>
                 <linearGradient id="rst-wall-left" x1="0" y1="0" x2="0.2" y2="1">
@@ -1434,6 +1734,24 @@ function allowedZonesHint(itemId: number): string {
                   <text :x="zoneOverlays.hall.label.x" :y="zoneOverlays.hall.label.y" class="room-zone-label">大厅</text>
                 </template>
 
+                <!-- 大门入口与出餐取餐禁区标记 -->
+                <g pointer-events="none">
+                  <polygon
+                    :points="doorwayMarkers.door.points"
+                    :fill="doorwayMarkers.door.blocked ? 'rgba(216,74,58,0.42)' : 'rgba(245,158,11,0.28)'"
+                    :stroke="doorwayMarkers.door.blocked ? '#d84a3a' : '#d97706'"
+                    stroke-width="1.4"
+                  />
+                  <text :x="doorwayMarkers.door.cx" :y="doorwayMarkers.door.cy + 3" text-anchor="middle" font-size="8" font-weight="700" fill="#92400e">门</text>
+                  <polygon
+                    :points="doorwayMarkers.pickup.points"
+                    :fill="doorwayMarkers.pickup.blocked ? 'rgba(216,74,58,0.42)' : 'rgba(16,185,129,0.26)'"
+                    :stroke="doorwayMarkers.pickup.blocked ? '#d84a3a' : '#059669'"
+                    stroke-width="1.4"
+                  />
+                  <text :x="doorwayMarkers.pickup.cx" :y="doorwayMarkers.pickup.cy + 3" text-anchor="middle" font-size="7.5" font-weight="700" fill="#065f46">取餐</text>
+                </g>
+
                 <!-- 大门迎宾光束 -->
                 <polygon
                   v-for="beam in doorWelcomeBeams"
@@ -1490,18 +1808,19 @@ function allowedZonesHint(itemId: number): string {
               :class="{
                 'is-wall': isWallTypeCode(specOf(item.itemId).typeCode),
                 'is-carpet': specOf(item.itemId).typeCode === 8,
+                'is-rug-hidden': hideFurnitureForRugs && [1, 2, 9].includes(specOf(item.itemId).typeCode),
                 'is-locked': !canDrag(item),
                 'is-selected': item.key === selectedKey,
                 'is-dirty': isDirtyItem(item),
-                'is-conflict': isDirtyItem(item) && !itemIsValid(item),
+                'is-conflict': (isDirtyItem(item) && !itemIsValid(item)) || unreachableByKey.has(item.key),
                 'is-dragging': dragState?.key === item.key,
                 'is-skin-target': !!pendingSkin && item.itemId === Number(pendingSkin.furnitureId),
               }"
               :style="spriteStyle(item)"
-              :title="`${itemName(item.itemId)} · ${zoneLabel(item.zoneId)} (${item.x}, ${item.y}) · ${footprintForSpec(specOf(item.itemId), item.direction).w}×${footprintForSpec(specOf(item.itemId), item.direction).h}格 · ${directionLabel(item.direction)}`"
+              :title="`${itemName(item.itemId)}${item.level > 0 ? ` · ${item.level}级` : ''} · ${zoneLabel(item.zoneId)} (${item.x}, ${item.y}) · ${footprintForSpec(specOf(item.itemId), item.direction).w}×${footprintForSpec(specOf(item.itemId), item.direction).h}格 · ${directionLabel(item.direction)}${unreachableByKey.has(item.key) ? ' · ' + unreachableByKey.get(item.key) : ''}`"
               @pointerdown="onItemPointerDown($event, item)"
               @click.stop
-              @dblclick.stop="selectedKey = item.key; rotateSelected()"
+              @dblclick.stop="if (isEditing) { selectedKey = item.key; rotateSelected() }"
             >
               <img
                 v-if="itemVisualIcon(item) && !failedIcons[item.key]"
@@ -1513,18 +1832,23 @@ function allowedZonesHint(itemId: number): string {
               >
               <span v-else class="room-sprite__fallback">{{ itemType(item.itemId).slice(0, 2) }}</span>
               <span
-                v-if="item.key === selectedKey && canRotate(item)"
+                v-if="unreachableByKey.has(item.key)"
+                class="room-sprite__alert-bang"
+                :title="unreachableByKey.get(item.key)"
+              >!</span>
+              <span
+                v-if="isEditing && item.key === selectedKey && canRotate(item)"
                 class="room-sprite__dir-tag"
                 :title="`当前朝向：${directionLabel(item.direction)}`"
               >
                 {{ directionArrow(item.direction) }}
               </span>
-              <span v-if="item.key === selectedKey && item.isNew" class="room-sprite__new-tag">新</span>
+              <span v-if="isEditing && item.key === selectedKey && item.isNew" class="room-sprite__new-tag">新</span>
             </div>
 
             <!-- 待摆放幽灵精灵 -->
             <div
-              v-if="ghostPos && pendingInventory"
+              v-if="isEditing && ghostPos && pendingInventory"
               class="room-sprite room-sprite--ghost"
               :class="{ 'is-invalid': hoverCell && !hoverCell.valid }"
               :style="ghostStyle(ghostPos)"
@@ -1538,34 +1862,214 @@ function allowedZonesHint(itemId: number): string {
               >
               <span v-else class="room-sprite__fallback">{{ pendingInventory.type.slice(0, 2) }}</span>
             </div>
+            </div>
           </div>
         </div>
 
-        <!-- 选中家具属性与微调栏 -->
-        <div v-if="selectedItem" class="room-inspector">
-          <div class="room-inspector__head">
-            <div class="flex min-w-0 items-center gap-2.5">
+        <!-- 固定高度底部栏：浏览态展示设施详情与原地升级；编辑态为操作坞（零跳动） -->
+        <div
+          class="room-dock"
+          :class="{
+            'is-active': (!isEditing && !selectedItem && !!showPublishNudge) || (isEditing && (!!pendingInventory || !!pendingSkin || (!!scorePreview && !selectedItem) || (!!showPublishNudge && !selectedItem && !conflictItems.length))),
+            'is-danger': isEditing && !pendingInventory && !pendingSkin && !selectedItem && conflictItems.length > 0,
+          }"
+        >
+          <!-- A. 浏览态 -->
+          <template v-if="!isEditing">
+            <template v-if="selectedItem">
+              <div class="room-dock__info">
+                <img
+                  v-if="itemVisualIcon(selectedItem)"
+                  :src="itemVisualIcon(selectedItem)"
+                  alt=""
+                  width="34"
+                  height="34"
+                  class="room-dock__icon"
+                  :style="spriteImgStyle(selectedItem)"
+                >
+                <div class="room-dock__text">
+                  <div class="flex min-w-0 items-center gap-1.5">
+                    <strong class="truncate">{{ itemName(selectedItem.itemId) }}</strong>
+                    <span v-if="isLeveledFurniture(selectedItem.itemId) && selectedItem.level > 0" class="room-dock__badge is-primary tabular-nums">Lv.{{ selectedItem.level }}</span>
+                    <span v-if="itemSkinMeta(selectedItem)" class="room-dock__badge truncate max-w-[120px]">{{ itemSkinMeta(selectedItem)?.name }}</span>
+                    <span v-if="itemScoreValue(selectedItem) > 0" class="room-dock__badge tabular-nums">+{{ itemScoreValue(selectedItem) }}分</span>
+                    <span v-if="unreachableByKey.has(selectedItem.key)" class="room-dock__badge is-danger">动线不可达</span>
+                  </div>
+                  <span class="room-dock__sub truncate">
+                    {{ itemType(selectedItem.itemId) }} · {{ zoneLabel(selectedItem.zoneId) }} ({{ selectedItem.x }}, {{ selectedItem.y }}) · {{ footprintForSpec(specOf(selectedItem.itemId), selectedItem.direction).w }}×{{ footprintForSpec(specOf(selectedItem.itemId), selectedItem.direction).h }}格 · {{ directionLabel(selectedItem.direction) }}<template v-if="!canDrag(selectedItem)"> · 固定位置</template>
+                  </span>
+                </div>
+              </div>
+              <div class="room-dock__actions">
+                <NTooltip v-if="showUpgradeButtonFor(selectedItem)">
+                  <template #trigger>
+                    <span class="inline-flex">
+                      <button
+                        v-if="nextUpgradeNeedFor(selectedItem)"
+                        type="button"
+                        class="room-upg-btn is-ready"
+                        :disabled="busy || !selectedItem.instanceId"
+                        @click="emitUpgradeItem(selectedItem)"
+                      >
+                        升级
+                      </button>
+                      <button
+                        v-else
+                        type="button"
+                        class="room-upg-btn is-disabled"
+                        disabled
+                      >
+                        不可升级
+                      </button>
+                    </span>
+                  </template>
+                  {{ upgradeTooltipFor(selectedItem) }}
+                </NTooltip>
+                <NButton size="tiny" secondary @click="selectedKey = ''">
+                  关闭
+                </NButton>
+              </div>
+            </template>
+            <template v-else-if="showPublishNudge">
+              <div class="room-dock__info">
+                <span class="i-carbon-idea text-base shrink-0 text-[var(--ui-primary)]" />
+                <span class="room-dock__notice truncate">布局已保存并同步至「默认方案」，分享到创意工坊让全服玩家一键复用吧</span>
+              </div>
+              <div class="room-dock__actions">
+                <NButton size="tiny" type="primary" @click="emit('publish-to-workshop')">
+                  发布到创意工坊
+                </NButton>
+                <NButton size="tiny" secondary @click="emit('dismiss-publish-nudge')">
+                  暂不
+                </NButton>
+              </div>
+            </template>
+            <template v-else>
+              <div class="room-dock__info">
+                <span class="i-carbon-view text-base shrink-0 text-[var(--ui-muted)]" />
+                <span class="room-dock__sub truncate">浏览模式 · 点击家具或右侧设施查看属性与等级，点击右上角「编辑布局」开始调整</span>
+              </div>
+              <span class="room-dock__hint shrink-0 tabular-nums">共 {{ visibleItems.length }} 件设施</span>
+            </template>
+          </template>
+
+          <!-- B. 编辑态 -->
+          <!-- 1. 待摆放模式 -->
+          <template v-else-if="pendingInventory">
+            <div class="room-dock__info">
+              <img
+                v-if="itemVisualIcon(pendingInventory)"
+                :src="itemVisualIcon(pendingInventory)"
+                alt=""
+                width="34"
+                height="34"
+                class="room-dock__icon"
+              >
+              <div class="room-dock__text">
+                <strong class="truncate">待摆放：{{ pendingInventory.name }}</strong>
+                <span class="room-dock__sub truncate">
+                  可放区域：{{ allowedZonesHint(pendingInventory.itemId) }} · 朝向 {{ directionLabel(pendingInventory.direction) }}
+                </span>
+              </div>
+            </div>
+            <div class="room-dock__actions">
+              <NButton
+                v-if="allowedDirectionsForSpec(specOf(pendingInventory.itemId)).length > 1"
+                size="tiny"
+                secondary
+                @click="rotatePendingInventory"
+              >
+                <span class="i-carbon-rotate-clockwise mr-1" />旋转方向 (R)
+              </NButton>
+              <NButton size="tiny" secondary @click="pendingInventory = null; ghostPos = null; hoverCell = null">
+                退出摆放
+              </NButton>
+            </div>
+          </template>
+
+          <!-- 2. 待换肤模式 -->
+          <template v-else-if="pendingSkin">
+            <div class="room-dock__info">
+              <img
+                v-if="pendingSkin.icon"
+                :src="`/${pendingSkin.icon}`"
+                alt=""
+                width="34"
+                height="34"
+                class="room-dock__icon"
+              >
+              <div class="room-dock__text">
+                <strong class="truncate">待换肤：{{ pendingSkin.name }}（+{{ pendingSkin.score }} 分）</strong>
+                <span class="room-dock__sub truncate">
+                  <template v-if="pendingSkinSurface === 'wall'">点击高亮墙面即可替换整面墙纸</template>
+                  <template v-else-if="pendingSkinSurface === 'floor'">点击高亮地面即可替换整片地板</template>
+                  <template v-else-if="skinTargets.length">点击高亮家具换肤，或一键应用到全部 {{ skinTargets.length }} 件</template>
+                  <template v-else>当前店内暂无可换肤的「{{ pendingSkin.type }}」</template>
+                </span>
+              </div>
+            </div>
+            <div class="room-dock__actions">
+              <NButton
+                v-if="pendingSkinSurface || skinTargets.length"
+                size="tiny"
+                type="primary"
+                secondary
+                @click="applyPendingSkinToAll"
+              >
+                {{ pendingSkinSurface ? '立即替换整面' : `应用到全部 (${skinTargets.length})` }}
+              </NButton>
+              <NButton size="tiny" secondary @click="pendingSkin = null">
+                取消
+              </NButton>
+            </div>
+          </template>
+
+          <!-- 3. 选中家具属性与微调 -->
+          <template v-else-if="selectedItem">
+            <div class="room-dock__info">
               <img
                 v-if="itemVisualIcon(selectedItem)"
                 :src="itemVisualIcon(selectedItem)"
                 alt=""
-                width="38"
-                height="38"
-                class="room-inspector__icon"
+                width="34"
+                height="34"
+                class="room-dock__icon"
                 :style="spriteImgStyle(selectedItem)"
               >
-              <div class="min-w-0">
-                <strong class="block truncate text-sm text-[var(--ui-ink)]">
-                  {{ itemName(selectedItem.itemId) }}
-                  <span v-if="!canDrag(selectedItem)" class="room-lock-text">（固定位置）</span>
-                </strong>
-                <span class="room-muted">
-                  {{ zoneLabel(selectedItem.zoneId) }} · 坐标 ({{ selectedItem.x }}, {{ selectedItem.y }}) · {{ footprintForSpec(specOf(selectedItem.itemId), selectedItem.direction).w }}×{{ footprintForSpec(specOf(selectedItem.itemId), selectedItem.direction).h }}格 · {{ directionLabel(selectedItem.direction) }}
-                  <template v-if="selectedItem.isNew"> · 新增待保存</template>
+              <div class="room-dock__text">
+                <div class="flex min-w-0 items-center gap-1.5">
+                  <strong class="truncate">{{ itemName(selectedItem.itemId) }}</strong>
+                  <span v-if="!canDrag(selectedItem)" class="room-dock__badge">固定</span>
+                  <span v-if="conflictItems.length > 0" class="room-dock__badge is-danger">{{ conflictItems.length }} 处冲突</span>
+                </div>
+                <span class="room-dock__sub truncate">
+                  {{ zoneLabel(selectedItem.zoneId) }} · ({{ selectedItem.x }}, {{ selectedItem.y }}) · {{ footprintForSpec(specOf(selectedItem.itemId), selectedItem.direction).w }}×{{ footprintForSpec(specOf(selectedItem.itemId), selectedItem.direction).h }}格 · {{ directionLabel(selectedItem.direction) }}
+                  <template v-if="selectedItem.isNew"> · 新增</template>
                 </span>
               </div>
             </div>
-            <div class="room-inspector__btns">
+            <div class="room-dock__actions">
+              <NPopover v-if="selectedItemOwnedSkins.length" trigger="click" placement="top" :show-arrow="false">
+                <template #trigger>
+                  <NButton size="tiny" secondary>
+                    <span class="i-carbon-paint-brush mr-1" />换肤 ({{ selectedItemOwnedSkins.length }})
+                  </NButton>
+                </template>
+                <div class="room-skin-popover">
+                  <button
+                    v-for="sk in selectedItemOwnedSkins"
+                    :key="sk.id"
+                    type="button"
+                    class="room-skin-chip"
+                    :class="{ 'is-active': Number(sk.id) === Number(selectedItem.skinId) }"
+                    @click="applySkinToItem(selectedItem, Number(sk.id))"
+                  >
+                    <img v-if="sk.icon" :src="`/${sk.icon}`" alt="" width="20" height="20" class="rounded object-contain">
+                    <span>{{ sk.name }}</span>
+                    <small v-if="sk.score > 0">+{{ sk.score }}</small>
+                  </button>
+                </div>
+              </NPopover>
               <NButton size="tiny" secondary :disabled="busy || !canDrag(selectedItem)" title="X - 1" @click="nudgeSelected(-1, 0)">
                 ←
               </NButton>
@@ -1601,29 +2105,144 @@ function allowedZonesHint(itemId: number): string {
                 收纳
               </NButton>
             </div>
-          </div>
+          </template>
 
-          <div v-if="selectedItemOwnedSkins.length" class="room-skin-strip">
-            <span class="room-muted shrink-0">已收集皮肤：</span>
-            <button
-              v-for="sk in selectedItemOwnedSkins"
-              :key="sk.id"
-              type="button"
-              class="room-skin-chip"
-              :class="{ 'is-active': Number(sk.id) === Number(selectedItem.skinId) }"
-              @click="applySkinToItem(selectedItem, Number(sk.id))"
-            >
-              <img v-if="sk.icon" :src="`/${sk.icon}`" alt="" width="20" height="20" class="rounded object-contain">
-              <span>{{ sk.name }}</span>
-              <small v-if="sk.score > 0">+{{ sk.score }}</small>
-            </button>
-          </div>
+          <!-- 4. 空闲 / 冲突 / 评分预览提示态 -->
+          <template v-else-if="conflictItems.length">
+            <div class="room-dock__info">
+              <span class="i-carbon-warning-alt text-base shrink-0 text-[var(--ui-danger)]" />
+              <span class="room-dock__notice truncate">
+                有 {{ conflictItems.length }} 件家具位置越界、朝向非法或与同类设施重叠（已红框标出），请调整后再保存。
+              </span>
+            </div>
+          </template>
+
+          <template v-else-if="scorePreview">
+            <div class="room-dock__info">
+              <span class="i-carbon-checkmark-filled text-base shrink-0 text-[var(--ui-primary)]" />
+              <span class="room-dock__notice truncate">
+                预览校验通过 · 装修分
+                <strong>{{ Number(scorePreview.before_total || 0).toLocaleString('zh-CN') }}</strong>
+                →
+                <strong class="text-[var(--ui-primary)]">{{ Number(scorePreview.after_total || 0).toLocaleString('zh-CN') }}</strong>
+                <template v-if="Number(scorePreview.after_total || 0) !== Number(scorePreview.before_total || 0)">
+                  （{{ Number(scorePreview.after_total || 0) > Number(scorePreview.before_total || 0) ? '+' : '' }}{{ Number(scorePreview.after_total || 0) - Number(scorePreview.before_total || 0) }}）
+                </template>
+                <template v-if="previewCosts.length">
+                  · 预计消耗 {{ previewCosts.map(formatCostLabel).join('、') }}
+                </template>
+              </span>
+            </div>
+            <div class="room-dock__actions">
+              <NButton size="tiny" secondary @click="emit('clear-preview')">
+                关闭
+              </NButton>
+            </div>
+          </template>
+
+          <template v-else-if="showPublishNudge">
+            <div class="room-dock__info">
+              <span class="i-carbon-idea text-base shrink-0 text-[var(--ui-primary)]" />
+              <span class="room-dock__notice truncate">布局已保存并同步至「默认方案」，分享到创意工坊让全服玩家一键复用吧</span>
+            </div>
+            <div class="room-dock__actions">
+              <NButton size="tiny" type="primary" @click="emit('publish-to-workshop')">
+                发布到创意工坊
+              </NButton>
+              <NButton size="tiny" secondary @click="emit('dismiss-publish-nudge')">
+                暂不
+              </NButton>
+            </div>
+          </template>
+
+          <template v-else-if="statusTip">
+            <div class="room-dock__info">
+              <span class="i-carbon-information text-base shrink-0 text-[var(--ui-primary)]" />
+              <span class="room-dock__notice truncate">{{ statusTip }}</span>
+            </div>
+          </template>
+
+          <template v-else>
+            <div class="room-dock__info">
+              <span class="i-carbon-cursor-1 text-base shrink-0 text-[var(--ui-muted)]" />
+              <span class="room-dock__sub truncate">点击家具选中或拖拽移动 · 双击 / 按 R 旋转 · 从右侧托盘选择未摆家具或皮肤</span>
+            </div>
+            <span class="room-dock__hint shrink-0">R 旋转 · Esc 取消</span>
+          </template>
         </div>
       </div>
 
-      <!-- 右侧物料托盘：未摆家具 / 已收集皮肤 -->
+      <!-- 常驻右侧面板：浏览态展示店内设施汇总，编辑态切为未摆家具/皮肤托盘 -->
       <aside class="room-tray">
-        <div class="room-tray__tabs">
+        <template v-if="!isEditing">
+          <div class="room-browse-head">
+            <strong class="text-xs text-[var(--ui-ink)] tabular-nums">店内设施 ({{ visibleItems.length }})</strong>
+            <div class="flex items-center gap-1.5">
+              <span v-if="browseUpgradableCount > 0" class="room-dock__badge is-primary tabular-nums">可升级 {{ browseUpgradableCount }}</span>
+              <span v-if="browseSkinnedCount > 0" class="room-dock__badge tabular-nums">已换肤 {{ browseSkinnedCount }}</span>
+            </div>
+          </div>
+
+          <input
+            v-model="browseKeyword"
+            type="search"
+            class="room-tray__search"
+            placeholder="搜索已摆家具名称或品类…"
+          >
+
+          <div class="room-tray__filters">
+            <button
+              v-for="t in browseTypes"
+              :key="t"
+              type="button"
+              class="room-filter-chip"
+              :class="{ 'is-active': browseTypeFilter === t }"
+              @click="browseTypeFilter = t"
+            >
+              {{ t }}
+            </button>
+          </div>
+
+          <div class="room-tray__list custom-scrollbar">
+            <EmptyState
+              v-if="!filteredBrowseItems.length"
+              bare
+              title="暂无匹配设施"
+              description="调整筛选词或进入编辑布局添加家具"
+              icon="i-carbon-box"
+            />
+            <button
+              v-for="item in filteredBrowseItems"
+              :key="item.key"
+              type="button"
+              class="room-tray__item"
+              :class="{ 'is-active': selectedKey === item.key }"
+              @click="selectedKey = item.key"
+            >
+              <img
+                v-if="itemVisualIcon(item)"
+                :src="itemVisualIcon(item)"
+                alt=""
+                width="34"
+                height="34"
+                class="room-tray__icon"
+              >
+              <div class="min-w-0 flex-1 text-left">
+                <div class="flex min-w-0 items-center gap-1.5">
+                  <strong class="truncate text-xs text-[var(--ui-ink)]">{{ itemName(item.itemId) }}</strong>
+                  <span v-if="isLeveledFurniture(item.itemId) && item.level > 0" class="room-dock__badge tabular-nums">Lv.{{ item.level }}</span>
+                  <span v-if="nextUpgradeNeedFor(item)" class="room-dock__badge is-primary">可升级</span>
+                </div>
+                <span class="room-muted block truncate">
+                  {{ zoneLabel(item.zoneId) }} ({{ item.x }}, {{ item.y }})<template v-if="itemSkinMeta(item)"> · {{ itemSkinMeta(item)?.name }}</template><template v-else-if="itemScoreValue(item) > 0"> · +{{ itemScoreValue(item) }}分</template>
+                </span>
+              </div>
+            </button>
+          </div>
+        </template>
+
+        <template v-else>
+          <div v-liquid-pill="'9px'" class="room-tray__tabs">
           <button
             type="button"
             class="room-tray__tab"
@@ -1694,6 +2313,15 @@ function allowedZonesHint(itemId: number): string {
             </button>
           </template>
           <template v-else>
+            <div class="room-skin-tools">
+              <label class="room-toggle-inline">
+                <input v-model="selectAllSameTypeSkins" type="checkbox">
+                <span>全选同类型换肤</span>
+              </label>
+              <div v-if="unboughtCoinSkinsStats.count > 0" class="room-coin-skin-tip">
+                未购金币皮肤 <strong>{{ unboughtCoinSkinsStats.count }}</strong> 件 · 可涨 <strong>+{{ unboughtCoinSkinsStats.totalScore }}</strong> 分 · 需 <strong>{{ unboughtCoinSkinsStats.totalCoins.toLocaleString('zh-CN') }}</strong> 美食金币（不含钻石）
+              </div>
+            </div>
             <EmptyState
               v-if="!filteredTraySkins.length"
               bare
@@ -1724,8 +2352,36 @@ function allowedZonesHint(itemId: number): string {
             </button>
           </template>
         </div>
+        </template>
       </aside>
     </div>
+
+    <!-- 未保存退出编辑确认弹窗 -->
+    <BaseModal
+      :show="exitConfirmOpen"
+      title="有未保存的布局改动"
+      @close="exitConfirmOpen = false"
+    >
+      <p class="room-exit-desc">
+        当前有 <strong>{{ changeSummary.total }}</strong> 项未保存改动（
+        <template v-if="changeSummary.added">新增 {{ changeSummary.added }}</template>
+        <template v-if="changeSummary.updated">{{ changeSummary.added ? ' · ' : '' }}调整 {{ changeSummary.updated }}</template>
+        <template v-if="changeSummary.removed">{{ (changeSummary.added || changeSummary.updated) ? ' · ' : '' }}收纳 {{ changeSummary.removed }}</template>
+        <template v-if="changeSummary.covers">{{ (changeSummary.added || changeSummary.updated || changeSummary.removed) ? ' · ' : '' }}墙地换肤 {{ changeSummary.covers }}</template>
+        ），退出前请选择处理方式。
+      </p>
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <BaseButton variant="secondary" size="sm" @click="exitConfirmOpen = false">
+          继续编辑
+        </BaseButton>
+        <BaseButton variant="secondary" size="sm" @click="discardChangesAndExit">
+          放弃改动并退出
+        </BaseButton>
+        <BaseButton variant="primary" size="sm" :loading="busy" @click="saveAndExit">
+          保存并退出
+        </BaseButton>
+      </div>
+    </BaseModal>
   </section>
 </template>
 
@@ -1738,6 +2394,7 @@ function allowedZonesHint(itemId: number): string {
 }
 
 .room-head {
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1760,20 +2417,6 @@ function allowedZonesHint(itemId: number): string {
   gap: 7px;
 }
 
-.room-beta-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  line-height: 1.35;
-  color: var(--ui-primary);
-  background: color-mix(in srgb, var(--ui-primary) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--ui-primary) 30%, transparent);
-}
-
 .room-head__actions {
   display: flex;
   flex-wrap: wrap;
@@ -1782,6 +2425,7 @@ function allowedZonesHint(itemId: number): string {
 }
 
 .room-subbar {
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1819,8 +2463,9 @@ function allowedZonesHint(itemId: number): string {
 
 .room-view-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
 }
 
 .room-toggle-inline {
@@ -1835,26 +2480,31 @@ function allowedZonesHint(itemId: number): string {
 
 .room-zoom-group {
   display: inline-flex;
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--ui-surface);
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--ui-bg-soft);
 }
 
 .room-zoom-btn {
-  padding: 3px 8px;
+  padding: 3px 9px;
   border: none;
+  border-radius: 999px;
   background: transparent;
   color: var(--ui-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .room-zoom-btn.is-active {
   background: var(--ui-selected-bg);
-  color: var(--ui-ink);
+  color: var(--ui-selected-ink);
   font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--ui-selected-border), var(--ui-selected-shadow);
 }
 
 .room-muted {
@@ -1878,60 +2528,148 @@ function allowedZonesHint(itemId: number): string {
   font-weight: var(--fw-600, 600);
 }
 
-.room-preview-bar,
-.room-mode-bar,
-.room-alert-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--ui-selected-border);
-  background: var(--ui-selected-bg);
-  font-size: 13px;
-  color: var(--ui-ink);
-}
-
-.room-preview-bar,
-.room-alert-bar {
-  justify-content: flex-start;
-}
-
-.room-alert-bar.is-danger {
-  border-color: color-mix(in srgb, var(--ui-danger) 42%, transparent);
-  background: color-mix(in srgb, var(--ui-danger) 10%, var(--ui-surface));
-  color: var(--ui-danger);
-}
-
 .room-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 288px;
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 14px;
+  align-items: stretch;
+}
+
+@media (min-width: 1720px) {
+  .room-workspace {
+    grid-template-columns: minmax(0, 1fr) 420px;
+  }
 }
 
 .room-stage-col {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
+  min-height: 0;
+}
+
+.room-stage-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.room-edit-toggle {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-primary);
+  background: color-mix(in srgb, var(--ui-primary) 14%, var(--ui-surface));
+  color: var(--ui-primary);
+  font-size: 12.5px;
+  font-weight: 650;
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  box-shadow: var(--ui-shadow-sm);
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.room-edit-toggle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ui-primary) 22%, var(--ui-surface));
+}
+
+.room-edit-toggle.is-editing {
+  border-color: var(--ui-border-strong);
+  background: color-mix(in srgb, var(--ui-surface) 90%, transparent);
+  color: var(--ui-ink);
+}
+
+.room-edit-toggle.is-editing:hover:not(:disabled) {
+  background: var(--ui-selected-bg);
+}
+
+.room-edit-toggle:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.room-edit-toggle__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ui-warning, #d97706);
 }
 
 .room-stage-scroll {
-  overflow: auto;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
   border: 1px solid var(--glass-border);
-  border-radius: 16px;
+  border-radius: 14px;
   background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--ui-surface) 92%, #f5e6c8 8%), var(--ui-surface-soft));
+}
+
+.room-stage-scroll.is-zoomed {
+  overflow: auto;
 }
 
 .room-stage {
   position: relative;
-  min-width: 100%;
-  aspect-ratio: 1000 / 680;
+  width: min(100cqw, calc(100cqh * 920 / 560));
+  height: auto;
+  aspect-ratio: 920 / 560;
+  flex-shrink: 0;
+  margin: auto;
   user-select: none;
+}
+
+.room-stage.is-editing {
   touch-action: none;
+}
+
+@media (min-width: 1101px) {
+  .room-shell {
+    flex: 1 1 0;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+    padding: 14px 18px;
+    gap: 10px;
+  }
+
+  .room-workspace {
+    flex: 1 1 0;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .room-stage-col {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .room-stage-wrap {
+    flex: 1 1 0;
+    overflow: hidden;
+  }
+
+  .room-stage-scroll {
+    height: auto;
+    container-type: size;
+  }
+
+  .room-tray {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
 }
 
 .room-stage.is-placing {
@@ -1963,11 +2701,15 @@ function allowedZonesHint(itemId: number): string {
 .room-sprite {
   position: absolute;
   transform: translate(-50%, var(--anchor-y, -85%));
-  cursor: grab;
+  cursor: pointer;
   transition: filter 0.14s ease, opacity 0.14s ease;
 }
 
-.room-sprite.is-locked {
+.room-stage.is-editing .room-sprite {
+  cursor: grab;
+}
+
+.room-stage.is-editing .room-sprite.is-locked {
   cursor: pointer;
 }
 
@@ -2063,45 +2805,152 @@ function allowedZonesHint(itemId: number): string {
   pointer-events: none;
 }
 
-.room-inspector {
+.room-dock {
+  flex-shrink: 0;
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 60px;
+  padding: 0 14px;
   border: 1px solid var(--glass-border);
   border-radius: 14px;
   background: var(--ui-surface-soft);
+  color: var(--ui-ink);
+  transition: border-color 0.16s ease, background-color 0.16s ease;
 }
 
-.room-inspector__head {
+.room-dock.is-active {
+  border-color: var(--ui-selected-border);
+  background: var(--ui-selected-bg);
+}
+
+.room-dock.is-danger {
+  border-color: color-mix(in srgb, var(--ui-danger) 42%, transparent);
+  background: color-mix(in srgb, var(--ui-danger) 10%, var(--ui-surface));
+  color: var(--ui-danger);
+}
+
+.room-dock__info {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
+  min-width: 0;
+  flex: 1;
 }
 
-.room-inspector__icon {
-  border-radius: 10px;
+.room-dock__icon {
+  border-radius: 8px;
   background: var(--ui-bg-soft);
   object-fit: contain;
   flex-shrink: 0;
 }
 
-.room-inspector__btns {
+.room-dock__text {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.3;
 }
 
-.room-skin-strip {
+.room-dock__sub {
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.room-dock__notice {
+  font-size: 13px;
+  min-width: 0;
+}
+
+.room-dock__badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ui-bg-soft);
+  color: var(--ui-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.room-dock__badge.is-primary {
+  background: color-mix(in srgb, var(--ui-primary) 14%, transparent);
+  color: var(--ui-primary);
+}
+
+.room-dock__badge.is-danger {
+  background: color-mix(in srgb, var(--ui-danger) 14%, transparent);
+  color: var(--ui-danger);
+}
+
+.room-upg-btn {
+  width: 72px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.room-upg-btn.is-ready {
+  border: 1px solid var(--ui-selected-border);
+  background: var(--ui-selected-bg);
+  color: var(--ui-primary);
+}
+
+.room-upg-btn.is-ready:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ui-primary) 18%, transparent);
+}
+
+.room-upg-btn.is-disabled,
+.room-upg-btn:disabled {
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-soft);
+  color: var(--ui-muted);
+  cursor: not-allowed;
+}
+
+.room-browse-head {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.room-exit-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ui-ink);
+}
+
+.room-dock__hint {
+  font-size: 11.5px;
+  color: var(--ui-muted);
+}
+
+.room-dock__actions {
+  display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--ui-border);
+  flex-shrink: 0;
+}
+
+.room-skin-popover {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 320px;
 }
 
 .room-skin-chip {
@@ -2135,30 +2984,37 @@ function allowedZonesHint(itemId: number): string {
   border: 1px solid var(--glass-border);
   border-radius: 14px;
   background: var(--ui-surface-soft);
-  max-height: 600px;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .room-tray__tabs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  background: var(--ui-bg-soft);
 }
 
 .room-tray__tab {
   padding: 6px 8px;
-  border: 1px solid var(--ui-border);
-  border-radius: 10px;
-  background: var(--ui-surface);
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
   color: var(--ui-muted);
   font-size: 12px;
-  font-weight: var(--fw-600, 600);
+  font-weight: var(--fw-500, 500);
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .room-tray__tab.is-active {
-  border-color: var(--ui-selected-border);
   background: var(--ui-selected-bg);
-  color: var(--ui-ink);
+  color: var(--ui-selected-ink);
+  font-weight: var(--fw-600, 600);
+  box-shadow: inset 0 0 0 1px var(--ui-selected-border), var(--ui-selected-shadow);
 }
 
 .room-tray__search {
@@ -2200,11 +3056,12 @@ function allowedZonesHint(itemId: number): string {
 }
 
 .room-tray__list {
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
   overflow-y: auto;
-  min-height: 160px;
+  min-height: 0;
 }
 
 .room-tray__item {
@@ -2236,8 +3093,34 @@ function allowedZonesHint(itemId: number): string {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .room-stage-scroll {
+    container-type: normal;
+    height: auto;
+    min-height: 280px;
+    aspect-ratio: 920 / 560;
+    overflow: auto;
+  }
+
+  .room-stage {
+    width: 100%;
+    height: 100%;
+  }
+
   .room-tray {
-    max-height: 360px;
+    height: auto;
+    max-height: 440px;
+  }
+
+  .room-dock {
+    height: auto;
+    min-height: 54px;
+    padding: 10px 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .room-dock__actions {
+    flex-wrap: wrap;
   }
 }
 
@@ -2246,6 +3129,106 @@ function allowedZonesHint(itemId: number): string {
   .room-chip-btn,
   .room-tray__item {
     transition: none;
+  }
+}
+
+.room-hud-strip {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-soft);
+}
+
+.room-hud-metric {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ui-ink);
+}
+
+.room-hud-label {
+  font-size: 11px;
+  color: var(--ui-muted);
+}
+
+.room-hud-delta {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.room-hud-delta.is-up {
+  color: var(--ui-primary);
+  background: color-mix(in srgb, var(--ui-primary) 14%, transparent);
+}
+
+.room-hud-delta.is-down {
+  color: var(--ui-danger);
+  background: color-mix(in srgb, var(--ui-danger) 14%, transparent);
+}
+
+.room-hud-bad-btn {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ui-danger) 45%, transparent);
+  background: color-mix(in srgb, var(--ui-danger) 14%, transparent);
+  color: var(--ui-danger);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.room-sprite.is-rug-hidden {
+  opacity: 0.14 !important;
+  pointer-events: none !important;
+}
+
+.room-sprite__alert-bang {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(220, 38, 38, 0.45);
+  pointer-events: none;
+  z-index: 30;
+}
+
+.room-skin-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.room-coin-skin-tip {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  font-size: 11px;
+  color: var(--ui-muted);
+  line-height: 1.45;
+}
+
+@media (max-width: 900px) {
+  .room-hud-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

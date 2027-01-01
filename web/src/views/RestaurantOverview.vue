@@ -20,6 +20,7 @@ import { useRestaurantStore } from '@/stores/restaurant'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
 import { formatClaimToast } from '@/utils/reward-toast'
+import { resolveRoomDimensions } from '@/utils/restaurant-room-engine'
 
 const layout = useOverviewLayout('restaurant', RESTAURANT_WIDGET_DEFS)
 const draggingId = ref('')
@@ -201,11 +202,22 @@ const activeStudySummary = computed(() => {
   const current = currentStudyRecord.value
   if (!current)
     return ''
-  const dishName = dishNameMap.value.get(Number(current.dish_id)) || `菜品 #${current.dish_id}`
+  const dishId = Number(current.dish_id)
+  const dishName = dishNameMap.value.get(dishId) || `菜品 #${current.dish_id}`
+  const dishRow = dishes.value.find(d => Number(d.dishId) === dishId)
+  const catalogDish = restaurantStore.catalog?.dishes.get(dishId)
+  const cuisineId = Number(dishRow?.cuisineId || 0)
+  const cuisineName = cuisineId > 0
+    ? (restaurantStore.catalog?.cuisines.get(cuisineId)?.name || '')
+    : (catalogDish?.cuisineName || '')
+  const dishLevel = Number(dishRow?.requiredLevel || catalogDish?.level || 0)
+  const metaParts = [dishLevel > 0 ? `Lv.${dishLevel}` : '', cuisineName].filter(Boolean)
+  const metaText = metaParts.join(' · ')
   const cap = Number(current.proficiencyCap || 0)
   const acc = Number(current.accumulatedProficiency ?? current.dishProficiency ?? 0)
   const prefix = Number(current.state) === 2 ? '已完成待召回' : '偷师中'
-  return cap > 0 ? `${prefix}：${dishName}（累计熟练度 ${acc} / ${cap}）` : `${prefix}：${dishName}`
+  const detailParts = [metaText, cap > 0 ? `累计熟练度 ${acc} / ${cap}` : ''].filter(Boolean)
+  return detailParts.length ? `${prefix}：${dishName}（${detailParts.join(' · ')}）` : `${prefix}：${dishName}`
 })
 
 async function handleRecallStudy() {
@@ -230,9 +242,8 @@ const expansionSize = computed(() => {
   const exp = restaurant.value?.expansion
   if (!exp)
     return isOnline.value ? '初始规格' : '—'
-  const x = Number(exp.x ?? exp.x_size ?? 0)
-  const y = Number(exp.y ?? exp.y_size ?? 0)
-  return x && y ? `${x} × ${y}` : `已扩建 ${Number(exp.count || 0)} 次`
+  const dims = resolveRoomDimensions(exp, restaurant.value?.layout?.layout?.covers || restaurant.value?.layout?.covers || [])
+  return `${dims.width} × ${dims.height}`
 })
 
 function slotPercent(slot: any) {
@@ -665,10 +676,15 @@ onBeforeUnmount(() => {
             </div>
 
             <footer class="rst-mod__foot">
-              <span>{{ researchingDishes.length ? `研发中：${researchingDishes.map(d => d.name).join('、')}` : '当前无研发中菜品' }}</span>
-              <BaseButton to="/restaurant/decor" variant="text" size="sm">
-                餐厅装修 →
-              </BaseButton>
+              <span class="min-w-0 truncate">{{ researchingDishes.length ? `研发中：${researchingDishes.map(d => d.name).join('、')}` : '当前无研发中菜品' }}</span>
+              <div class="rst-mod__actions">
+                <BaseButton to="/restaurant/decor?tab=layouts&sub=workshop" variant="secondary" size="sm">
+                  <span class="i-carbon-idea text-[var(--ui-primary)]" />创意工坊
+                </BaseButton>
+                <BaseButton to="/restaurant/decor" variant="text" size="sm">
+                  餐厅装修 →
+                </BaseButton>
+              </div>
             </footer>
           </section>
 
@@ -755,6 +771,7 @@ onBeforeUnmount(() => {
 
 .rst-mod__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }

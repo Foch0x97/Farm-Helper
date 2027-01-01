@@ -694,6 +694,123 @@ function routeDemoRequest(config: InternalAxiosRequestConfig) {
     state.restaurantState.growthClaimed.add('2')
     return okResponse(config, { claimed: 2, rewards: [{ id: 1036, name: '厨神券', count: 300 }, { id: 1034, name: '美食金币', count: 35000 }] })
   }
+  if (path === '/api/restaurant/decor-hub/state') {
+    const curated = [
+      {
+        id: 'demo_faux_2f',
+        title: '复式假两层·经典视差布局',
+        summary: '一层前厅迎宾、二层景观高台，层次分明且动线通畅。',
+        stageLabel: '16×16 颜值',
+        styleCategory: 'aesthetic',
+        tags: ['假两层', '颜值'],
+        width: 16,
+        height: 16,
+        tableCount: 12,
+        stoveCount: 4,
+        decorScore: 2080,
+        avgWaiterSteps: 10,
+        renderTiles: [
+          [18020001, 101, 5, 5, 1], [18020001, 101, 5, 7, 1], [18020001, 101, 5, 9, 1], [18020001, 101, 5, 11, 1],
+          [18010001, 102, 9, 5, 4], [18010001, 102, 9, 6, 4], [18010001, 102, 12, 5, 2], [18010001, 102, 12, 6, 2],
+          [18010001, 102, 7, 8, 1], [18010001, 102, 8, 8, 1], [18010001, 102, 9, 13, 4], [18010001, 102, 9, 14, 4],
+          [18010001, 102, 12, 13, 2], [18010001, 102, 12, 14, 2], [18010001, 102, 15, 13, 4], [18010001, 102, 15, 14, 4],
+          [18080019, 102, 7, 12, 1], [18080019, 102, 9, 12, 1], [18080019, 102, 11, 12, 1], [18080019, 102, 13, 12, 1],
+          [18100014, 105, 3, 2, 1], [18100014, 105, 5, 2, 1], [18100014, 105, 10, 2, 1], [18100014, 105, 12, 2, 1],
+        ],
+      },
+      {
+        id: 'demo_u_trap',
+        title: 'U型圈养秒取·翻台王',
+        summary: '出餐台黄金内廊围成 U 型桌椅，服务员 1–2 步秒取秒送。',
+        stageLabel: '12×12 起步',
+        styleCategory: 'efficiency',
+        tags: ['圈养秒取', '效率'],
+        width: 12,
+        height: 12,
+        tableCount: 10,
+        stoveCount: 3,
+        decorScore: 1026,
+        avgWaiterSteps: 5.9,
+        renderTiles: [
+          [18020001, 101, 5, 5, 1], [18020001, 101, 5, 7, 1], [18020001, 101, 5, 9, 1],
+          [18010001, 102, 9, 5, 4], [18010001, 102, 9, 6, 4], [18010001, 102, 9, 7, 4], [18010001, 102, 9, 8, 4],
+          [18010001, 102, 7, 9, 1], [18010001, 102, 8, 9, 1], [18010001, 102, 12, 5, 2], [18010001, 102, 12, 6, 2],
+        ],
+      },
+    ]
+    return okResponse(config, {
+      hubAvailable: true,
+      hubError: '',
+      selected: { type: 'mine', id: 'mine', title: '默认方案', width: 12, height: 12 },
+      myScheme: null,
+      personalSchemes: [],
+      curated,
+      favorites: [],
+      submissions: [],
+    })
+  }
+  if (path === '/api/restaurant/decor-hub/plaza' && method === 'get') {
+    const items = [
+      {
+        id: 'ws_demo_1',
+        title: '复式假两层·经典视差布局',
+        authorName: '演示餐厅',
+        summary: '一层前厅迎宾、二层景观高台，层次分明且动线通畅。',
+        styleCategory: 'aesthetic',
+        tags: ['假两层', '颜值'],
+        width: 16,
+        height: 16,
+        tableCount: 12,
+        stoveCount: 4,
+        decorScore: 2080,
+        avgWaiterSteps: 10,
+        favoriteCount: 128,
+        usageCount: 342,
+        favorited: false,
+        renderTiles: [
+          [18020001, 101, 5, 5, 1], [18020001, 101, 5, 7, 1], [18020001, 101, 5, 9, 1], [18020001, 101, 5, 11, 1],
+          [18010001, 102, 9, 5, 4], [18010001, 102, 9, 6, 4], [18010001, 102, 12, 5, 2], [18010001, 102, 12, 6, 2],
+          [18010001, 102, 9, 13, 4], [18010001, 102, 9, 14, 4], [18010001, 102, 12, 13, 2], [18010001, 102, 12, 14, 2],
+          [18080019, 102, 7, 12, 1], [18080019, 102, 9, 12, 1], [18080019, 102, 11, 12, 1], [18080019, 102, 13, 12, 1],
+        ],
+      },
+      {
+        id: 'ws_demo_2',
+        title: 'U型圈养秒取·翻台王',
+        authorName: '演示餐厅',
+        summary: '出餐台黄金内廊围成 U 型桌椅，服务员 1–2 步秒取秒送。',
+        styleCategory: 'efficiency',
+        tags: ['圈养秒取', '效率'],
+        width: 12,
+        height: 12,
+        tableCount: 10,
+        stoveCount: 3,
+        decorScore: 1026,
+        avgWaiterSteps: 5.9,
+        favoriteCount: 96,
+        usageCount: 280,
+        favorited: false,
+        renderTiles: [
+          [18020001, 101, 5, 5, 1], [18020001, 101, 5, 7, 1], [18020001, 101, 5, 9, 1],
+          [18010001, 102, 9, 5, 4], [18010001, 102, 9, 6, 4], [18010001, 102, 9, 7, 4], [18010001, 102, 9, 8, 4],
+          [18010001, 102, 7, 9, 1], [18010001, 102, 8, 9, 1], [18010001, 102, 12, 5, 2], [18010001, 102, 12, 6, 2],
+        ],
+      },
+    ]
+    return okResponse(config, { items, total: items.length, page: 1, pageSize: 12 })
+  }
+  if (path.startsWith('/api/restaurant/decor-hub/')) {
+    if (path.includes('/favorite'))
+      return okResponse(config, { favorited: true, favoriteCount: 129 })
+    return okResponse(config, { demo: true })
+  }
+  if (path === '/api/admin/protected-gids') {
+    if (method === 'get')
+      return okResponse(config, { list: [] })
+    return okResponse(config, { list: [] })
+  }
+  if (path.startsWith('/api/admin/protected-gids/'))
+    return okResponse(config, { list: [] })
 
   // Activity Center
   if (path === '/api/activity-center/activities') {

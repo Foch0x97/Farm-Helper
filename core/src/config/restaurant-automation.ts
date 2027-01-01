@@ -10,6 +10,10 @@ export const RESTAURANT_HIRE_HOURS_OPTIONS = [6, 12, 24] as const;
 export type RestaurantHireHours = typeof RESTAURANT_HIRE_HOURS_OPTIONS[number];
 export const RESTAURANT_DISMISS_MIN_GRADES = [2, 3] as const;
 export type RestaurantDismissMinGrade = typeof RESTAURANT_DISMISS_MIN_GRADES[number];
+export const RESTAURANT_SKIN_STRATEGIES = ['score', 'set_first'] as const;
+export type RestaurantSkinStrategy = typeof RESTAURANT_SKIN_STRATEGIES[number];
+export const RESTAURANT_RESEARCH_PRIORITIES = ['high', 'low'] as const;
+export type RestaurantResearchPriority = typeof RESTAURANT_RESEARCH_PRIORITIES[number];
 
 export const RESTAURANT_AUTOMATION_DEFAULTS = {
     restaurant_auto_orders: true,
@@ -24,6 +28,7 @@ export const RESTAURANT_AUTOMATION_DEFAULTS = {
     restaurant_allow_stock_loss: false,
     restaurant_shelf_slot_mode: 'all' as RestaurantShelfSlotMode,
     restaurant_auto_research: false,
+    restaurant_research_priority: 'high' as RestaurantResearchPriority,
     restaurant_auto_speed_research: false,
     restaurant_auto_study: false,
     restaurant_fast_study: false,
@@ -49,7 +54,10 @@ export const RESTAURANT_AUTOMATION_DEFAULTS = {
     restaurant_auto_clean_social: true,
     restaurant_auto_friend_interact: true,
     restaurant_auto_build: false,
+    restaurant_auto_place_decor: false,
+    restaurant_auto_replace_low_decor: false,
     restaurant_auto_skin: false,
+    restaurant_skin_strategy: 'score' as RestaurantSkinStrategy,
     restaurant_check_seconds: 300, // 兼容旧配置
     restaurant_check_minutes: 5, // 兼容旧配置
     restaurant_check_min_seconds: 300,
@@ -94,6 +102,8 @@ export const RESTAURANT_OWN_SWITCH_KEYS = [
     'restaurant_auto_share',
     'restaurant_auto_clean_social',
     'restaurant_auto_build',
+    'restaurant_auto_place_decor',
+    'restaurant_auto_replace_low_decor',
     'restaurant_auto_skin',
 ] as const;
 
@@ -228,6 +238,16 @@ export function normalizeRestaurantSetting(key: string, value: unknown): boolean
             throw Object.assign(new Error('请选择有效的餐厅槽位上架模式'), { code: 'INVALID_CONFIG' });
         }
         return text;
+    }
+    if (key === 'restaurant_skin_strategy') {
+        const text = String(value || '').trim();
+        if ((RESTAURANT_SKIN_STRATEGIES as readonly string[]).includes(text)) {
+            return text;
+        }
+        return 'score';
+    }
+    if (key === 'restaurant_research_priority') {
+        return String(value || '').trim() === 'low' ? 'low' : 'high';
     }
     if (key === 'restaurant_main_dish' || key === 'restaurant_side_dish') {
         if (value === null || value === undefined || value === '') return 0;

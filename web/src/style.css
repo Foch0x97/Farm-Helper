@@ -789,6 +789,18 @@ th {
     var(--glass-shadow) !important;
 }
 
+.n-modal-mask,
+.n-drawer-mask {
+  background-color: rgba(12, 18, 15, 0.44) !important;
+  backdrop-filter: blur(6px) saturate(110%);
+  -webkit-backdrop-filter: blur(6px) saturate(110%);
+}
+
+.dark .n-modal-mask,
+.dark .n-drawer-mask {
+  background-color: rgba(4, 8, 6, 0.56) !important;
+}
+
 .n-input,
 .n-input-number,
 .n-base-selection {

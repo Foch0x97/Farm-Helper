@@ -1,3 +1,4 @@
+const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const { createRequire } = require('node:module');
 const { dirname, join, resolve } = require('node:path');
@@ -15,11 +16,27 @@ const targets = {
 };
 
 function packageTarget(target, output, env = process.env) {
-  execFileSync(process.execPath, [pkgMain, '.', '--no-bytecode', '--public', '--public-packages', '*', '--targets', target, '--output', output], {
-    cwd: core,
-    env,
-    stdio: 'inherit',
-  });
+  const hubSecret = String(env.FARM_HUB_SIGNING_SECRET || '').trim();
+  const secretFile = join(core, 'dist', 'config', 'hub-release-secret.js');
+  const origSecretContent = (hubSecret && fs.existsSync(secretFile)) ? fs.readFileSync(secretFile, 'utf8') : null;
+  try {
+    if (origSecretContent !== null) {
+      const patched = origSecretContent.replace("INJECTED_HUB_SIGNING_SECRET = ''", `INJECTED_HUB_SIGNING_SECRET = ${JSON.stringify(hubSecret)}`);
+      if (patched !== origSecretContent) {
+        fs.writeFileSync(secretFile, patched, 'utf8');
+      }
+    }
+    execFileSync(process.execPath, [pkgMain, '.', '--no-bytecode', '--public', '--public-packages', '*', '--targets', target, '--output', output], {
+      cwd: core,
+      env,
+      stdio: 'inherit',
+    });
+  }
+  finally {
+    if (origSecretContent !== null) {
+      fs.writeFileSync(secretFile, origSecretContent, 'utf8');
+    }
+  }
 }
 
 async function main() {

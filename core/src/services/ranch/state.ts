@@ -1,6 +1,6 @@
 import { ranchExperienceOverview } from './experience';
 import { getRanchFriendList } from './friend-roster';
-import { getShinePanel, isShineAdult } from './shine';
+import { getShinePanel, isShineAdult, mapRanchBagShine } from './shine';
 import { SHINE_GIFT_ITEM_ID, shineCubs } from '../../config/ranch-shine';
 import { getLab, labActivation } from './lab';
 
@@ -173,6 +173,7 @@ function inventory(raw: any): any[] {
                 weightX10: item.item_detail.ranch_product.weight_x10, tier: item.item_detail.ranch_product.tier,
                 priceRate: quantity(item.item_detail.ranch_product.price_rate),
             } : null,
+            shine: mapRanchBagShine(item),
         };
     });
 }

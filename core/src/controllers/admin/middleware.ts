@@ -74,7 +74,9 @@ const userAccountReads = new Set([
     '/account-ledger', '/status', '/diamond', '/lands', '/bag', '/bag/seeds', '/seeds', '/daily-gifts', '/settings', '/settings/strategy-template',
     '/pets', '/pets/protect-logs', '/dog/skill-gifts', '/collections', '/illustrated', '/farm/interaction-items',
     '/friends', '/friends/cache', '/interact-records', '/friend-interaction-items', '/friend-blacklist', '/friend-known-gids',
-    '/ranch', '/ranch-friend-blacklist', '/restaurant/page', '/solar-calendar', '/farm-shops', '/props-shop', '/game-mall', '/mystery-shop',
+    '/ranch', '/ranch-friend-blacklist', '/restaurant/page',
+    '/restaurant/decor-hub/state', '/restaurant/decor-hub/plaza',
+    '/solar-calendar', '/farm-shops', '/props-shop', '/game-mall', '/mystery-shop',
     '/activity-center/activities', '/activity-center/ranch-activities', '/activity-center/restaurant-activities', '/activity-center/snapshot', '/activity-center/group', '/activity-center/annual-report',
 ]);
 const userAccountWrites = new Set([
@@ -131,6 +133,7 @@ const userAccountWrites = new Set([
     '/friend-known-gids/batch-add', '/friend-known-gids/batch-remove',
     '/ranch/illustrated/clear-new', '/ranch-friend-blacklist/toggle',
     '/restaurant/action', '/restaurant/events/claim',
+    '/restaurant/decor-hub/select', '/restaurant/decor-hub/my-scheme', '/restaurant/decor-hub/personal-schemes', '/restaurant/decor-hub/plaza',
     '/farm-shops/purchase', '/props-shop/purchase', '/game-mall/purchase', '/mystery-shop/purchase', '/gift-code/redeem',
 ]);
 const userGeneralReads = new Set([
@@ -191,17 +194,20 @@ function createPanelAuth(ctx: AdminContext) {
             const scopedLog = req.method === 'GET' && req.path === '/logs'
                 && (queryId === undefined || queryId === accountId);
             const read = (req.method === 'GET' && (userAccountReads.has(req.path)
-                || /^\/friend\/\d+\/lands$/.test(req.path)))
+                || /^\/friend\/\d+\/lands$/.test(req.path)
+                || /^\/restaurant\/decor-hub\/plaza\/[a-zA-Z0-9_-]+$/.test(req.path)))
                 || (req.method === 'GET' && !!harvestLink);
             const ranchAction = req.method === 'POST' && /^\/ranch\/([A-Za-z-]+)(?:\/quote)?$/.exec(req.path);
             const write = (req.method === 'POST' && (userAccountWrites.has(req.path)
                 || /^\/friend\/\d+\/(?:op|delete|interaction-items\/(?:use-batch|use-farm))$/.test(req.path)
+                || /^\/restaurant\/decor-hub\/plaza\/[a-zA-Z0-9_-]+\/(?:favorite|use|report)$/.test(req.path)
                 || (ranchAction && (ranchAction[1] === 'acknowledge' || require('../../services/ranch/contract').ACTIONS.includes(ranchAction[1])))
                 || /^\/(?:solar-calendar|collections)\/[a-z-]+$/.test(req.path)
                 || /^\/activity-center\/solar-terms\/[^/]+\/claim$/.test(req.path)))
-                || (req.method === 'PUT' && !!harvestLink);
+                || (req.method === 'PUT' && (!!harvestLink || /^\/restaurant\/decor-hub\/plaza\/[a-zA-Z0-9_-]+$/.test(req.path)));
             const remove = req.method === 'DELETE'
-                && (req.path === '/logs' || !!deleteAccount || req.path === '/plant-blacklist' || /^\/plant-blacklist\/\d+$/.test(req.path));
+                && (req.path === '/logs' || !!deleteAccount || req.path === '/plant-blacklist' || /^\/plant-blacklist\/\d+$/.test(req.path)
+                    || /^\/restaurant\/decor-hub\/(?:plaza|personal-schemes)\/[a-zA-Z0-9_-]+$/.test(req.path));
             if ((action || scopedLog || read || write || remove) && userOwnsAccount(ctx, user.id, accountId)) {
                 const account = getAccountList(ctx).find(entry => String(entry.id) === accountId);
                 const requiresPlatformPermission = write || (action && req.path.endsWith('/start'))

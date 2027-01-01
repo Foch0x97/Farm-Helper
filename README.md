@@ -15,6 +15,7 @@
   &nbsp;·&nbsp; <a href="https://hub.docker.com/r/foch0x97/farm-helper">Docker Hub</a>
   &nbsp;·&nbsp; <a href="docs/features.md">功能与截图</a>
   &nbsp;·&nbsp; <a href="CHANGELOG.md">更新日志</a>
+  &nbsp;·&nbsp; <a href="AI_POLICY.md">许可与 AI 政策</a>
 </p>
 
 <p align="center">
@@ -148,4 +149,6 @@ pnpm dev
 
 ---
 
-<p align="center"><strong>使用许可与免责声明：本项目自有代码适用 <a href="LICENSE">非商业使用许可（LICENSE）</a>，仅供个人非商业学习与研究。未经书面许可，禁止用于商业用途、收费分发、付费代挂/托管，亦不得复制或改写并入其他项目或另行对外分发源码、安装包及容器镜像。请遵守游戏服务条款，并自行承担使用风险。</strong></p>
+<p align="center"><strong>使用许可与免责声明：本项目自有代码适用非商业专有许可（<a href="LICENSE">LICENSE</a> / <a href="NOTICE">NOTICE</a> / <a href="AI_POLICY.md">AI 使用政策</a>），仅供个人非商业学习与研究。未经书面许可，禁止用于商业用途、收费分发、付费代挂/托管，亦不得复制、改写或移植并入其他项目（无论是否借助 AI）或用于 AI 训练与数据挖掘。请遵守游戏服务条款，并自行承担使用风险。</strong></p>
+
+<p align="center"><sub>Copyright &copy; 2026-2027 Foch0x97 (Farm-Helper). All Rights Reserved (<code>LicenseRef-Farm-Helper-NonCommercial</code>). Without prior explicit written authorization, copying, adapting, AI-assisted porting into external projects, redistribution, and AI training / TDM are strictly prohibited.</sub></p>

@@ -341,7 +341,7 @@ async function confirmSwitchCuisine() {
                 </span>
               </div>
               <p class="rst-muted">
-                {{ cuisineNameById.get(Number(dish.cuisineId)) || '菜系' }} · {{ dish.type || '主餐' }} · 售价 {{ formatCostText(dish.sellPrice) || '—' }} · 经验 {{ dish.exp || 0 }}
+                {{ Number(dish.cuisineId) === 0 ? '通用' : (cuisineNameById.get(Number(dish.cuisineId)) || '菜系') }} · {{ dish.type || '主餐' }} · 售价 {{ formatCostText(dish.sellPrice) || '—' }} · 经验 {{ dish.exp || 0 }}
               </p>
               <p v-if="dish.researchProgress?.endAtMs" class="rst-muted">
                 预计完成：{{ new Date(Number(dish.researchProgress.endAtMs)).toLocaleString() }}

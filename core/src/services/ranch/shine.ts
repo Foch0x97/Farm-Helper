@@ -6,7 +6,30 @@ const { animalMap, itemDto, error, positiveCount, positiveId, quantity, signatur
 const PANEL_TYPE = 3;
 const PLACEMENT_LIMIT = 3;
 export const SHINE_COLORS = ['黄金', '紫晶', '蓝晶', '白晶', '黑晶'];
+export const SHINE_TIERS: Record<number, string> = {
+    1: '微光',
+    2: '流光',
+    3: '星耀',
+    4: '璀璨',
+    5: '极曜',
+};
 const EFFECTS = ['金券加成', '牧场经验加成', '生长时间缩减', '产物数量', '变异概率'];
+
+export function mapRanchBagShine(item: any): { colorId: number; colorName: string; tier: number; tierName: string; score: number } | null {
+    const shine = item?.item_detail?.ranch_product?.shine;
+    if (Number(shine?.active) !== 2 || !shine?.color) return null;
+    const colorId = Number(shine.color.color) || 0;
+    const tier = Number(shine.color.tier) || 0;
+    const score = Math.max(0, Number(shine.color.score) || 0);
+    if (!colorId && !tier && !score) return null;
+    return {
+        colorId,
+        colorName: SHINE_COLORS[colorId - 1] || '未知',
+        tier,
+        tierName: SHINE_TIERS[tier] || '未知',
+        score,
+    };
+}
 
 function parsePanel(panel: any) {
     const rows = panel.entries.map((entry: any) => {
