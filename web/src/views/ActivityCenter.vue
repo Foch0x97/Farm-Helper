@@ -97,7 +97,7 @@ watch(stellarDetailsAvailable, (available) => {
 
 onMounted(() => {
   if (props.space === 'farm')
-    activityStore.refresh(accountId())
+    activityStore.lazyLoad(accountId())
 })
 onUnmounted(() => {
   appStore.activityDetailOpen = false

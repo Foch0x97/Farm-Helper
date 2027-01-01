@@ -54,8 +54,6 @@ export const RESTAURANT_AUTOMATION_DEFAULTS = {
     restaurant_auto_clean_social: true,
     restaurant_auto_friend_interact: true,
     restaurant_auto_build: false,
-    restaurant_auto_place_decor: false,
-    restaurant_auto_replace_low_decor: false,
     restaurant_auto_skin: false,
     restaurant_skin_strategy: 'score' as RestaurantSkinStrategy,
     restaurant_check_seconds: 300, // 兼容旧配置
@@ -102,8 +100,6 @@ export const RESTAURANT_OWN_SWITCH_KEYS = [
     'restaurant_auto_share',
     'restaurant_auto_clean_social',
     'restaurant_auto_build',
-    'restaurant_auto_place_decor',
-    'restaurant_auto_replace_low_decor',
     'restaurant_auto_skin',
 ] as const;
 

@@ -520,19 +520,6 @@ function routeDemoRequest(config: InternalAxiosRequestConfig) {
   }
   if (path === '/api/account-logs')
     return okResponse(config, state.logs.slice(-20).map(l => ({ time: l.time, action: l.tag, msg: l.msg })))
-  if (path === '/api/activity-center/annual-report') {
-    return okResponse(config, {
-      active: true,
-      inSeason: true,
-      groupId: '2027010100',
-      childId: '2027010101',
-      title: '年度报告',
-      startTime: Math.floor(Date.parse('2026-12-31T10:00:00+08:00') / 1000),
-      endTime: Math.floor(Date.parse('2027-01-08T00:00:00+08:00') / 1000) - 1,
-      readAt: Date.now(),
-      entry: 'listed',
-    })
-  }
   if (path === '/api/account-ledger') {
     return okResponse(config, {
       today: { gold: 624800, exp: 148200, coupon: 320, foodCoin: 84200 },

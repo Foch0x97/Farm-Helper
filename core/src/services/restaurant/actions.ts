@@ -168,190 +168,606 @@ function getSelectedSchemeForCurrentAccount() {
     }
 }
 
-async function autoPlaceTables(options: { includeDecor?: boolean; replaceLowDecor?: boolean } = {}): Promise<{ placedCount: number; message?: string }> {
+function mapLimitByType(invReply: any, typeId: number): number {
+    const raw = invReply?.limit_by_furniture_type;
+    if (!raw) return 0;
+    if (raw[typeId] !== undefined) return toNum(raw[typeId]);
+    if (raw[String(typeId)] !== undefined) return toNum(raw[String(typeId)]);
+    for (const key of Object.keys(raw)) if (toNum(key) === typeId) return toNum(raw[key]);
+    return 0;
+}
+
+function mapOwnedByType(invReply: any, typeId: number): number {
+    const raw = invReply?.owned_by_furniture_type;
+    if (!raw) return 0;
+    if (raw[typeId] !== undefined) return toNum(raw[typeId]);
+    if (raw[String(typeId)] !== undefined) return toNum(raw[String(typeId)]);
+    for (const key of Object.keys(raw)) if (toNum(key) === typeId) return toNum(raw[key]);
+    return 0;
+}
+
+function sumCoinCost(costs: any): number {
+    if (!Array.isArray(costs)) return 0;
+    return costs.reduce((sum: number, item: any) => {
+        const id = toNum(item?.id ?? item?.item_id ?? item?.itemId);
+        if (id !== 1034) return sum;
+        return sum + Math.abs(toNum(item?.count ?? item?.amount));
+    }, 0);
+}
+
+function getCoinBudget(): { enabled: boolean; dailyLimit: number; reserve: number } {
+    try {
+        const auto: any = require('../../models/store').getAutomation?.() || {};
+        return {
+            enabled: auto?.restaurant_coin_budget_enabled === true,
+            dailyLimit: Math.max(0, Math.trunc(toNum(auto?.restaurant_coin_daily_limit))),
+            reserve: Math.max(0, Math.trunc(toNum(auto?.restaurant_coin_reserve))),
+        };
+    } catch {
+        return { enabled: false, dailyLimit: 0, reserve: 0 };
+    }
+}
+
+async function applySelectedSchemeCore(options: {
+    rearrangePlaced: boolean;
+    allowCoinPurchase?: boolean;
+}): Promise<{
+    movedCount: number;
+    placedCount: number;
+    removedCount: number;
+    deferredCount: number;
+    totalApplied: number;
+    message?: string;
+}> {
     const layoutEngine = require('./layout-engine');
+    const rearrangePlaced = options.rearrangePlaced === true;
+    const allowCoinPurchase = options.allowCoinPurchase === true && !rearrangePlaced;
+    const schemeRec = getSelectedSchemeForCurrentAccount();
+    const rawSchemeItems: any[] = Array.isArray(schemeRec?.selectedPayload?.items)
+        ? schemeRec.selectedPayload.items
+        : [];
+    if (!rawSchemeItems.length) {
+        return {
+            movedCount: 0,
+            placedCount: 0,
+            removedCount: 0,
+            deferredCount: 0,
+            totalApplied: 0,
+            message: '请先在「装修方案 / 创意工坊」选择或保存一套方案',
+        };
+    }
+
     const restReply = await rpc('getRestaurant');
     const restaurant = restReply?.restaurant;
     const layoutId = toNum(restaurant?.layout?.layout_id) || 1;
     const layoutReply = await rpc('getLayout', { layout_id: layoutId });
     const layout = layoutReply?.layout || restaurant?.layout;
-    const invReply = await rpc('getBuildInventory');
-    if (!layout || !invReply) return { placedCount: 0, message: '未读取到布局与家具库存' };
+    // 注意：protobufjs 原始解码的 map<int64, int64> key 为 8 字节二进制串，必须经 toPlainMessage 转为十进制键
+    const invReply = toPlainMessage(await rpc('getBuildInventory'));
+    if (!layout || !invReply) {
+        return {
+            movedCount: 0,
+            placedCount: 0,
+            removedCount: 0,
+            deferredCount: 0,
+            totalApplied: 0,
+            message: '未读取到布局与家具库存',
+        };
+    }
 
-    const invFurnitures = Array.isArray(invReply.furnitures) ? invReply.furnitures : [];
-    const targetTypes = options.includeDecor
-        ? ['桌椅', '灶台', '出餐台', '学艺台', '地毯', '墙饰', '招牌', '摆件']
-        : ['桌椅', '灶台', '出餐台', '学艺台'];
-    const FALLBACK_ZONE: Record<string, number> = { 桌椅: 102, 灶台: 101, 出餐台: 103, 学艺台: 107, 地毯: 102, 摆件: 102, 墙饰: 105, 招牌: 105 };
+    const targetTypes = ['桌椅', '灶台', '地毯', '墙饰', '招牌', '摆件'];
+    const functionalTypes = new Set(['桌椅', '灶台']);
+    const FALLBACK_ZONE: Record<string, number> = {
+        桌椅: 102, 灶台: 101, 出餐台: 103, 学艺台: 107, 地毯: 102, 摆件: 102, 墙饰: 105, 招牌: 105,
+    };
     const typeNameById = cfg.FURNITURE_TYPE_NAMES || {};
     const typeIdByName: Record<string, number> = {};
     for (const key of Object.keys(typeNameById)) typeIdByName[String(typeNameById[key])] = Number(key);
-    const limitByType = (typeId: number): number => {
-        const raw = invReply?.limit_by_furniture_type;
-        if (!raw) return 0;
-        if (raw[typeId] !== undefined) return toNum(raw[typeId]);
-        if (raw[String(typeId)] !== undefined) return toNum(raw[String(typeId)]);
-        for (const key of Object.keys(raw)) if (toNum(key) === typeId) return toNum(raw[key]);
-        return 0;
-    };
-
-    const placedFurnitures = Array.isArray(layout.furnitures) ? layout.furnitures : [];
-    const idle = invFurnitures.filter((f: any) => {
-        const meta = cfg.getRestaurantFurniture(toNum(f?.item_id));
-        return !!meta && targetTypes.includes(meta.furniture_type);
-    });
-    if (!idle.length) return { placedCount: 0, message: '仓库中没有可自动摆放的家具' };
 
     const dims = layoutEngine.resolveRoomDimensions(restaurant?.expansion || layoutReply?.expansion);
     const { width, height, maxX, maxY } = dims;
-    const currentItems: any[] = placedFurnitures.filter((f: any) => f?.placement).map((f: any) => ({
+    const metaMap = layoutEngine.getFurnitureMetaMap();
+
+    const placedFurnitures = Array.isArray(layout.furnitures) ? layout.furnitures : [];
+    const invFurnitures = Array.isArray(invReply.furnitures) ? invReply.furnitures : [];
+
+    // 拆分方案点位：当前已扩建边界内 vs 超出边界（待扩建自动补摆）
+    const inBoundsTargets: Array<{ itemId: number; type: string; zoneId: number; x: number; y: number; direction: number }> = [];
+    let outOfBoundsCount = 0;
+    for (const raw of rawSchemeItems) {
+        const itemId = toNum(raw?.itemId);
+        const meta = cfg.getRestaurantFurniture(itemId);
+        if (!meta || !targetTypes.includes(meta.furniture_type)) continue;
+        const type = meta.furniture_type;
+        const zoneId = toNum(raw?.zoneId) || FALLBACK_ZONE[type] || 102;
+        const x = toNum(raw?.x);
+        const y = toNum(raw?.y);
+        const direction = Math.max(1, Math.min(4, toNum(raw?.direction) || (type === '桌椅' ? 2 : 1)));
+        const fp = layoutEngine.footprintForItem(itemId, direction);
+        const zb = layoutEngine.zoneBounds(zoneId, maxX, maxY);
+        if (x < zb.minX || y < zb.minY || x + fp.w - 1 > zb.maxX || y + fp.h - 1 > zb.maxY) {
+            outOfBoundsCount++;
+            continue;
+        }
+        inBoundsTargets.push({ itemId, type, zoneId, x, y, direction });
+    }
+
+    if (!inBoundsTargets.length) {
+        return {
+            movedCount: 0,
+            placedCount: 0,
+            removedCount: 0,
+            deferredCount: outOfBoundsCount,
+            totalApplied: 0,
+            message: outOfBoundsCount > 0
+                ? `当前房间尺寸（${width}×${height}）暂未覆盖方案点位，另有 ${outOfBoundsCount} 件待扩建后自动补摆`
+                : '当前扩建范围内暂无待补摆的方案点位',
+        };
+    }
+
+    const toLayoutItem = (f: any) => ({
         instanceId: toNum(f.instance_id),
         itemId: toNum(f.item_id),
-        zoneId: toNum(f.placement.zone_id) || 102,
-        x: toNum(f.placement.position_x),
-        y: toNum(f.placement.position_y),
-        direction: toNum(f.placement.direction) || 1,
+        zoneId: toNum(f.placement?.zone_id) || 102,
+        x: toNum(f.placement?.position_x),
+        y: toNum(f.placement?.position_y),
+        direction: toNum(f.placement?.direction) || 1,
         skinId: toNum(f?.skin?.skin_id) || undefined,
-    }));
+    });
 
-    // 若已选中装修方案（精选/广场/我的方案），优先按方案坐标逐步补齐（自动裁剪到当前已扩建范围）
-    const schemeRec = getSelectedSchemeForCurrentAccount();
-    const schemeTargets: any[] = Array.isArray(schemeRec?.selectedPayload?.items)
-        ? schemeRec.selectedPayload.items.filter((it: any) => {
-            const fp = layoutEngine.footprintForItem(toNum(it.itemId), toNum(it.direction) || 1);
-            const zb = layoutEngine.zoneBounds(toNum(it.zoneId) || 102, maxX, maxY);
-            return it.x >= zb.minX && it.y >= zb.minY && it.x + fp.w - 1 <= zb.maxX && it.y + fp.h - 1 <= zb.maxY;
-        })
-        : [];
-
-    const added: any[] = [];
-    const updated: any[] = [];
-    const removedIds: number[] = [];
-    let lastPreviewError = '';
-
-    // 优先尝试装饰件按分数降序（地毯→墙饰→招牌→摆件）
-    const placedTypeOrder = [...targetTypes];
-    for (const type of placedTypeOrder) {
-        const idleOfType = idle
-            .filter((f: any) => cfg.getRestaurantFurniture(toNum(f?.item_id))?.furniture_type === type)
-            .sort((a: any, b: any) => toNum(cfg.getRestaurantFurniture(toNum(b?.item_id))?.score) - toNum(cfg.getRestaurantFurniture(toNum(a?.item_id))?.score));
-        if (!idleOfType.length) continue;
-        const placedOfType = placedFurnitures.filter((f: any) => cfg.getRestaurantFurniture(toNum(f?.item_id))?.furniture_type === type);
-        const limit = limitByType(typeIdByName[type] || 0);
-        const availableSlots = limit > 0 ? Math.max(0, limit - placedOfType.length) : 4;
-        const maxPlace = Math.min(idleOfType.length, 4, availableSlots);
-
-        const defaultDir = type === '桌椅' ? 2 : type === '墙饰' ? 1 : type === '招牌' ? 1 : 1;
-        const candidates: Array<{ zoneId: number; x: number; y: number; direction: number }> = [];
-        const candKeys = new Set<string>();
-        const pushCand = (zoneId: number, x: number, y: number, direction: number) => {
-            const key = `${zoneId}:${x},${y},${direction}`;
-            if (candKeys.has(key)) return;
-            candKeys.add(key);
-            candidates.push({ zoneId, x, y, direction });
+    if (rearrangePlaced) {
+        // 模式 A：用户主动切换/应用方案，重排已摆可移动家具 + 补摆仓库空闲件 + 收纳多余旧件
+        const isMovablePlaced = (f: any) => {
+            if (!f?.placement) return false;
+            const itemId = toNum(f.item_id);
+            const fCfg = cfg.getRestaurantFurniture(itemId);
+            const meta = metaMap.get(itemId);
+            return Boolean(fCfg && targetTypes.includes(fCfg.furniture_type) && meta?.canDrag !== false);
         };
 
-        // 1) 优先按当前选中的装修方案坐标落位
-        for (const st of schemeTargets) {
-            const sm = cfg.getRestaurantFurniture(toNum(st.itemId));
-            if (sm?.furniture_type === type) {
-                pushCand(toNum(st.zoneId) || FALLBACK_ZONE[type] || 102, toNum(st.x), toNum(st.y), toNum(st.direction) || defaultDir);
-            }
-        }
-        // 2) 安全兜底坐标（严禁堵门 (8,3)、取餐点 (7,4) 与门口主通道 (8..10, 3..4)）
-        const fallbackZone = FALLBACK_ZONE[type] || 102;
-        const zb = layoutEngine.zoneBounds(fallbackZone, maxX, maxY);
-        for (let y = zb.minY; y <= zb.maxY; y++) {
-            for (let x = zb.minX; x <= zb.maxX; x++) {
-                // 桌椅/摆件默认避开门厅禁区
-                if ((type === '桌椅' || type === '摆件') && y <= 4 && x <= 10) continue;
-                pushCand(fallbackZone, x, y, defaultDir);
-            }
+        const fixedItems = placedFurnitures.filter((f: any) => f?.placement && !isMovablePlaced(f)).map(toLayoutItem);
+        const movablePlaced = placedFurnitures.filter(isMovablePlaced).map((f: any) => ({
+            ...toLayoutItem(f),
+            type: String(cfg.getRestaurantFurniture(toNum(f.item_id))?.furniture_type || ''),
+            fromPlaced: true,
+        }));
+        const idlePool = invFurnitures
+            .filter((f: any) => {
+                const fCfg = cfg.getRestaurantFurniture(toNum(f?.item_id));
+                return Boolean(fCfg && targetTypes.includes(fCfg.furniture_type));
+            })
+            .map((f: any) => ({
+                instanceId: toNum(f.instance_id),
+                itemId: toNum(f.item_id),
+                type: String(cfg.getRestaurantFurniture(toNum(f.item_id))?.furniture_type || ''),
+                skinId: toNum(f?.skin?.skin_id) || undefined,
+                zoneId: 102,
+                x: 0,
+                y: 0,
+                direction: 1,
+                fromPlaced: false,
+            }));
+
+        const pool = [...movablePlaced, ...idlePool];
+        const usedInstIds = new Set<number>();
+        const countByType = new Map<string, number>();
+        for (const fi of fixedItems) {
+            const t = cfg.getRestaurantFurniture(fi.itemId)?.furniture_type;
+            if (t) countByType.set(t, (countByType.get(t) || 0) + 1);
         }
 
-        for (let idx = 0; idx < maxPlace; idx++) {
-            const furniture = idleOfType[idx];
+        const matchedTargetIdx = new Set<number>();
+        const keptItems: Array<{ instanceId: number; itemId: number; type: string; zoneId: number; x: number; y: number; direction: number; skinId?: number }> = [];
+        const updatedCandidates: Array<{ instanceId: number; itemId: number; type: string; zoneId: number; x: number; y: number; direction: number; skinId?: number }> = [];
+        const addedCandidates: Array<{ instanceId: number; itemId: number; type: string; zoneId: number; x: number; y: number; direction: number; skinId?: number }> = [];
+        const activeItems: any[] = [...fixedItems];
+
+        // 1) 优先原位保留已经匹配目标坐标/方向/品类的已摆家具，减少无谓变更
+        for (let i = 0; i < inBoundsTargets.length; i++) {
+            const st = inBoundsTargets[i];
+            const exact = movablePlaced.find((p: any) => (
+                !usedInstIds.has(p.instanceId)
+                && p.zoneId === st.zoneId
+                && p.x === st.x
+                && p.y === st.y
+                && p.direction === st.direction
+                && (p.itemId === st.itemId || (functionalTypes.has(st.type) && p.type === st.type))
+            ));
+            if (!exact) continue;
+            const limit = mapLimitByType(invReply, typeIdByName[st.type] || 0);
+            const curCnt = countByType.get(st.type) || 0;
+            if (limit > 0 && curCnt >= limit) continue;
+            if (!layoutEngine.isPlacementValid(exact, activeItems, maxX, maxY).ok) continue;
+            usedInstIds.add(exact.instanceId);
+            matchedTargetIdx.add(i);
+            keptItems.push(exact);
+            activeItems.push(exact);
+            countByType.set(st.type, curCnt + 1);
+        }
+
+        // 2) 为剩余目标点位从可用池分配（优先同 itemId 且优先已摆件，功能家具允许同品类兜底）
+        let missingCount = 0;
+        for (let i = 0; i < inBoundsTargets.length; i++) {
+            if (matchedTargetIdx.has(i)) continue;
+            const st = inBoundsTargets[i];
+            const limit = mapLimitByType(invReply, typeIdByName[st.type] || 0);
+            const curCnt = countByType.get(st.type) || 0;
+            if (limit > 0 && curCnt >= limit) {
+                missingCount++;
+                continue;
+            }
+            const pick = pool.find((p: any) => !usedInstIds.has(p.instanceId) && p.fromPlaced && p.itemId === st.itemId)
+                || pool.find((p: any) => !usedInstIds.has(p.instanceId) && !p.fromPlaced && p.itemId === st.itemId)
+                || (functionalTypes.has(st.type)
+                    ? (pool.find((p: any) => !usedInstIds.has(p.instanceId) && p.fromPlaced && p.type === st.type)
+                        || pool.find((p: any) => !usedInstIds.has(p.instanceId) && !p.fromPlaced && p.type === st.type))
+                    : null);
+            if (!pick) {
+                missingCount++;
+                continue;
+            }
+            const checkItem = {
+                instanceId: pick.instanceId,
+                itemId: pick.itemId,
+                type: st.type,
+                zoneId: st.zoneId,
+                x: st.x,
+                y: st.y,
+                direction: st.direction,
+                skinId: pick.skinId,
+            };
+            if (!layoutEngine.isPlacementValid(checkItem, activeItems, maxX, maxY).ok) {
+                missingCount++;
+                continue;
+            }
+            usedInstIds.add(pick.instanceId);
+            activeItems.push(checkItem);
+            countByType.set(st.type, curCnt + 1);
+            if (pick.fromPlaced) updatedCandidates.push(checkItem);
+            else addedCandidates.push(checkItem);
+        }
+
+        // 3) 检查最终布局动线，确保门口/取餐点畅通、无不可达桌椅
+        const pathCheck = layoutEngine.validateRoomPathing(width, height, activeItems);
+        if (!pathCheck.ok) {
+            return {
+                movedCount: 0,
+                placedCount: 0,
+                removedCount: 0,
+                deferredCount: outOfBoundsCount + missingCount,
+                totalApplied: 0,
+                message: pathCheck.doorBlocked
+                    ? '方案在当前尺寸下会堵住门口入口，已中止应用'
+                    : pathCheck.pickupBlocked
+                        ? '方案在当前尺寸下会堵住出餐台取餐点，已中止应用'
+                        : `方案在当前尺寸下有 ${pathCheck.unreachableTables.length} 张桌椅不可达，已中止应用`,
+            };
+        }
+
+        const removedIds = movablePlaced
+            .filter((p: any) => !usedInstIds.has(p.instanceId))
+            .map((p: any) => p.instanceId);
+
+        const buildChange = (includeNonFunctional: boolean) => {
+            const keepEntry = (entry: any) => includeNonFunctional || functionalTypes.has(entry.type);
+            const updList = updatedCandidates.filter(keepEntry).map((e: any) => ({
+                instance_id: e.instanceId,
+                item_id: e.itemId,
+                placement: { zone_id: e.zoneId, position_x: e.x, position_y: e.y, direction: e.direction },
+                ...(e.skinId ? { skin: { skin_id: e.skinId } } : {}),
+            }));
+            const addList = addedCandidates.filter(keepEntry).map((e: any) => ({
+                instance_id: e.instanceId,
+                item_id: e.itemId,
+                placement: { zone_id: e.zoneId, position_x: e.x, position_y: e.y, direction: e.direction },
+                ...(e.skinId ? { skin: { skin_id: e.skinId } } : {}),
+            }));
+            return {
+                added: addList,
+                updated: updList,
+                removed_instance_ids: removedIds,
+            };
+        };
+
+        let change = buildChange(true);
+        const hasDiff = change.added.length > 0 || change.updated.length > 0 || change.removed_instance_ids.length > 0;
+        const deferredCount = outOfBoundsCount + missingCount;
+        if (!hasDiff) {
+            return {
+                movedCount: 0,
+                placedCount: 0,
+                removedCount: 0,
+                deferredCount,
+                totalApplied: 0,
+                message: deferredCount > 0
+                    ? `当前房间已与方案对齐，另有 ${deferredCount} 件待解锁或扩建后自动补摆`
+                    : '当前房间布局已与所选方案一致',
+            };
+        }
+
+        let previewReply: any;
+        try {
+            previewReply = await rpc(
+                'previewSaveLayout',
+                { layout_id: layoutId, change },
+                false,
+                { expectedErrorCodes: [1054405, 1054406, 1054407, 1054408] },
+            );
+        } catch (err: any) {
+            const msg = String(err?.message || err || '');
+            if (!/105440[5-8]/.test(msg)) throw err;
+            // 若装饰件冲突导致整批预览拒绝，降级为仅重排功能家具（桌椅/灶台）
+            change = buildChange(false);
+            if (!change.added.length && !change.updated.length && !change.removed_instance_ids.length) {
+                throw err;
+            }
+            previewReply = await rpc('previewSaveLayout', { layout_id: layoutId, change });
+        }
+
+        const diamondCost = sumDiamondCost(previewReply?.costs);
+        if (diamondCost > 0) {
+            return {
+                movedCount: 0,
+                placedCount: 0,
+                removedCount: 0,
+                deferredCount,
+                totalApplied: 0,
+                message: `应用该方案预计消耗钻石 ×${diamondCost}，已拦截自动保存，请在房间编辑器确认`,
+            };
+        }
+
+        await rpc('saveLayout', { layout_id: layoutId, change, name: String(layout.name || '') }, true);
+        const movedCount = change.updated.length;
+        const placedCount = change.added.length;
+        const removedCount = change.removed_instance_ids.length;
+        const parts: string[] = [];
+        if (movedCount > 0) parts.push(`调整 ${movedCount} 件`);
+        if (placedCount > 0) parts.push(`补摆 ${placedCount} 件`);
+        if (removedCount > 0) parts.push(`收纳 ${removedCount} 件`);
+        const suffix = deferredCount > 0 ? `，另有 ${deferredCount} 件待扩建或解锁后自动补摆` : '';
+        return {
+            movedCount,
+            placedCount,
+            removedCount,
+            deferredCount,
+            totalApplied: movedCount + placedCount,
+            message: `${parts.join('、')}${suffix}`,
+        };
+    }
+
+    // 模式 B：增量自动补摆（不移动已摆家具；仓库空闲件免费补摆，刚解锁的新功能家具名额可在零钻石且符合预算护栏时自动购摆）
+    const idle = invFurnitures.filter((f: any) => {
+        const meta = cfg.getRestaurantFurniture(toNum(f?.item_id));
+        return Boolean(meta && targetTypes.includes(meta.furniture_type));
+    });
+    const currentItems: any[] = placedFurnitures.filter((f: any) => f?.placement).map(toLayoutItem);
+    const placedCountByType = new Map<string, number>();
+    for (const f of placedFurnitures) {
+        const t = cfg.getRestaurantFurniture(toNum(f?.item_id))?.furniture_type;
+        if (t) placedCountByType.set(t, (placedCountByType.get(t) || 0) + 1);
+    }
+
+    const added: any[] = [];
+    const addedPurchaseMeta: Array<{ itemId: number; coinCost: number }> = [];
+    const usedIdleInstIds = new Set<number>();
+    const ownedDeltaByType = new Map<string, number>();
+    let missingCount = 0;
+    let lastPreviewError = '';
+
+    const budget = getCoinBudget();
+    let coinBalance = -1;
+    let spentCoinSoFar = 0;
+    if (allowCoinPurchase) {
+        try {
+            const service = require('./service');
+            coinBalance = await service.getRestaurantItemBalance(1034);
+        } catch {
+            coinBalance = -1;
+        }
+    }
+    const { currentAutomaticSpending } = require('../automatic-spending');
+
+    for (const st of inBoundsTargets) {
+        const type = st.type;
+        const typeId = typeIdByName[type] || 0;
+        const limit = mapLimitByType(invReply, typeId);
+        const currentCount = placedCountByType.get(type) || 0;
+        if (limit > 0 && currentCount >= limit) {
+            missingCount++;
+            continue;
+        }
+
+        const alreadyOccupied = currentItems.some(ci => (
+            ci.zoneId === st.zoneId
+            && ci.x === st.x
+            && ci.y === st.y
+            && cfg.getRestaurantFurniture(ci.itemId)?.furniture_type === type
+        ));
+        if (alreadyOccupied) continue;
+
+        const furniture = idle.find((f: any) => !usedIdleInstIds.has(toNum(f.instance_id)) && toNum(f.item_id) === st.itemId)
+            || (functionalTypes.has(type)
+                ? idle.find((f: any) => !usedIdleInstIds.has(toNum(f.instance_id)) && cfg.getRestaurantFurniture(toNum(f.item_id))?.furniture_type === type)
+                : null);
+
+        if (furniture) {
             const itemId = toNum(furniture.item_id);
-            let chosen: any = null;
-            let attempts = 0;
-            for (const pos of candidates) {
-                if (attempts >= 16 || chosen) break;
-                const checkItem = {
-                    instanceId: toNum(furniture.instance_id),
-                    itemId,
-                    zoneId: pos.zoneId,
-                    x: pos.x,
-                    y: pos.y,
-                    direction: pos.direction,
-                };
-                if (!layoutEngine.isPlacementValid(checkItem, currentItems, maxX, maxY).ok) continue;
-                // 实体家具强制通过双规则 BFS（0 堵门、0 红 !）
-                if (['桌椅', '灶台', '摆件'].includes(type)) {
-                    const pCheck = layoutEngine.validateRoomPathing(width, height, [...currentItems, checkItem]);
-                    if (!pCheck.ok) continue;
-                }
-                attempts++;
-                const candidate = {
-                    instance_id: toNum(furniture.instance_id),
-                    item_id: itemId,
-                    placement: { zone_id: pos.zoneId, position_x: pos.x, position_y: pos.y, direction: pos.direction },
-                    skin: furniture.skin ? { skin_id: toNum(furniture.skin.skin_id) } : undefined,
-                };
-                try {
-                    await rpc(
-                        'previewSaveLayout',
-                        { layout_id: layoutId, change: { added: [...added, candidate], updated, removed_instance_ids: removedIds } },
-                        false,
-                        { expectedErrorCodes: [1054405, 1054406, 1054407, 1054408] },
-                    );
-                    chosen = candidate;
-                    currentItems.push(checkItem);
-                } catch (error: any) {
-                    lastPreviewError = String(error?.message || error || '');
-                    if (/1020002|网络繁忙/.test(lastPreviewError)) throw error;
+            const instId = toNum(furniture.instance_id);
+            const checkItem = { instanceId: instId, itemId, zoneId: st.zoneId, x: st.x, y: st.y, direction: st.direction };
+            if (!layoutEngine.isPlacementValid(checkItem, currentItems, maxX, maxY).ok) {
+                missingCount++;
+                continue;
+            }
+            if (['桌椅', '灶台', '摆件'].includes(type)) {
+                const pCheck = layoutEngine.validateRoomPathing(width, height, [...currentItems, checkItem]);
+                if (!pCheck.ok) {
+                    missingCount++;
+                    continue;
                 }
             }
-            if (chosen) added.push(chosen);
-        }
-
-        // 若开启「高分替换低分装饰」，仅对地毯/墙饰/摆件执行单件原地替换
-        if (options.replaceLowDecor && ['地毯', '墙饰', '摆件'].includes(type) && placedOfType.length > 0 && idleOfType.length > added.length) {
-            const lowPlaced = [...placedOfType].sort((a: any, b: any) => toNum(cfg.getRestaurantFurniture(toNum(a?.item_id))?.score) - toNum(cfg.getRestaurantFurniture(toNum(b?.item_id))?.score))[0];
-            const bestIdle = idleOfType.find((f: any) => !added.some(a => a.instance_id === toNum(f.instance_id)));
-            const lowScore = toNum(cfg.getRestaurantFurniture(toNum(lowPlaced?.item_id))?.score);
-            const highScore = toNum(cfg.getRestaurantFurniture(toNum(bestIdle?.item_id))?.score);
-            if (lowPlaced && bestIdle && highScore > lowScore && lowPlaced.placement) {
-                const candidate = {
-                    instance_id: toNum(bestIdle.instance_id),
-                    item_id: toNum(bestIdle.item_id),
-                    placement: {
-                        zone_id: toNum(lowPlaced.placement.zone_id),
-                        position_x: toNum(lowPlaced.placement.position_x),
-                        position_y: toNum(lowPlaced.placement.position_y),
-                        direction: toNum(lowPlaced.placement.direction) || 1,
-                    },
-                };
-                try {
-                    await rpc('previewSaveLayout', {
-                        layout_id: layoutId,
-                        change: { added: [...added, candidate], updated, removed_instance_ids: [...removedIds, toNum(lowPlaced.instance_id)] },
-                    });
-                    added.push(candidate);
-                    removedIds.push(toNum(lowPlaced.instance_id));
-                } catch {}
+            const candidate = {
+                instance_id: instId,
+                item_id: itemId,
+                placement: { zone_id: st.zoneId, position_x: st.x, position_y: st.y, direction: st.direction },
+                skin: furniture.skin ? { skin_id: toNum(furniture.skin.skin_id) } : undefined,
+            };
+            try {
+                await rpc(
+                    'previewSaveLayout',
+                    { layout_id: layoutId, change: { added: [...added, candidate], updated: [], removed_instance_ids: [] } },
+                    false,
+                    { expectedErrorCodes: [1054405, 1054406, 1054407, 1054408] },
+                );
+                added.push(candidate);
+                currentItems.push(checkItem);
+                usedIdleInstIds.add(instId);
+                placedCountByType.set(type, currentCount + 1);
+            } catch (error: any) {
+                lastPreviewError = String(error?.message || error || '');
+                if (/1020002|网络繁忙/.test(lastPreviewError)) throw error;
+                missingCount++;
             }
+        } else if (allowCoinPurchase && (st.itemId === 18010001 || st.itemId === 18020001)) {
+            // 升级后解锁了新的桌椅/灶台名额且仓库无空闲件时，尝试零钻石金币直购并按方案坐标落位
+            const baseOwned = mapOwnedByType(invReply, typeId);
+            const curOwned = baseOwned + (ownedDeltaByType.get(type) || 0);
+            if (!(limit > 0 && curOwned < limit)) {
+                missingCount++;
+                continue;
+            }
+            const checkItem = { instanceId: 0, itemId: st.itemId, zoneId: st.zoneId, x: st.x, y: st.y, direction: st.direction };
+            if (!layoutEngine.isPlacementValid(checkItem, currentItems, maxX, maxY).ok) {
+                missingCount++;
+                continue;
+            }
+            const pCheck = layoutEngine.validateRoomPathing(width, height, [...currentItems, checkItem]);
+            if (!pCheck.ok) {
+                missingCount++;
+                continue;
+            }
+            const candidate = {
+                item_id: st.itemId,
+                placement: { zone_id: st.zoneId, position_x: st.x, position_y: st.y, direction: st.direction },
+            };
+            try {
+                const prevAll = await rpc(
+                    'previewSaveLayout',
+                    { layout_id: layoutId, change: { added: added, updated: [], removed_instance_ids: [] } },
+                    false,
+                    { expectedErrorCodes: [1054405, 1054406, 1054407, 1054408] },
+                ).catch(() => null);
+                const prevCoin = sumCoinCost(prevAll?.costs);
+                const previewRes = await rpc(
+                    'previewSaveLayout',
+                    { layout_id: layoutId, change: { added: [...added, candidate], updated: [], removed_instance_ids: [] } },
+                    false,
+                    { expectedErrorCodes: [1000020, 1054405, 1054406, 1054407, 1054408] },
+                );
+                if (sumDiamondCost(previewRes?.costs) > 0) {
+                    missingCount++;
+                    continue;
+                }
+                const totalCoin = sumCoinCost(previewRes?.costs);
+                const deltaCoin = Math.max(0, totalCoin - prevCoin);
+                if (deltaCoin > 0 && coinBalance >= 0) {
+                    const effectiveBal = coinBalance - spentCoinSoFar;
+                    if (effectiveBal < deltaCoin) {
+                        missingCount++;
+                        continue;
+                    }
+                    if (budget.enabled) {
+                        if (budget.reserve > 0 && effectiveBal - deltaCoin < budget.reserve) {
+                            missingCount++;
+                            continue;
+                        }
+                        if (budget.dailyLimit > 0) {
+                            const usedToday = Math.max(0, Number(currentAutomaticSpending().usage('restaurant', '1034')) || 0);
+                            if (usedToday + spentCoinSoFar + deltaCoin > budget.dailyLimit) {
+                                missingCount++;
+                                continue;
+                            }
+                        }
+                    }
+                }
+                added.push(candidate);
+                addedPurchaseMeta.push({ itemId: st.itemId, coinCost: deltaCoin });
+                spentCoinSoFar += deltaCoin;
+                currentItems.push(checkItem);
+                ownedDeltaByType.set(type, (ownedDeltaByType.get(type) || 0) + 1);
+                placedCountByType.set(type, currentCount + 1);
+            } catch (error: any) {
+                lastPreviewError = String(error?.message || error || '');
+                if (/1020002|网络繁忙/.test(lastPreviewError)) throw error;
+                missingCount++;
+            }
+        } else {
+            missingCount++;
         }
+        if (added.length >= 6) break;
     }
 
-    if (!added.length && !updated.length) {
-        return { placedCount: 0, message: lastPreviewError ? `未找到合法的家具摆放坐标：${lastPreviewError}` : '当前没有可安全摆放的空闲家具（已自动避开门前与阻塞位）' };
+    const deferredCount = outOfBoundsCount + missingCount;
+    if (!added.length) {
+        return {
+            movedCount: 0,
+            placedCount: 0,
+            removedCount: 0,
+            deferredCount,
+            totalApplied: 0,
+            message: lastPreviewError
+                ? `未找到合法的方案补摆点位：${lastPreviewError}`
+                : deferredCount > 0
+                    ? `当前扩建范围内已补齐，另有 ${deferredCount} 件待扩建或解锁后自动补摆`
+                    : '当前方案在已扩建范围内已补齐或暂无匹配的空闲家具',
+        };
     }
-    const change: any = { added };
-    if (updated.length) change.updated = updated;
-    if (removedIds.length) change.removed_instance_ids = removedIds;
-    await rpc('previewSaveLayout', { layout_id: layoutId, change });
-    await rpc('saveLayout', { layout_id: layoutId, change, name: String(layout.name || '') }, true);
-    return { placedCount: added.length };
+
+    const change = { added };
+    const finalPreview = await rpc('previewSaveLayout', { layout_id: layoutId, change });
+    const finalDiamond = sumDiamondCost(finalPreview?.costs);
+    if (finalDiamond > 0) {
+        return {
+            movedCount: 0,
+            placedCount: 0,
+            removedCount: 0,
+            deferredCount,
+            totalApplied: 0,
+            message: `本次补摆预计消耗钻石 ×${finalDiamond}，已拦截自动保存`,
+        };
+    }
+    const finalCoin = sumCoinCost(finalPreview?.costs);
+    if (finalCoin > 0 && budget.enabled && coinBalance >= 0) {
+        await currentAutomaticSpending().spend({
+            scope: 'restaurant',
+            target: `autoPlaceTables:${addedPurchaseMeta.map(p => p.itemId).join(',')}`,
+            costs: { 1034: finalCoin },
+            balances: { 1034: coinBalance },
+            limits: budget.dailyLimit > 0 ? { 1034: budget.dailyLimit } : undefined,
+            reserves: { 1034: budget.reserve },
+        }, () => rpc('saveLayout', { layout_id: layoutId, change, name: String(layout.name || '') }, true));
+    } else {
+        await rpc('saveLayout', { layout_id: layoutId, change, name: String(layout.name || '') }, true);
+    }
+    return {
+        movedCount: 0,
+        placedCount: added.length,
+        removedCount: 0,
+        deferredCount,
+        totalApplied: added.length,
+    };
+}
+
+async function applySelectedScheme() {
+    return applySelectedSchemeCore({ rearrangePlaced: true, allowCoinPurchase: false });
+}
+
+async function autoPlaceTables(): Promise<{ placedCount: number; deferredCount?: number; message?: string }> {
+    const res = await applySelectedSchemeCore({ rearrangePlaced: false, allowCoinPurchase: true });
+    return {
+        placedCount: res.placedCount,
+        deferredCount: res.deferredCount,
+        ...(res.message ? { message: res.message } : {}),
+    };
 }
 
 async function clearDoorwayBlockers(): Promise<{ movedCount: number; message: string }> {
@@ -622,8 +1038,8 @@ async function execute(action: string, input: any = {}): Promise<any> {
             return { ...toPlainMessage(reply), rewards };
         }
         case 'autoEquipBestSkins': return autoEquipBestSkins(data.strategy === 'set_first' ? 'set_first' : 'score');
-        case 'autoPlaceTables': return autoPlaceTables({ includeDecor: data.includeDecor === true, replaceLowDecor: data.replaceLowDecor === true });
-        case 'autoPlaceDecor': return autoPlaceTables({ includeDecor: true, replaceLowDecor: data.replaceLowDecor === true });
+        case 'applySelectedScheme': return applySelectedScheme();
+        case 'autoPlaceTables': return autoPlaceTables();
         case 'clearDoorwayBlockers': return clearDoorwayBlockers();
         case 'getStudyCandidates': {
             const hostGid = toNum(data.hostGid ?? data.host_gid);
@@ -772,8 +1188,8 @@ const MANUAL_LOG_META: Record<string, { label: string; event: string }> = {
     renameLayout: { label: '重命名布局方案', event: 'restaurant_build' },
     saveLayout: { label: '保存装修布局', event: 'restaurant_build' },
     autoEquipBestSkins: { label: '一键装备最高分皮肤', event: 'restaurant_skin' },
+    applySelectedScheme: { label: '应用装修方案', event: 'restaurant_build' },
     autoPlaceTables: { label: '按方案摆放空闲家具', event: 'restaurant_build' },
-    autoPlaceDecor: { label: '自动摆放高分装饰', event: 'restaurant_build' },
     clearDoorwayBlockers: { label: '一键移开堵门家具', event: 'restaurant_build' },
     hireStaff: { label: '雇佣员工', event: 'restaurant_staff' },
     changeStaffJob: { label: '调整员工岗位', event: 'restaurant_staff' },
@@ -841,6 +1257,8 @@ async function manual(action: string, input: any = {}): Promise<any> {
             ? `（更新 ${toNum(plain.updatedCount)} 件）`
             : action === 'autoPlaceTables' && plain?.placedCount !== undefined
                 ? `（摆放 ${toNum(plain.placedCount)} 件）`
+                : action === 'applySelectedScheme' && plain?.message
+                    ? `（${plain.message}）`
                 : action === 'useItem' && plain?.metadata?.name
                     ? `（${plain.metadata.name} ×${Math.max(1, toNum(input?.count) || 1)}）`
                     : rewardSuffix;

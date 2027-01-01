@@ -58,10 +58,30 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'nu
 </template>
 
 <style scoped>
-.lab-panel { padding: var(--ui-card-padding, 20px); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-card); background: var(--ui-surface); }
+.lab-panel {
+  padding: var(--ui-card-padding, 20px);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-surface);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--ui-shadow-sm);
+}
 .lab-panel h2 { margin: 0; font-size: 16px; }
 .lab-panel p { margin: 4px 0 0; color: var(--ui-muted); font-size: 13px; }
-.lab-panel ul { margin: 8px 0 0; padding: 0; list-style: none; }
-.lab-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
-li.lab-row { padding: 12px 0; border-top: 1px solid var(--ui-border); }
+.lab-panel ul {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+.lab-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+li.lab-row {
+  padding: 14px 16px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-soft);
+}
 </style>

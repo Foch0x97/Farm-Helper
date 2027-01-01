@@ -686,10 +686,6 @@ async function getActivityGroupDetail(groupIdInput: string, gameSceneIdInput = 1
             .filter(Boolean);
     }
 
-    const isAnnualReport = groupId === ANNUAL_REPORT_GROUP_ID
-        || groupId === ANNUAL_REPORT_CHILD_ID
-        || title.includes('年度报告');
-
     return {
         id: serialized?.id || groupId,
         groupId,
@@ -705,85 +701,7 @@ async function getActivityGroupDetail(groupIdInput: string, gameSceneIdInput = 1
         children: serialized?.children || [],
         windows: relatedWindows,
         showcaseItems,
-        ...(isAnnualReport ? {
-            annualReport: {
-                isAnnualReport: true,
-                inSeason: isAnnualReportInSeason(),
-                entry: inspectAnnualReportNodes(activities),
-                hint: '个人年度报告仅在小游戏客户端内展示，请在微信/QQ 小游戏内的「年度报告」活动入口查看。',
-            },
-        } : {}),
         readOnly: true,
-    };
-}
-
-const ANNUAL_REPORT_GROUP_ID = '2027010100';
-const ANNUAL_REPORT_CHILD_ID = '2027010101';
-const ANNUAL_REPORT_START_MS = Date.parse('2026-12-31T10:00:00+08:00');
-const ANNUAL_REPORT_END_MS = Date.parse('2027-01-08T00:00:00+08:00');
-
-function isAnnualReportInSeason(nowMs = Date.now()): boolean {
-    return nowMs >= ANNUAL_REPORT_START_MS && nowMs < ANNUAL_REPORT_END_MS;
-}
-
-function inspectAnnualReportNodes(activities: any[]): 'listed' | 'hidden' | 'absent' | 'incomplete' {
-    const flat: Array<{ id: string; parentId: string; type: number; name: string; visible: boolean; payload: any }> = [];
-    const walk = (nodes: any[], parentId: string) => {
-        for (const node of Array.isArray(nodes) ? nodes : []) {
-            const act = node?.activity || node;
-            const id = int64String(act?.activity_id ?? act?.id);
-            if (id && id !== '0') {
-                flat.push({
-                    id,
-                    parentId: parentId || int64String(act?.group_id),
-                    type: int64Number(act?.type),
-                    name: bytesToText(act?.name),
-                    visible: act?.visible !== false && node?.visible !== false,
-                    payload: parseActivityExtra(act?.extra),
-                });
-            }
-            if (Array.isArray(node?.children) && node.children.length) {
-                walk(node.children, id || parentId);
-            }
-        }
-    };
-    walk(activities, '0');
-    const roots = flat.filter(row => row.id === ANNUAL_REPORT_GROUP_ID);
-    const children = flat.filter(row => row.id === ANNUAL_REPORT_CHILD_ID);
-    if (!roots.length && !children.length) return 'absent';
-    if (roots.length !== 1 || children.length !== 1) return 'incomplete';
-    return roots[0].visible && children[0].visible ? 'listed' : 'hidden';
-}
-
-async function getAnnualReportStatus(force = false) {
-    const nowMs = Date.now();
-    const inSeason = isAnnualReportInSeason(nowMs);
-    if (!inSeason) {
-        return {
-            active: false,
-            inSeason: false,
-            groupId: ANNUAL_REPORT_GROUP_ID,
-            childId: ANNUAL_REPORT_CHILD_ID,
-            title: '年度报告',
-            startTime: Math.floor(ANNUAL_REPORT_START_MS / 1000),
-            endTime: Math.floor(ANNUAL_REPORT_END_MS / 1000) - 1,
-            readAt: nowMs,
-            entry: 'absent' as const,
-        };
-    }
-    const reply = await getSceneActivityListRaw(1, { force });
-    const activities = Array.isArray(reply?.activities) ? reply.activities : [];
-    const readAt = Date.now();
-    return {
-        active: isAnnualReportInSeason(readAt),
-        inSeason: true,
-        groupId: ANNUAL_REPORT_GROUP_ID,
-        childId: ANNUAL_REPORT_CHILD_ID,
-        title: '年度报告',
-        startTime: Math.floor(ANNUAL_REPORT_START_MS / 1000),
-        endTime: Math.floor(ANNUAL_REPORT_END_MS / 1000) - 1,
-        readAt,
-        entry: inspectAnnualReportNodes(activities),
     };
 }
 
@@ -828,8 +746,6 @@ module.exports = {
     getSceneActivityListRaw,
     invalidateSceneActivityCache,
     getActivityGroupDetail,
-    isAnnualReportInSeason,
-    getAnnualReportStatus,
     getActivityCenterSnapshot,
     getCurrentSeasonEvent,
     getCurrentStellarActivity,

@@ -227,7 +227,7 @@ const restaurantStaffBuildSwitches = [
   ['restaurant_auto_staff_claim', '自动领取兼职工资'],
   ['restaurant_auto_trust_check', '自动应答员工信任检查'],
   ['restaurant_auto_hire', '自动雇佣空闲员工（美食金币）'],
-  ['restaurant_auto_build', '自动摆功能家具与扩建升级（美食金币）'],
+  ['restaurant_auto_build', '自动按方案补摆与扩建升级（美食金币）'],
   ['restaurant_auto_skin', '自动装备最高分家具皮肤'],
 ] as const
 

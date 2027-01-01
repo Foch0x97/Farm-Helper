@@ -1,5 +1,5 @@
 <script lang="ts">
-const SCOPED_DIR_FRESH_MS = 15_000
+const SCOPED_DIR_FRESH_MS = 30_000
 const scopedDirectoryCache = new Map<string, { items: any[], clockOffset: number, fetchedAt: number }>()
 </script>
 
@@ -9,7 +9,6 @@ import { storeToRefs } from 'pinia'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import api from '@/api'
 import { activityHasGameplay } from '@/components/activity/gameplays'
-import AnnualReportEntry from '@/components/AnnualReportEntry.vue'
 import PetJourneyEntry from '@/components/PetJourneyEntry.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
@@ -593,7 +592,6 @@ function openActivity(activity: ActivityDirectoryItemDto) {
       </button>
     </div>
     <div v-if="currentAccountId && !(error && !hasActivities) && !(loading && !accountDataLoaded)" class="picker-sections">
-      <AnnualReportEntry v-if="space === 'farm'" />
       <section class="ov-module picker-section" aria-labelledby="current-activities-title">
         <header class="ov-module__head">
           <div class="ov-module__title-group">
@@ -671,8 +669,9 @@ function openActivity(activity: ActivityDirectoryItemDto) {
       </section>
     </div>
 
-    <section v-if="pastActivities.length" class="ov-module picker-section past-section" aria-labelledby="past-activities-title">
+    <section v-if="currentAccountId && !(error && !hasActivities) && !(loading && !accountDataLoaded)" class="ov-module picker-section past-section" aria-labelledby="past-activities-title">
       <button
+        v-if="pastActivities.length"
         id="past-activities-title"
         type="button"
         class="ov-module__head picker-section__toggle"
@@ -687,7 +686,15 @@ function openActivity(activity: ActivityDirectoryItemDto) {
         </span>
         <span class="picker-section__chevron i-carbon-chevron-down" :class="{ 'is-open': pastOpen }" aria-hidden="true" />
       </button>
-      <div v-if="pastOpen" id="past-activities-list" class="past-grid">
+      <header v-else class="ov-module__head">
+        <div class="ov-module__title-group">
+          <h2 id="past-activities-title">
+            往期活动
+          </h2>
+          <span class="ov-module__meta">共 0 期</span>
+        </div>
+      </header>
+      <div v-if="pastActivities.length && pastOpen" id="past-activities-list" class="past-grid">
         <div
           v-for="row in pastActivities"
           :key="row.key"
@@ -702,6 +709,9 @@ function openActivity(activity: ActivityDirectoryItemDto) {
           <span class="past-row__period">{{ formatPastPeriod(row.activity) }}</span>
         </div>
       </div>
+      <p v-else-if="!pastActivities.length" class="picker-section__empty">
+        暂无往期活动
+      </p>
     </section>
   </section>
 </template>

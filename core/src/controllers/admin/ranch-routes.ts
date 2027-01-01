@@ -21,6 +21,7 @@ export function mountRanchRoutes(app: Application, ctx: AdminContext): void {
             String(req.query.view || 'animals'),
             req.query.shopId === undefined ? undefined : Number(req.query.shopId),
             req.query.hostGid === undefined ? undefined : String(req.query.hostGid),
+            req.query.force === '1' || req.query.force === 'true',
         )
     )));
 

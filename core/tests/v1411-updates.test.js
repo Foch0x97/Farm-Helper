@@ -359,19 +359,14 @@ test('auto-hire grade duration matching, budget downgrade, and safe dismiss repl
     assert.throws(() => normalizeRestaurantSetting('restaurant_dismiss_min_grade', 1));
 });
 
-test('ledger push interval normalization and annual report route allowlist audit', () => {
+test('ledger push interval normalization and annual report route removal audit', () => {
     assert.equal(DEFAULT_LEDGER_PUSH_INTERVAL_MINUTES, 60);
     assert.equal(normalizeLedgerPushIntervalMinutes(undefined), 60);
     assert.equal(normalizeLedgerPushIntervalMinutes(5), 15);
     assert.equal(normalizeLedgerPushIntervalMinutes(120), 120);
     assert.equal(normalizeLedgerPushIntervalMinutes(9999), 1440);
 
-    const { isAnnualReportInSeason } = require('../dist/services/activity-center');
-    assert.equal(isAnnualReportInSeason(Date.parse('2026-12-31T10:00:00+08:00')), true);
-    assert.equal(isAnnualReportInSeason(Date.parse('2027-01-07T23:59:59+08:00')), true);
-    assert.equal(isAnnualReportInSeason(Date.parse('2027-01-08T00:00:00+08:00')), false);
-
-    // 权限双向审计：普通用户可读自己账号的 /activity-center/annual-report
+    // 确认已下线的 /activity-center/annual-report 路由已从权限白名单清理
     const middlewareSrc = fs.readFileSync(path.join(__dirname, '../src/controllers/admin/middleware.ts'), 'utf8');
-    assert.match(middlewareSrc, /'\/activity-center\/annual-report'/);
+    assert.doesNotMatch(middlewareSrc, /'\/activity-center\/annual-report'/);
 });

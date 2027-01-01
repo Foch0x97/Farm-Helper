@@ -145,12 +145,23 @@ export const useFarmStore = defineStore('farm', () => {
     lands.value = applyLandOverlay(mergeLandUpdateList(lands.value, updatedLands))
   }
 
-  async function fetchLands(accountId: string) {
+  let landsFetchedAt = 0
+  let landsAccountId = ''
+  const LANDS_FRESH_MS = 20_000
+
+  async function fetchLands(accountId: string, options?: { force?: boolean }) {
     if (!accountId)
       return false
+    const force = options?.force === true
+    const sameAccount = landsAccountId === accountId && lands.value.length > 0
+    if (!force && sameAccount && Date.now() - landsFetchedAt < LANDS_FRESH_MS) {
+      return true
+    }
     const sequence = ++landRequestSequence
-    loading.value = true
-    loaded.value = false
+    if (!sameAccount || force) {
+      loading.value = true
+      loaded.value = false
+    }
     error.value = ''
     try {
       const { data } = await api.get('/api/lands', {
@@ -164,15 +175,19 @@ export const useFarmStore = defineStore('farm', () => {
         summary.value = data.data.summary || {}
         socialEvents.value = Array.isArray(data.data.socialEvents) ? data.data.socialEvents : []
         career.value = data.data.career || null
+        landsAccountId = accountId
+        landsFetchedAt = Date.now()
         return true
       }
-      error.value = getApiErrorMessage(data, '无法读取土地数据')
+      if (!sameAccount || force)
+        error.value = getApiErrorMessage(data, '无法读取土地数据')
       return false
     }
     catch (cause: any) {
       if (sequence !== landRequestSequence)
         return false
-      error.value = getApiErrorMessage(cause, '无法读取土地数据，请稍后重试')
+      if (!sameAccount || force)
+        error.value = getApiErrorMessage(cause, '无法读取土地数据，请稍后重试')
       return false
     }
     finally {
@@ -188,6 +203,8 @@ export const useFarmStore = defineStore('farm', () => {
     seedRequestSequence++
     fertilizeRequestSequence++
     lands.value = []
+    landsFetchedAt = 0
+    landsAccountId = ''
     seeds.value = []
     summary.value = {}
     socialEvents.value = []

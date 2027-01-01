@@ -15,9 +15,17 @@ const { getCareerInfoOrNull } = require('../career');
 const { getAutomation } = require('../../models/store');
 
 const ranchStateInFlight = new Map<string, Promise<any>>();
+const ranchViewCache = new Map<string, { data: any; fetchedAt: number }>();
+const RANCH_READ_CACHE_TTL_MS = 15_000;
+
+function invalidateRanchCache(): void {
+    ranchViewCache.clear();
+}
+
 if (networkEvents && typeof networkEvents.on === 'function') {
     networkEvents.on('disconnected', () => {
         ranchStateInFlight.clear();
+        invalidateRanchCache();
     });
 }
 
@@ -127,7 +135,11 @@ async function loadBag(): Promise<any> {
 }
 
 async function loadRaw(cells?: any): Promise<any> {
-    return { cells: cells || await rpc('cells'), bag: await loadBag() };
+    if (cells) {
+        return { cells, bag: await loadBag() };
+    }
+    const [fetchedCells, bag] = await Promise.all([rpc('cells'), loadBag()]);
+    return { cells: fetchedCells, bag };
 }
 
 function shedAwaitingActivation(raw: any): any {
@@ -296,11 +308,17 @@ async function ranchCareer(gid: number): Promise<any> {
     };
 }
 
-async function getState(view = 'animals', shopId?: number, hostGid?: string): Promise<any> {
+async function getState(view = 'animals', shopId?: number, hostGid?: string, force = false): Promise<any> {
     if (!['animals', 'facilities', 'bag', 'shop', 'market', 'tasks', 'friends', 'illustrated', 'activities', 'cans', 'overview', 'mall', 'shine', 'lab', 'shine-book'].includes(view)) throw error('INVALID_ARGUMENT', '未知牧场页面');
     if (!isUnlocked()) return { unlocked: false, sceneId: 2, reason: '牧场尚未解锁，请先在游戏中完成开启条件' };
     const key = `${view}:${shopId ?? ''}:${hostGid ?? ''}`;
-    const pending = ranchStateInFlight.get(key);
+    if (!force) {
+        const cached = ranchViewCache.get(key);
+        if (cached && Date.now() - cached.fetchedAt < RANCH_READ_CACHE_TTL_MS) {
+            return cached.data;
+        }
+    }
+    const pending = !force ? ranchStateInFlight.get(key) : undefined;
     if (pending) return pending;
 
     const task = inScene(async (cells: any) => {
@@ -360,7 +378,9 @@ async function getState(view = 'animals', shopId?: number, hostGid?: string): Pr
     }, { priority: true });
     ranchStateInFlight.set(key, task);
     try {
-        return await task;
+        const data = await task;
+        ranchViewCache.set(key, { data, fetchedAt: Date.now() });
+        return data;
     } finally {
         if (ranchStateInFlight.get(key) === task) ranchStateInFlight.delete(key);
     }
@@ -378,4 +398,4 @@ async function resourceBalances(keys: string[]): Promise<any[]> {
     }, { priority: true });
 }
 
-module.exports = { getState, loadBag, loadRaw, isPendingShed, shedAwaitingActivation, snapshot, balance, bagItems, inventory, salePrices, taskList, catalog, market, readMarketRotation, canCatalog, ranchMallCatalog, canLockRanchItem, ranchCareer, resourceBalance, isRanchResource, resourceBalances, animalDto };
+module.exports = { getState, invalidateRanchCache, loadBag, loadRaw, isPendingShed, shedAwaitingActivation, snapshot, balance, bagItems, inventory, salePrices, taskList, catalog, market, readMarketRotation, canCatalog, ranchMallCatalog, canLockRanchItem, ranchCareer, resourceBalance, isRanchResource, resourceBalances, animalDto };

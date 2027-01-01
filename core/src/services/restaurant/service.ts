@@ -59,8 +59,9 @@ function rememberOfflineSettlement(raw: any): any {
 }
 let cachedDiamondBalance: { value: number; fetchedAt: number } | null = null;
 const DIAMOND_CACHE_TTL_MS = 30_000;
-const READ_CACHE_TTL_MS = 10_000;
+const READ_CACHE_TTL_MS = 20_000;
 const pageInFlight = new Map<string, Promise<any>>();
+const pageCache = new Map<string, { data: any; fetchedAt: number }>();
 
 interface TimedEntry<T> {
     value: T;
@@ -101,6 +102,7 @@ function invalidateRestaurantCache(): void {
     delete readCache.scene3Bag;
     delete readCache.tasksData;
     delete readCache.mallList8;
+    pageCache.clear();
 }
 
 if (networkEvents && typeof networkEvents.on === 'function') {
@@ -161,23 +163,31 @@ async function getStaffCandidatesRaw(): Promise<any> {
 
 async function getBuilderRaw(existingRestaurant?: any): Promise<any> {
     const restaurant = existingRestaurant || await getRestaurantRaw();
-    let set: any = null;
     let layoutSetError = '';
-    try {
-        set = await rpc('getLayoutSet');
-    } catch (error: any) {
-        if (String(error?.code || error?.message || '').includes('1020002')) {
-            await new Promise(resolve => setTimeout(resolve, 600));
-            try { set = await rpc('getLayoutSet'); } catch (retryErr: any) { layoutSetError = errText(retryErr); }
-        } else {
-            layoutSetError = errText(error);
+    const fetchLayoutSet = async () => {
+        try {
+            return await rpc('getLayoutSet');
+        } catch (error: any) {
+            if (String(error?.code || error?.message || '').includes('1020002')) {
+                await new Promise(resolve => setTimeout(resolve, 600));
+                try { return await rpc('getLayoutSet'); } catch (retryErr: any) { layoutSetError = errText(retryErr); }
+            } else {
+                layoutSetError = errText(error);
+            }
+            return null;
         }
-    }
+    };
+    // 严格控制在网关并发上限 <= 3：分 2 批并行读取，大幅缩短装修页首次加载耗时
+    const [set, inventory] = await Promise.all([
+        fetchLayoutSet(),
+        safe(() => rpc('getBuildInventory'), null),
+    ]);
     const active = toNum(set?.layout_set?.active_layout_id) || toNum(restaurant?.layout?.layout_id) || 1;
-    const layout = active > 0 ? await safe(() => rpc('getLayout', { layout_id: active }), null) : null;
-    const inventory = await safe(() => rpc('getBuildInventory'), null);
-    const decorRewards = await safe(() => rpc('getDecorLevelRewards'), null);
-    const limits = await safe(() => rpc('getFurnitureLimits', {}), null);
+    const [layout, decorRewards, limits] = await Promise.all([
+        active > 0 ? safe(() => rpc('getLayout', { layout_id: active }), null) : Promise.resolve(null),
+        safe(() => rpc('getDecorLevelRewards'), null),
+        safe(() => rpc('getFurnitureLimits', {}), null),
+    ]);
     return { restaurant, layoutSet: set, layoutSetError, layout, inventory, decorRewards, limits };
 }
 
@@ -1302,8 +1312,12 @@ async function getPage(page: string, options: { force?: boolean } = {}): Promise
     const force = options?.force === true;
     if (force) invalidateRestaurantCache();
 
-    // 10 秒短读穿透：刚在概览页拉过场景 3 数据后，切到仓库/任务/菜谱直接命中缓存，零场景切换、零额外 RPC。
+    // 20 秒整页与短读穿透：刚读取过的页面直接 0ms 返回（免切换场景、免排队锁）
     if (!force) {
+        const cachedPage = pageCache.get(page);
+        if (cachedPage && Date.now() - cachedPage.fetchedAt < READ_CACHE_TTL_MS) {
+            return cachedPage.data;
+        }
         if (page === 'items') {
             const cachedBag = getFreshCache('scene3Bag');
             if (cachedBag) return getRestaurantBagData(cachedBag);
@@ -1357,7 +1371,9 @@ async function getPage(page: string, options: { force?: boolean } = {}): Promise
     })();
     pageInFlight.set(page, task);
     try {
-        return await task;
+        const data = await task;
+        pageCache.set(page, { data, fetchedAt: Date.now() });
+        return data;
     } finally {
         if (pageInFlight.get(page) === task) pageInFlight.delete(page);
     }

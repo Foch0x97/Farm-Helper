@@ -601,8 +601,8 @@ async function refreshFarm() {
   manualRefreshing.value = true
   try {
     await Promise.all([
-      farmStore.fetchLands(accountId),
-      bagStore.fetchBag(accountId),
+      farmStore.fetchLands(accountId, { force: true }),
+      bagStore.fetchBag(accountId, { force: true }),
       farmStore.fetchInteractionItems(accountId),
       settingStore.fetchSettings(accountId),
     ])

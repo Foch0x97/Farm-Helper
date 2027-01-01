@@ -330,6 +330,7 @@ const navItems = computed(() => {
         icon: item.icon,
         iconImg: isPrefs ? '/nav-icons/nav-prefs.svg' : item.iconImg,
         group,
+        component: item.component,
         disabled: Boolean(item.meta?.disabled),
         disabledHint: item.meta?.disabledHint || '等待适配',
       }
@@ -387,6 +388,16 @@ async function copyToken() {
   catch (e) {
     console.error('复制失败', e)
   }
+}
+
+const prefetchedChunks = new Set<string>()
+function prefetchNavChunk(item: { path?: string, component?: () => Promise<any>, disabled?: boolean }) {
+  if (!item || item.disabled || !item.path || typeof item.component !== 'function')
+    return
+  if (prefetchedChunks.has(item.path))
+    return
+  prefetchedChunks.add(item.path)
+  void item.component().catch(() => { prefetchedChunks.delete(item.path!) })
 }
 </script>
 
@@ -648,6 +659,8 @@ async function copyToken() {
               :active-class="item.path === '/' ? '' : 'font-medium'"
               :data-nav="item.path"
               :aria-label="isSidebarCollapsed ? item.label : undefined"
+              @mouseenter="prefetchNavChunk(item)"
+              @focus="prefetchNavChunk(item)"
             >
               <img v-if="item.iconImg" :src="item.iconImg" alt="" width="20" height="20" class="nav-icon-img" aria-hidden="true">
               <span v-else class="nav-icon" :class="item.icon" />

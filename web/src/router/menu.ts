@@ -150,7 +150,7 @@ export const ranchMenuRoutes: MenuItem[] = [
     label: '牧场活动',
     icon: 'i-carbon-gift',
     iconImg: '/nav-icons/farm-activity.svg',
-    component: () => import('@/views/Ranch.vue'),
+    component: () => import('@/components/ranch/RanchActivityPanel.vue'),
     meta: { navGroup: 'game', gameSpace: 'ranch', ranchSection: 'activity' },
   },
   {

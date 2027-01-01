@@ -77,7 +77,7 @@ const userAccountReads = new Set([
     '/ranch', '/ranch-friend-blacklist', '/restaurant/page',
     '/restaurant/decor-hub/state', '/restaurant/decor-hub/plaza',
     '/solar-calendar', '/farm-shops', '/props-shop', '/game-mall', '/mystery-shop',
-    '/activity-center/activities', '/activity-center/ranch-activities', '/activity-center/restaurant-activities', '/activity-center/snapshot', '/activity-center/group', '/activity-center/annual-report',
+    '/activity-center/activities', '/activity-center/ranch-activities', '/activity-center/restaurant-activities', '/activity-center/snapshot', '/activity-center/group',
 ]);
 const userAccountWrites = new Set([
     '/friends/rankings/careers',

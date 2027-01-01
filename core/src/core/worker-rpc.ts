@@ -30,7 +30,7 @@ function defineDomainHandlers(...groups: Array<Record<string, RpcHandler>>): Rec
 
 const ranchHandlers: Record<string, RpcHandler> = {
     // 打包版的 fork 使用 JSON IPC，会把缺省的好友 GID 编码成 null。
-    getRanchState: args => require('../services/ranch').getRanchState(args[0], args[1], args[2] ?? undefined),
+    getRanchState: args => require('../services/ranch').getRanchState(args[0], args[1], args[2] ?? undefined, args[3] === true),
     clearRanchIllustratedNew: () => require('../services/ranch/book').clearGiantBookNew(),
     prepareRanchAction: args => require('../services/ranch').prepareRanchAction(args[0], args[1]),
     operateRanch: args => require('../services/ranch').operateRanch(args[0], args[1]),
@@ -181,7 +181,6 @@ const activityHandlers: Record<string, RpcHandler> = {
     getRestaurantActivityDirectorySnapshot: () => require('../services/activity-center').getRestaurantActivityDirectorySnapshot(),
     getActivityDirectorySnapshot: () => require('../services/activity-center').getActivityDirectorySnapshot(),
     getActivityGroupDetail: args => require('../services/activity-center').getActivityGroupDetail(String(args[0] || ''), Number(args[1] || 1)),
-    getAnnualReportStatus: args => require('../services/activity-center').getAnnualReportStatus(Boolean(args[0])),
     getActivityCenterSnapshot: () => require('../services/activity-center').getActivityCenterSnapshot(),
     getCurrentSeasonEvent: () => require('../services/activity-center').getCurrentSeasonEvent(),
     getCurrentStellarActivity: () => require('../services/activity-center').getCurrentStellarActivity(),

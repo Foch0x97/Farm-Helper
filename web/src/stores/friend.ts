@@ -337,7 +337,8 @@ export const useFriendStore = defineStore('friend', () => {
     if (!accountId || accountId !== accountStore.currentAccountId)
       return
     const sequence = ++friendsRequestSequence
-    loading.value = true
+    if (forceSync || friends.value.length === 0)
+      loading.value = true
     try {
       const res = await api.get('/api/friends', {
         headers: { 'x-account-id': accountId },

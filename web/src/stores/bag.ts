@@ -10,11 +10,14 @@ export const useBagStore = defineStore('bag', () => {
   const loading = ref(false)
   const loadedAccountId = ref('')
   let fetchSequence = 0
+  let fetchedAt = 0
   let pendingFetch: Promise<void> | null = null
   let pendingAccountId = ''
+  const BAG_FRESH_MS = 20_000
 
   function clearBag() {
     loadedAccountId.value = ''
+    fetchedAt = 0
     allItems.value = []
     originalItems.value = []
     systemItems.value = []
@@ -27,15 +30,20 @@ export const useBagStore = defineStore('bag', () => {
     return systemItems.value.filter((it: any) => targetIds.has(Number(it.id || 0)))
   })
 
-  async function fetchBag(accountId: string) {
+  async function fetchBag(accountId: string, options?: { force?: boolean }) {
     if (!accountId)
       return
     const requestedId = String(accountId)
+    const force = options?.force === true
+    const hasSameCache = loadedAccountId.value === requestedId && (allItems.value.length > 0 || systemItems.value.length > 0)
+    if (!force && hasSameCache && Date.now() - fetchedAt < BAG_FRESH_MS)
+      return
     if (pendingFetch && pendingAccountId === requestedId)
       return pendingFetch
 
     const sequence = ++fetchSequence
-    loading.value = true
+    if (!hasSameCache || force)
+      loading.value = true
     const request = (async () => {
       try {
         const res = await api.get('/api/bag', {
@@ -50,15 +58,16 @@ export const useBagStore = defineStore('bag', () => {
           originalItems.value = Array.isArray(res.data.data.originalItems) ? res.data.data.originalItems : []
           systemItems.value = Array.isArray(res.data.data.systemItems) ? res.data.data.systemItems : []
           loadedAccountId.value = requestedId
+          fetchedAt = Date.now()
         }
-        else if (res.data && res.data.ok === false && res.data.error) {
+        else if (res.data && res.data.ok === false && res.data.error && (!hasSameCache || force)) {
           clearBag()
         }
       }
       catch (e) {
         const acc = useAccountStore()
         const curId = String((acc.currentAccountId as { value?: string })?.value ?? acc.currentAccountId ?? '')
-        if (curId === requestedId && sequence === fetchSequence) {
+        if (curId === requestedId && sequence === fetchSequence && (!hasSameCache || force)) {
           clearBag()
         }
         console.error(e)

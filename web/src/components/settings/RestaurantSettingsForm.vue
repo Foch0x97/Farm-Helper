@@ -50,8 +50,6 @@ const strategyKeys = new Set([
   'restaurant_hire_allow_no_buff',
   'restaurant_auto_dismiss',
   'restaurant_dismiss_min_grade',
-  'restaurant_auto_place_decor',
-  'restaurant_auto_replace_low_decor',
   'restaurant_skin_strategy',
 ])
 
@@ -167,8 +165,6 @@ const DEFAULTS: Record<string, boolean | number | string | string[]> = {
   restaurant_auto_dismiss: false,
   restaurant_dismiss_min_grade: 2,
   restaurant_auto_build: false,
-  restaurant_auto_place_decor: false,
-  restaurant_auto_replace_low_decor: false,
   restaurant_auto_skin: false,
   restaurant_skin_strategy: 'score',
   restaurant_check_seconds: 300,
@@ -205,6 +201,38 @@ const error = ref('')
 
 const canBulkSaveAccounts = computed(() => (accounts.value || []).length > 1)
 const ready = computed(() => !!currentAccountId.value && loadedAccountId.value === currentAccountId.value)
+
+const selectedScheme = ref<{ title: string, width: number, height: number, hasPayload: boolean } | null>(null)
+async function loadSelectedScheme() {
+  const id = String(currentAccountId.value || '')
+  if (!id || props.panel !== 'strategy') {
+    selectedScheme.value = null
+    return
+  }
+  try {
+    const res = await api.get('/api/restaurant/decor-hub/state', {
+      headers: { 'x-account-id': id },
+      skipErrorToast: true,
+    })
+    const sel = res.data?.data?.selected
+    if (sel && String(currentAccountId.value || '') === id) {
+      selectedScheme.value = {
+        title: String(sel.title || '默认方案'),
+        width: Number(sel.width || 0),
+        height: Number(sel.height || 0),
+        hasPayload: Boolean(sel.hasPayload),
+      }
+    }
+  }
+  catch {
+    if (String(currentAccountId.value || '') === id)
+      selectedScheme.value = null
+  }
+}
+
+watch([currentAccountId, () => props.panel], () => {
+  void loadSelectedScheme()
+}, { immediate: true })
 
 function syncFromStore() {
   if (!settings.value) {
@@ -540,28 +568,37 @@ async function confirmSaveAll() {
               </div>
             </StrategySettingsCard>
 
-            <StrategySettingsCard title="装修摆放与换肤策略" icon="i-carbon-paint-brush" tone="green">
+            <StrategySettingsCard title="装修与换肤策略" icon="i-carbon-paint-brush" tone="green">
               <div class="flex flex-col gap-3">
                 <BaseSelect
                   v-model="model.automation.restaurant_skin_strategy"
                   label="自动换肤策略"
                   :options="skinStrategyOptions"
                 />
-                <div class="rst-compact-switch">
-                  <BaseSwitch
-                    v-model="model.automation.restaurant_auto_place_decor"
-                    label="自动摆放高分装饰（地毯/墙饰/摆件）"
-                  />
-                </div>
-                <div class="rst-compact-switch">
-                  <BaseSwitch
-                    v-model="model.automation.restaurant_auto_replace_low_decor"
-                    label="允许高分装饰替换已摆低分装饰"
-                    :disabled="!model.automation.restaurant_auto_place_decor"
-                  />
+                <div class="rst-scheme-strip">
+                  <div class="min-w-0">
+                    <span class="rst-scheme-strip__label">当前跟随方案</span>
+                    <div class="rst-scheme-strip__value">
+                      <strong class="truncate">{{ selectedScheme?.title || '默认方案' }}</strong>
+                      <span v-if="selectedScheme?.hasPayload && selectedScheme.width > 0" class="rst-scheme-strip__size">
+                        {{ selectedScheme.width }}×{{ selectedScheme.height }}
+                      </span>
+                      <span v-else class="rst-scheme-strip__size">
+                        未保存方案
+                      </span>
+                    </div>
+                  </div>
+                  <div class="rst-scheme-strip__actions">
+                    <BaseButton to="/restaurant/decor?tab=layouts" variant="secondary" size="sm">
+                      切换方案
+                    </BaseButton>
+                    <BaseButton to="/restaurant/decor?tab=layouts&sub=workshop" variant="text" size="sm">
+                      逛创意工坊 →
+                    </BaseButton>
+                  </div>
                 </div>
                 <p class="m-0 text-xs text-[var(--ui-muted)]">
-                  严格遵循当前选中方案与双规则动线体检，绝不堵门或产生红 !。
+                  在「自动控制」开启自动装修后，将严格按当前选中方案随扩建逐步补摆，不打乱手摆布局。
                 </p>
               </div>
             </StrategySettingsCard>
@@ -700,6 +737,52 @@ async function confirmSaveAll() {
   flex-direction: row;
   justify-content: flex-start;
   gap: 10px;
+}
+
+.rst-scheme-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface-soft);
+}
+
+.rst-scheme-strip__label {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ui-muted);
+}
+
+.rst-scheme-strip__value {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 13.5px;
+  color: var(--ui-ink);
+}
+
+.rst-scheme-strip__size {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  font-size: 11px;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.rst-scheme-strip__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 @media (max-width: 639px) {

@@ -54,6 +54,7 @@ const wageClaimBlocked = new Map<number, number>();
 let takeoutBuyDate = '';
 let takeoutBuyCounts: Record<string, number> = {};
 const takeoutBuyBlockedUntil = new Map<string, number>();
+let lastAutoPlaceFingerprint = '';
 
 const TAKEOUT_ITEM_IDS = [80043, 80042, 80041];
 const TAKEOUT_CURRENCY_VOUCHER = 1036;
@@ -324,6 +325,7 @@ function resetSchedule(): void {
     takeoutBuyDate = '';
     takeoutBuyCounts = {};
     takeoutBuyBlockedUntil.clear();
+    lastAutoPlaceFingerprint = '';
     if (typeof mall.resetShareGiftState === 'function') mall.resetShareGiftState();
 }
 
@@ -2746,19 +2748,54 @@ async function autoSkin(delayMs = 0, strategy: 'score' | 'set_first' = 'score'):
     }
 }
 
-async function autoBuild(restaurant: any, delayMs = 0, autoCfg: any = {}): Promise<number> {
+function computeAutoPlaceFingerprint(restaurant: any): string {
+    let schemeId = '';
+    let schemeUpdatedAt = 0;
+    try {
+        const store = require('../../models/store');
+        const { getUserSchemeRecord } = require('../../models/decor-hub');
+        const accountId = String(process.env.FARM_ACCOUNT_ID || '').trim() || String(store.getCurrentAccountId?.() || '').trim();
+        if (accountId) {
+            const accounts = store.getAccounts?.().accounts || [];
+            const acc = accounts.find((a: any) => String(a.id) === accountId);
+            const ownerId = String(acc?.ownerId || require('../../models/panel-users').ADMIN_OWNER_ID);
+            const rec = getUserSchemeRecord(ownerId, accountId);
+            schemeId = String(rec?.selectedId || '');
+            schemeUpdatedAt = toNum(rec?.updatedAt);
+        }
+    } catch {}
+    const expansion = restaurant?.expansion || {};
+    const layoutEngine = require('./layout-engine');
+    const dims = layoutEngine.resolveRoomDimensions(expansion);
+    const level = toNum(restaurant?.profile?.level);
+    const furnitures = Array.isArray(restaurant?.layout?.furnitures) ? restaurant.layout.furnitures : [];
+    let tableCount = 0;
+    let stoveCount = 0;
+    for (const f of furnitures) {
+        const fCfg = cfg.getRestaurantFurniture(toNum(f?.item_id));
+        if (fCfg?.furniture_type === '桌椅') tableCount++;
+        else if (fCfg?.furniture_type === '灶台') stoveCount++;
+    }
+    return [schemeId, schemeUpdatedAt, dims.width, dims.height, level, furnitures.length, tableCount, stoveCount].join('|');
+}
+
+async function autoBuild(restaurant: any, delayMs = 0): Promise<number> {
     if (isFeatureBlocked('build')) return 0;
+    const placeFingerprint = computeAutoPlaceFingerprint(restaurant);
+    if (placeFingerprint !== lastAutoPlaceFingerprint) {
+        // 方案切换、扩建、餐厅升级或家具数量变化后立即解除补摆冷却
+        featureBlockedUntil.delete('place_tables');
+    }
     if (!isFeatureBlocked('place_tables')) {
         try {
             await waitOwnDelay(delayMs);
-            const includeDecor = autoCfg?.restaurant_auto_place_decor === true;
-            const replaceLowDecor = autoCfg?.restaurant_auto_replace_low_decor === true;
-            const placed = await execute('autoPlaceTables', { includeDecor, replaceLowDecor });
+            const placed = await execute('autoPlaceTables', {});
+            lastAutoPlaceFingerprint = placeFingerprint;
             if (toNum(placed?.placedCount) > 0) {
-                log('餐厅', `按当前方案自动摆放空闲${includeDecor ? '家具与装饰' : '功能家具'} ×${toNum(placed.placedCount)}`, { module: 'restaurant', event: 'restaurant_build', result: 'ok' });
+                log('餐厅', `按当前方案自动补摆家具 ×${toNum(placed.placedCount)}`, { module: 'restaurant', event: 'restaurant_build', result: 'ok' });
                 return toNum(placed.placedCount);
             }
-            // 无空闲家具或无合法摆放格时冷却 60 分钟，避免每轮巡查反复试探 10 次 PreviewSaveLayout
+            // 同指纹下无方案点位、无空闲家具或无合法摆放格时冷却 60 分钟，指纹一变自动清冷却
             featureBlockedUntil.set('place_tables', Date.now() + 60 * 60_000);
         } catch (error) {
             if (isLockedError(error)) { blockFeature('build', '装修功能未解锁，暂停自动装修与换肤'); return 0; }
@@ -3142,8 +3179,8 @@ async function run(): Promise<void> {
                 if (enabled('restaurant_auto_share')) {
                     try { const n = await mall.claimRestaurantShareGift(); if (n) actions.push(`分享礼包${n}`); } catch (error) { noteError('分享礼包', error); }
                 }
-                if (!quietNonSpending && (enabled('restaurant_auto_build') || enabled('restaurant_auto_place_decor'))) {
-                    try { const n = await autoBuild(restaurant, ownDelayMs, auto); if (n) actions.push(`装修推进${n}`); } catch (error) { noteError('自动装修', error); }
+                if (!quietNonSpending && enabled('restaurant_auto_build')) {
+                    try { const n = await autoBuild(restaurant, ownDelayMs); if (n) actions.push(`装修推进${n}`); } catch (error) { noteError('自动装修', error); }
                 }
                 if (!quietNonSpending && enabled('restaurant_auto_skin')) {
                     const skinStrat = auto?.restaurant_skin_strategy === 'set_first' ? 'set_first' : 'score';

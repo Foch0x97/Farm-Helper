@@ -4,7 +4,7 @@ import { storeToRefs } from 'pinia'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageTabs from '@/components/PageTabs.vue'
-import { provideRanchActions, useRanchUnmountReset } from '@/components/ranch/ranch-shared'
+import { provideRanchActions } from '@/components/ranch/ranch-shared'
 import RanchQuoteModal from '@/components/ranch/RanchQuoteModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
@@ -59,7 +59,6 @@ const { currentAccountId } = storeToRefs(useAccountStore())
 const { pending } = provideRanchActions()
 const { busy } = storeToRefs(useRanchStore())
 const locked = computed(() => busy.value || !!pending.value)
-useRanchUnmountReset()
 
 const section = computed<Section>(() => (route.meta.ranchSection as Section) || 'personal')
 

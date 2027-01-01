@@ -78,7 +78,7 @@ export const useRestaurantStore = defineStore('restaurant', () => {
   const busy = ref(false)
   const requestSeq: Partial<Record<RestaurantPageKey, number>> = {}
   const inFlight = new Map<string, Promise<any>>()
-  const DEFAULT_PAGE_FRESH_MS = 12_000
+  const DEFAULT_PAGE_FRESH_MS = 30_000
 
   const catalog = computed(() => staticCatalog.value)
 

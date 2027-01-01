@@ -40,7 +40,7 @@ export const useRanchStore = defineStore('ranch', () => {
   // 记录最近一次读取的页面参数，操作确认后按原视图刷新。
   let lastQuery: { accountId: string, view: RanchView, shopId?: number, hostGid?: string } | null = null
   const viewCache = new Map<string, { data: any, fetchedAt: number }>()
-  const VIEW_FRESH_MS = 10_000
+  const VIEW_FRESH_MS = 30_000
   const current = (id: string, version: number) => id === owner && version === generation
     && String(localStorage.getItem('current_account_id') || '') === id
 
@@ -76,11 +76,15 @@ export const useRanchStore = defineStore('ranch', () => {
         return
       }
     }
+    else {
+      // 首次访问未缓存的新视图时不复用旧视图字段，避免子面板误判「尚未开放」
+      state.value = null
+    }
     const version = ++generation
     loading.value = !cached || force
     error.value = ''
     try {
-      const response = await api.get('/api/ranch', { params: { view, shopId, hostGid }, headers: { 'x-account-id': accountId }, timeout: 45000, skipErrorToast: true } as any)
+      const response = await api.get('/api/ranch', { params: { view, shopId, hostGid, ...(force ? { force: 1 } : {}) }, headers: { 'x-account-id': accountId }, timeout: 45000, skipErrorToast: true } as any)
       if (!response.data?.ok)
         throw new Error(response.data?.error || '牧场数据读取失败')
       if (current(accountId, version)) {

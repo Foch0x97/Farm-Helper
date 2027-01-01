@@ -1259,6 +1259,7 @@ test('餐厅好友互动按好友人数动态调整冷却并跨批次轮转游�
 test('餐厅自动摆放家具无合法空位时自动冷却 60 分钟，避免每轮刷屏 PreviewSaveLayout 1054405', async () => {
     const network = require('../dist/utils/network');
     const store = require('../dist/models/store');
+    const decorHubModel = require('../dist/models/decor-hub');
     const cfg = require('../dist/config/restaurant-automation');
     const rstCfg = require('../dist/config/restaurantConfig');
     const { loadProto, types } = require('../dist/utils/proto');
@@ -1273,10 +1274,23 @@ test('餐厅自动摆放家具无合法空位时自动冷却 60 分钟，避免�
     const prevGetUserState = network.getUserState;
     const prevGetWs = network.getWs;
     const prevGetAuto = store.getAutomation;
+    const prevGetScheme = decorHubModel.getUserSchemeRecord;
+    const prevAccountIdEnv = process.env.FARM_ACCOUNT_ID;
     let previewCalls = 0;
     const seenExpectedCodes = [];
 
     try {
+        process.env.FARM_ACCOUNT_ID = '999';
+        decorHubModel.getUserSchemeRecord = () => ({
+            selectedType: 'curated',
+            selectedId: 'test_scheme',
+            selectedTitle: '测试方案',
+            selectedPayload: {
+                width: 12,
+                height: 12,
+                items: [{ itemId: Number(sampleTable.id), zoneId: 102, x: 9, y: 6, direction: 4 }],
+            },
+        });
         const fakeWs = { readyState: 1 };
         const fakeUser = { gid: 10001, globalSceneId: 1, unlockedSceneIds: [1, 2, 3] };
         network.getWs = () => fakeWs;
@@ -1369,6 +1383,9 @@ test('餐厅自动摆放家具无合法空位时自动冷却 60 分钟，避免�
         network.getUserState = prevGetUserState;
         network.getWs = prevGetWs;
         store.getAutomation = prevGetAuto;
+        decorHubModel.getUserSchemeRecord = prevGetScheme;
+        if (prevAccountIdEnv === undefined) delete process.env.FARM_ACCOUNT_ID;
+        else process.env.FARM_ACCOUNT_ID = prevAccountIdEnv;
         delete require.cache[require.resolve('../dist/services/restaurant/transport')];
         delete require.cache[require.resolve('../dist/services/restaurant/service')];
         delete require.cache[require.resolve('../dist/services/restaurant/actions')];
@@ -1502,4 +1519,305 @@ test('restaurant_research_priority 默认 high 并正确归一化 low 与非法�
     assert.equal(cfg.normalizeRestaurantSetting('restaurant_research_priority', 'low'), 'low');
     assert.equal(cfg.normalizeRestaurantSetting('restaurant_research_priority', 'high'), 'high');
     assert.equal(cfg.normalizeRestaurantSetting('restaurant_research_priority', 'invalid'), 'high');
+    assert.equal('restaurant_auto_place_decor' in cfg.RESTAURANT_AUTOMATION_DEFAULTS, false);
+    assert.equal('restaurant_auto_replace_low_decor' in cfg.RESTAURANT_AUTOMATION_DEFAULTS, false);
+    assert.equal(cfg.RESTAURANT_OWN_SWITCH_KEYS.includes('restaurant_auto_place_decor'), false);
+    assert.equal(cfg.RESTAURANT_OWN_SWITCH_KEYS.includes('restaurant_auto_replace_low_decor'), false);
+});
+
+test('applySelectedScheme 重排已摆家具、补摆空闲件、统计超界 deferredCount 并拦截钻石消耗', async () => {
+    const network = require('../dist/utils/network');
+    const store = require('../dist/models/store');
+    const decorHubModel = require('../dist/models/decor-hub');
+    const { types } = require('../dist/utils/proto');
+    const prevSend = network.sendMsgAsync;
+    const prevGetScheme = decorHubModel.getUserSchemeRecord;
+    const prevAccountIdEnv = process.env.FARM_ACCOUNT_ID;
+    const prevGetAuto = store.getAutomation;
+
+    let savedChange = null;
+    let diamondMode = false;
+    try {
+        process.env.FARM_ACCOUNT_ID = 'test-apply-scheme';
+        store.getAutomation = () => ({});
+        decorHubModel.getUserSchemeRecord = () => ({
+            selectedType: 'curated',
+            selectedId: 'curated_test',
+            selectedTitle: '测试方案',
+            updatedAt: 1000,
+            selectedPayload: {
+                width: 14,
+                height: 14,
+                items: [
+                    // 边界内：已摆桌椅 #1 需要从 (10,6) 移到 (9,6)
+                    { itemId: 18010001, zoneId: 102, x: 9, y: 6, direction: 4 },
+                    // 边界内：仓库空闲桌椅 #2 需要补摆到 (9,8)
+                    { itemId: 18010001, zoneId: 102, x: 9, y: 8, direction: 4 },
+                    // 超出 12×12 边界（maxX=14）：应计入 deferredCount
+                    { itemId: 18010001, zoneId: 102, x: 15, y: 6, direction: 4 },
+                ],
+            },
+        });
+        network.sendMsgAsync = async (_service, method, body) => {
+            if (method === 'GetRestaurant') {
+                return {
+                    body: types.RstGetRestaurantReply.encode({
+                        restaurant: {
+                            profile: { level: 5, name: '测试餐厅' },
+                            score: { decor_level: 1 },
+                            layout: { layout_id: 1, furnitures: [] },
+                            expansion: { x_size: 12, y_size: 12 },
+                        },
+                    }).finish(),
+                };
+            }
+            if (method === 'GetLayout') {
+                return {
+                    body: types.RstGetLayoutReply.encode({
+                        layout: {
+                            layout_id: 1,
+                            name: '默认布局',
+                            furnitures: [
+                                {
+                                    instance_id: 1,
+                                    item_id: 18010001,
+                                    placement: { zone_id: 102, position_x: 10, position_y: 6, direction: 4 },
+                                },
+                            ],
+                            covers: [],
+                        },
+                    }).finish(),
+                };
+            }
+            if (method === 'GetBuildInventory') {
+                return {
+                    body: types.RstGetBuildInventoryReply.encode({
+                        furnitures: [{ instance_id: 2, item_id: 18010001 }],
+                        limit_by_furniture_type: { 1: 5 },
+                        owned_by_furniture_type: { 1: 2 },
+                    }).finish(),
+                };
+            }
+            if (method === 'PreviewSaveLayout') {
+                return {
+                    body: types.RstPreviewSaveLayoutReply.encode({
+                        costs: diamondMode ? [{ id: 1004, count: 10 }] : [],
+                    }).finish(),
+                };
+            }
+            if (method === 'SaveLayout') {
+                savedChange = types.RstSaveLayoutRequest.decode(body).change;
+                return { body: types.RstSaveLayoutReply.encode({}).finish() };
+            }
+            throw new Error(`unexpected ${method}`);
+        };
+
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        const rstActions = require('../dist/services/restaurant/actions');
+
+        // 1) 产生钻石消耗时必须拦截保存
+        diamondMode = true;
+        const blocked = await rstActions.execute('applySelectedScheme', {});
+        assert.equal(blocked.totalApplied, 0);
+        assert.equal(savedChange, null);
+        assert.match(blocked.message, /钻石/);
+
+        // 2) 零钻石时正常移动 + 补摆 + 统计超界点位
+        diamondMode = false;
+        const applied = await rstActions.execute('applySelectedScheme', {});
+        assert.equal(applied.movedCount, 1);
+        assert.equal(applied.placedCount, 1);
+        assert.equal(applied.removedCount, 0);
+        assert.equal(applied.deferredCount, 1);
+        assert.ok(savedChange, '应提交 SaveLayout');
+        assert.equal(savedChange.updated.length, 1);
+        assert.equal(savedChange.added.length, 1);
+    } finally {
+        network.sendMsgAsync = prevSend;
+        decorHubModel.getUserSchemeRecord = prevGetScheme;
+        store.getAutomation = prevGetAuto;
+        if (prevAccountIdEnv === undefined) delete process.env.FARM_ACCOUNT_ID;
+        else process.env.FARM_ACCOUNT_ID = prevAccountIdEnv;
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+    }
+});
+
+test('autoPlaceTables 支持升级解锁新桌椅名额后零钻石金币补摆且指纹变化立即清冷却', async () => {
+    const network = require('../dist/utils/network');
+    const store = require('../dist/models/store');
+    const decorHubModel = require('../dist/models/decor-hub');
+    const cfg = require('../dist/config/restaurant-automation');
+    const { types } = require('../dist/utils/proto');
+    const prevSend = network.sendMsgAsync;
+    const prevLoginScene = network.loginGameScene;
+    const prevGetUserState = network.getUserState;
+    const prevGetWs = network.getWs;
+    const prevGetAuto = store.getAutomation;
+    const prevGetScheme = decorHubModel.getUserSchemeRecord;
+    const prevAccountIdEnv = process.env.FARM_ACCOUNT_ID;
+
+    let schemeUpdatedAt = 1000;
+    let level = 5;
+    let saveCalls = 0;
+    try {
+        process.env.FARM_ACCOUNT_ID = 'test-auto-buy-slot';
+        const fakeWs = { readyState: 1 };
+        const fakeUser = { gid: 10001, globalSceneId: 1, unlockedSceneIds: [1, 2, 3] };
+        network.getWs = () => fakeWs;
+        network.getUserState = () => fakeUser;
+        network.loginGameScene = async (id) => { fakeUser.globalSceneId = id; return { global_scene_id: id }; };
+        store.getAutomation = () => ({
+            ...cfg.RESTAURANT_AUTOMATION_DEFAULTS,
+            restaurant_auto_orders: false,
+            restaurant_auto_restock: false,
+            restaurant_auto_clean_social: false,
+            restaurant_auto_study: false,
+            restaurant_auto_send_flower: false,
+            restaurant_auto_friend_interact: false,
+            restaurant_auto_tasks: false,
+            restaurant_auto_daily_gift: false,
+            restaurant_auto_share: false,
+            restaurant_auto_staff_claim: false,
+            restaurant_auto_trust_check: false,
+            restaurant_event_claim: false,
+            restaurant_auto_build: true,
+            restaurant_check_min_seconds: 20,
+            restaurant_check_max_seconds: 20,
+        });
+        decorHubModel.getUserSchemeRecord = () => ({
+            selectedType: 'curated',
+            selectedId: 'curated_auto',
+            selectedTitle: '自动补摆方案',
+            updatedAt: schemeUpdatedAt,
+            selectedPayload: {
+                width: 12,
+                height: 12,
+                items: [{ itemId: 18010001, zoneId: 102, x: 9, y: 6, direction: 4 }],
+            },
+        });
+        network.sendMsgAsync = async (_service, method, body) => {
+            if (method === 'GetRestaurant') {
+                return {
+                    body: types.RstGetRestaurantReply.encode({
+                        restaurant: {
+                            profile: { level, name: '测试餐厅' },
+                            score: { decor_level: 1 },
+                            layout: { layout_id: 1, furnitures: [] },
+                            expansion: { x_size: 12, y_size: 12 },
+                        },
+                    }).finish(),
+                };
+            }
+            if (method === 'GetLayout') {
+                return { body: types.RstGetLayoutReply.encode({ layout: { layout_id: 1, name: '默认布局', furnitures: [], covers: [] } }).finish() };
+            }
+            if (method === 'GetBuildInventory') {
+                // 5 级时上限 0，6 级时上限 1 且仓库无空闲件，需金币直购落位
+                return {
+                    body: types.RstGetBuildInventoryReply.encode({
+                        furnitures: [],
+                        limit_by_furniture_type: { 1: level >= 6 ? 1 : 0 },
+                        owned_by_furniture_type: { 1: 0 },
+                    }).finish(),
+                };
+            }
+            if (method === 'GetBag') {
+                return { body: types.RstGetBagReply.encode({ global_scene_id: 3, virtual_items: [{ id: 1034, count: 5000 }] }).finish() };
+            }
+            if (method === 'PreviewSaveLayout') {
+                const req = types.RstPreviewSaveLayoutRequest.decode(body);
+                const cnt = req.change?.added?.length || 0;
+                return {
+                    body: types.RstPreviewSaveLayoutReply.encode({
+                        costs: cnt > 0 ? [{ id: 1034, count: 500 * cnt }] : [],
+                    }).finish(),
+                };
+            }
+            if (method === 'SaveLayout') {
+                saveCalls++;
+                return { body: types.RstSaveLayoutReply.encode({}).finish() };
+            }
+            throw new Error(`unexpected ${method}`);
+        };
+
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        delete require.cache[require.resolve('../dist/services/restaurant/automation')];
+        const rstAuto = require('../dist/services/restaurant/automation');
+        rstAuto.resetSchedule();
+
+        // 第 1 轮（5 级无上限）：应跳过且不保存，进入 60 分钟冷却
+        await rstAuto.run();
+        assert.equal(saveCalls, 0);
+
+        // 模拟餐厅升至 6 级（指纹变化）：5 分钟后应立刻清冷却并金币补摆新桌椅
+        level = 6;
+        const realNow = Date.now;
+        Date.now = () => realNow() + 5 * 60_000;
+        try {
+            await rstAuto.run();
+        } finally {
+            Date.now = realNow;
+        }
+        assert.equal(saveCalls, 1, '升级后应立刻解除冷却并按方案自动购摆新桌椅');
+    } finally {
+        network.sendMsgAsync = prevSend;
+        network.loginGameScene = prevLoginScene;
+        network.getUserState = prevGetUserState;
+        network.getWs = prevGetWs;
+        store.getAutomation = prevGetAuto;
+        decorHubModel.getUserSchemeRecord = prevGetScheme;
+        if (prevAccountIdEnv === undefined) delete process.env.FARM_ACCOUNT_ID;
+        else process.env.FARM_ACCOUNT_ID = prevAccountIdEnv;
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        delete require.cache[require.resolve('../dist/services/restaurant/automation')];
+    }
+});
+
+test('ranch getState 命中 15s 读缓存并在 invalidateRanchCache 后回源', async () => {
+    const network = require('../dist/utils/network');
+    const ranchState = require('../dist/services/ranch/state');
+    const { types } = require('../dist/utils/proto');
+    const prevSend = network.sendMsgAsync;
+    const prevLogin = network.loginGameScene;
+    const prevState = network.getUserState;
+    const prevWs = network.getWs;
+    const prevAccountId = process.env.FARM_ACCOUNT_ID;
+    let cellsCalls = 0;
+    try {
+        process.env.FARM_ACCOUNT_ID = 'test-ranch-cache';
+        ranchState.invalidateRanchCache();
+        const fakeWs = { readyState: 1 };
+        network.getWs = () => fakeWs;
+        network.getUserState = () => ({ gid: 10001, globalSceneId: 2, unlockedSceneIds: [1, 2] });
+        network.loginGameScene = async () => null;
+        network.sendMsgAsync = async (_service, method) => {
+            if (method === 'AllCells') {
+                cellsCalls++;
+                return { body: types.RanchAllCellsReply.encode({ facilities: [] }).finish() };
+            }
+            if (method === 'GetBag') {
+                return { body: types.RanchGetBagReply.encode({ global_scene_id: 2, physical_items: [], virtual_items: [] }).finish() };
+            }
+            throw new Error(`unexpected ${method}`);
+        };
+        await ranchState.getState('animals');
+        assert.equal(cellsCalls, 1);
+        await ranchState.getState('animals');
+        assert.equal(cellsCalls, 1, '第二次读取应命中短期读缓存');
+        ranchState.invalidateRanchCache();
+        await ranchState.getState('animals');
+        assert.equal(cellsCalls, 2, '失效缓存后应重新回源');
+    } finally {
+        ranchState.invalidateRanchCache();
+        if (prevAccountId === undefined) delete process.env.FARM_ACCOUNT_ID;
+        else process.env.FARM_ACCOUNT_ID = prevAccountId;
+        network.sendMsgAsync = prevSend;
+        network.loginGameScene = prevLogin;
+        network.getUserState = prevState;
+        network.getWs = prevWs;
+    }
 });

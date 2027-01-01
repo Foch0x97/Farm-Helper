@@ -7,7 +7,7 @@ import { isActiveLab, labActivationConfirmed, planLabActivation, planResearch, v
 export {};
 
 const { rpc, inScene } = require('./transport');
-const { loadBag, loadRaw, snapshot, balance, taskList, catalog, market, canCatalog, ranchMallCatalog, canLockRanchItem, resourceBalance, salePrices, shedAwaitingActivation } = require('./state');
+const { loadBag, loadRaw, invalidateRanchCache, snapshot, balance, taskList, catalog, market, canCatalog, ranchMallCatalog, canLockRanchItem, resourceBalance, salePrices, shedAwaitingActivation } = require('./state');
 const { animalMap, cubMap, canMap, facilityMap, itemMap, taskMap, levelInfo, error, positiveId, positiveCount, quantity, itemDto, sumItems, signature } = require('./model');
 const reservations = require('./operation-state');
 const { recordOperation } = require('../stats');
@@ -763,8 +763,12 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
         }
     }
 
-    return inActionScene(action, input, (cells, recipient) =>
-        reservations.forCurrentAccount().withLock(async () => run(action, input, { ...await loadRaw(cells), recipient })));
+    try {
+        return await inActionScene(action, input, (cells, recipient) =>
+            reservations.forCurrentAccount().withLock(async () => run(action, input, { ...await loadRaw(cells), recipient })));
+    } finally {
+        invalidateRanchCache();
+    }
 }
 
 module.exports = { prepareAction, operate, ACTIONS, planAction };

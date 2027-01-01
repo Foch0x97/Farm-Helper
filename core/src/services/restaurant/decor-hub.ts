@@ -35,7 +35,7 @@ const {
 } = require('./layout-engine');
 import type { LayoutPayload } from './layout-engine';
 
-const CLIENT_VERSION = '1.4.12';
+const CLIENT_VERSION = '1.4.13';
 const OWNER_CACHE_TTL_MS = 120_000;
 const WORKSHOP_SWR_MS = 90_000;
 const WORKSHOP_REFRESH_INTERVAL_MS = 300_000;

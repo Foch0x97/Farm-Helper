@@ -282,12 +282,14 @@ async function confirmReplace() {
         <p v-if="!group.animals.length" class="shine-meta">
           暂无闪耀动物
         </p>
-        <ul v-else class="shine-list">
-          <li v-for="animal in group.animals" :key="animal.slot ? `slot-${animal.slot}` : animal.uid">
-            <div class="shine-animal">
-              <img v-if="animal.image" :src="animal.image" alt="" width="36" height="36">
-              <span v-else class="shine-placeholder i-carbon-gem" aria-hidden="true" />
-              <div>
+        <ul v-else class="shine-grid" :class="group.id === 'placed' ? 'shine-grid--placed' : 'shine-grid--available'">
+          <li v-for="animal in group.animals" :key="animal.slot ? `slot-${animal.slot}` : animal.uid" class="shine-card">
+            <div class="shine-card__top">
+              <div class="shine-card__icon">
+                <img v-if="animal.image" :src="animal.image" alt="" width="40" height="40">
+                <span v-else class="shine-placeholder i-carbon-gem" aria-hidden="true" />
+              </div>
+              <div class="shine-card__info">
                 <div class="shine-animal__title">
                   <strong>{{ animal.name }}</strong>
                   <b class="shine-tag" :class="`shine-tag--${decorAuraColor(animal.color)?.key || 'gold'}`">
@@ -307,7 +309,7 @@ async function confirmReplace() {
                 </p>
               </div>
             </div>
-            <div class="shine-actions">
+            <div class="shine-card__foot">
               <template v-if="animal.slot">
                 <NButton size="small" type="primary" :disabled="disabled || replacing || !animal.pendingGifts" @click="request('shine-claim', { slot: animal.slot })">
                   领取
@@ -353,9 +355,11 @@ async function confirmReplace() {
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-card);
   background: var(--ui-surface);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--ui-shadow-sm);
 }
 .shine-header,
-.shine-list li,
 .shine-actions {
   display: flex;
   flex-wrap: wrap;
@@ -386,9 +390,19 @@ async function confirmReplace() {
 }
 .shine-colors {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
   margin-top: 12px;
+}
+@media (min-width: 720px) {
+  .shine-colors {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+}
+@media (min-width: 1100px) {
+  .shine-colors {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
 }
 .shine-color {
   display: grid;
@@ -517,9 +531,14 @@ async function confirmReplace() {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+}
+@media (min-width: 1280px) {
+  .opt-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .opt-row {
   display: flex;
@@ -592,22 +611,69 @@ async function confirmReplace() {
   background: var(--ui-primary-soft);
 }
 
-.shine-list {
-  margin: 8px 0 0;
+.shine-grid {
+  display: grid;
+  margin: 12px 0 0;
   padding: 0;
   list-style: none;
+  gap: 12px;
 }
-.shine-list li {
-  padding: 10px 0;
+.shine-grid--placed {
+  grid-template-columns: minmax(0, 1fr);
 }
-.shine-list li + li {
-  border-top: 1px solid var(--ui-border);
+.shine-grid--available {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
 }
-.shine-animal {
+@media (min-width: 640px) {
+  .shine-grid--placed {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1024px) {
+  .shine-grid--placed {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.shine-card {
   display: flex;
-  gap: 10px;
-  align-items: center;
   min-width: 0;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-soft);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.shine-card:hover {
+  border-color: var(--ui-border-strong);
+  background: color-mix(in srgb, var(--ui-surface) 78%, var(--ui-surface-soft));
+}
+.shine-card__top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.shine-card__icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  border-radius: 12px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-strong);
+}
+.shine-card__icon img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+.shine-card__info {
+  min-width: 0;
+  flex: 1;
 }
 .shine-animal__title {
   display: flex;
@@ -615,13 +681,22 @@ async function confirmReplace() {
   align-items: center;
   gap: 6px;
 }
-.shine-animal img {
-  flex: none;
-  object-fit: contain;
+.shine-animal__title strong {
+  color: var(--ui-ink);
+  font-size: 14px;
+  font-weight: var(--fw-650, 650);
+}
+.shine-card__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-border);
 }
 .shine-placeholder {
-  flex: none;
-  width: 36px;
+  width: 24px;
   height: 24px;
   color: var(--ui-muted);
 }

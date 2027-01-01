@@ -165,13 +165,17 @@ export function useRanchLoader(view: RanchView, params: () => { shopId?: number,
     if (!id)
       return
     const { shopId, hostGid } = params()
-    await ranch.load(id, view, shopId, hostGid)
+    await ranch.load(id, view, shopId, hostGid, { force: true })
   }
 
   watch([currentAccountId, () => JSON.stringify(params())], ([id]) => {
-    if (id)
-      void refresh()
-    else ranch.reset()
+    if (id) {
+      const { shopId, hostGid } = params()
+      void ranch.load(String(id), view, shopId, hostGid)
+    }
+    else {
+      ranch.reset()
+    }
   }, { immediate: true })
 
   return { refresh }

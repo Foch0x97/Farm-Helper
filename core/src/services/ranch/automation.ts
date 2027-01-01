@@ -982,6 +982,9 @@ async function run(options: { accountKey?: string; farmDeadline?: () => number; 
             });
 
             if (cycleOwn) await claimDailyRewards();
+            if (cycleChanged) {
+                try { require('./state').invalidateRanchCache(); } catch {}
+            }
             lastCycleEndAt = Date.now();
             const bookDue = enabled('ranch_illustrated') && pendingBookKinds.size > 0;
             const shedDue = enabled('ranch_activate_shed') && shedCheckPending && shedNotifyAtStart !== shedNotifyRevision;

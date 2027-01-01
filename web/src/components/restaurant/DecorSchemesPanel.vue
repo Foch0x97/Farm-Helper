@@ -10,6 +10,8 @@ import BaseModal from '@/components/ui/BaseModal.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseTextarea from '@/components/ui/BaseTextarea.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import { useRestaurantStore } from '@/stores/restaurant'
+import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{
@@ -24,6 +26,8 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToastStore()
+const restaurantStore = useRestaurantStore()
+const statusStore = useStatusStore()
 const route = useRoute()
 const router = useRouter()
 
@@ -536,6 +540,38 @@ async function handleDeletePersonal(p: any) {
   }
 }
 
+async function applyCurrentSchemeToRoom(schemeTitle?: string) {
+  const title = schemeTitle || hubState.value.selected.title || '当前方案'
+  if (!props.accountId || !statusStore.currentAccountConnected) {
+    toast.success(`已设为当前方案：${title}（账号上线后可自动或手动应用到房间）`)
+    return
+  }
+  const applyRes = await restaurantStore.runAction(props.accountId, 'applySelectedScheme', {}, ['build', 'overview'])
+  if (!applyRes.ok) {
+    toast.warning(`已设为当前方案：${title}（自动应用失败：${applyRes.error || '请稍后重试'}）`)
+    return
+  }
+  const data = applyRes.data || {}
+  const moved = Number(data.movedCount || 0)
+  const placed = Number(data.placedCount || 0)
+  const removed = Number(data.removedCount || 0)
+  const deferred = Number(data.deferredCount || 0)
+  if (moved > 0 || placed > 0 || removed > 0) {
+    const parts: string[] = []
+    if (moved > 0)
+      parts.push(`调整 ${moved} 件`)
+    if (placed > 0)
+      parts.push(`补摆 ${placed} 件`)
+    if (removed > 0)
+      parts.push(`收纳 ${removed} 件`)
+    const tail = deferred > 0 ? `，另有 ${deferred} 件待扩建或解锁后自动补摆` : ''
+    toast.success(`已切换并应用「${title}」：${parts.join('、')}${tail}`)
+  }
+  else {
+    toast.info(`已设为当前方案：${title}（${data.message || '当前房间已匹配，待解锁或扩建后自动补摆'}）`)
+  }
+}
+
 async function handleSelectScheme(sc: PreviewSchemeData) {
   actionBusy.value = true
   try {
@@ -545,7 +581,6 @@ async function handleSelectScheme(sc: PreviewSchemeData) {
         toast.error(res.data?.error || '采用失败')
         return
       }
-      toast.success(`已设为当前方案：${sc.title}`)
     }
     else {
       const res = await api.post('/api/restaurant/decor-hub/select', { type: sc.source, id: sc.id }, { headers: authHeaders.value })
@@ -553,13 +588,25 @@ async function handleSelectScheme(sc: PreviewSchemeData) {
         toast.error(res.data?.error || '切换失败')
         return
       }
-      toast.success(`已设为当前方案：${sc.title}`)
     }
     previewOpen.value = false
     await fetchState(true)
+    await applyCurrentSchemeToRoom(sc.title)
   }
   catch (e) {
     toast.error(getApiErrorMessage(e, '切换方案失败'))
+  }
+  finally {
+    actionBusy.value = false
+  }
+}
+
+async function handleManualApplySelected() {
+  if (actionBusy.value || !props.accountId)
+    return
+  actionBusy.value = true
+  try {
+    await applyCurrentSchemeToRoom(hubState.value.selected.title)
   }
   finally {
     actionBusy.value = false
@@ -785,6 +832,15 @@ defineExpose({
       <div class="dh-current-bar">
         <span class="dh-muted">当前：</span>
         <strong>{{ hubState.selected.title || '默认方案' }}</strong>
+        <BaseButton
+          v-if="statusStore.currentAccountConnected && hubState.selected.id && (hubState.selected.type !== 'mine' || hubState.myScheme?.payload?.items?.length || hubState.personalSchemes?.some((p: any) => p.id === hubState.selected.id))"
+          variant="secondary"
+          size="sm"
+          :disabled="actionBusy"
+          @click="handleManualApplySelected"
+        >
+          应用到房间
+        </BaseButton>
         <BaseButton
           variant="secondary"
           size="sm"

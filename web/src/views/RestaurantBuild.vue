@@ -368,7 +368,7 @@ async function equipBestSkins() {
     return
   const res = await restaurantStore.runAction(id, 'autoEquipBestSkins', {}, ['build', 'overview'])
   if (res.ok)
-    toast.success(`已装备 ${Number(res.data?.equipped || 0)} 件高分皮肤`)
+    toast.success(`已装备 ${Number(res.data?.updatedCount ?? res.data?.equipped ?? 0)} 件高分皮肤`)
   else
     toast.error(res.error || '自动换肤失败')
 }
@@ -379,11 +379,11 @@ async function placeIdleTables() {
     return
   const res = await restaurantStore.runAction(id, 'autoPlaceTables', {}, ['build', 'overview'])
   if (res.ok) {
-    const placed = Number(res.data?.placed || 0)
+    const placed = Number(res.data?.placedCount ?? res.data?.placed ?? 0)
     if (placed > 0)
       toast.success(`已摆放 ${placed} 件空闲家具`)
     else
-      toast.info('当前无可摆放的空闲家具或场地已满')
+      toast.info(res.data?.message || '当前无可摆放的空闲家具或场地已满')
   }
   else {
     toast.error(res.error || '自动摆放家具失败')

@@ -117,6 +117,9 @@ async function clearGiantBookNew(): Promise<{ cleared: number[]; notice: string 
         const cleared = updated.list.filter((entry: any) => unread.has(entry.fruit_id) && entry.giant?.is_new === false)
             .map((entry: any) => entry.fruit_id);
         if (!cleared.length) throw writeError || error('RANCH_RESULT_UNKNOWN', '未能从服务端确认巨大图鉴已读，请刷新图鉴');
+        if (cleared.length) {
+            try { require('./state').invalidateRanchCache(); } catch {}
+        }
         const notice = `已读 ${cleared.length} 条巨大图鉴`;
         if (cleared.length === unread.size) return { cleared, notice };
         return { cleared, notice: `${notice}，其余 ${unread.size - cleared.length} 条未确认${writeError ? `（${writeError.message}）` : ''}，请刷新核对` };
