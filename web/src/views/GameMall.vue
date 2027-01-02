@@ -152,4 +152,22 @@ function selectGroup(group: PrimaryGroup) {
   min-height: 100%;
   color: var(--ui-ink);
 }
+
+@media (max-width: 767px) {
+  .mall-page .subtab-bar .segmented-pill {
+    display: flex;
+    flex-wrap: nowrap;
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .mall-page .subtab-bar .segmented-pill::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mall-page .subtab-bar .segmented-pill > button {
+    flex: none;
+  }
+}
 </style>

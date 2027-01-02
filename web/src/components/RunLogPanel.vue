@@ -128,6 +128,11 @@ function getLogLevel(log: any): LogLevel {
 function isRanchLog(log: any) {
   return log.meta?.module === 'ranch' || String(log.meta?.event || '').startsWith('ranch_') || log.tag === '牧场'
 }
+function formatLogMessage(value: unknown): string {
+  // eslint-disable-next-line no-control-regex
+  return String(value ?? '').replace(/\x1B\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\u0000/g, '')
+}
+
 function getEventLabel(event?: string) {
   const key = event || ''
   return eventLabelMap[key] || (/[\u3400-\u9FFF]/u.test(key) ? key : '')
@@ -531,7 +536,7 @@ function formatLogTime(timeStr: string, timestamp?: number) {
             <span class="log-row__tag">{{ getModulePath(group.log) }}</span>
             <span class="log-row__body">
               <span v-if="getEventLabel(group.log.meta?.event)" class="log-row__event">{{ getEventLabel(group.log.meta.event) }}</span>
-              <span class="log-row__msg">{{ group.log.msg }}</span>
+              <span class="log-row__msg">{{ formatLogMessage(group.log.msg) }}</span>
               <button v-if="group.count > 1" class="log-row__repeat" :title="`${formatLogTime(group.firstTime)} 起重复 ${group.count} 次`" @click="toggleGroup(group.uid)">
                 ×{{ group.count }} · {{ expandedGroups[group.uid] ? '收起' : '展开' }}
               </button>
@@ -541,7 +546,7 @@ function formatLogTime(timeStr: string, timestamp?: number) {
             <div v-for="(sub, si) in group.logs" :key="si" class="run-log-expanded__row">
               <span class="log-row__time">{{ formatLogTime(sub.time, sub.ts) }}</span>
               <span class="run-log-expanded__path">{{ getModulePath(sub) }}</span>
-              <span class="log-row__msg">{{ getEventLabel(sub.meta?.event) }} {{ sub.msg }}</span>
+              <span class="log-row__msg">{{ getEventLabel(sub.meta?.event) }} {{ formatLogMessage(sub.msg) }}</span>
             </div>
           </div>
         </template>

@@ -35,13 +35,21 @@ function mapMallRewards(items: any[]): Array<{ id: number; name: string; count: 
 }
 
 async function purchaseGoods(goodsId: number, count: number = 1): Promise<any> {
-    const body = types.PurchaseRequest.encode(types.PurchaseRequest.create({ goods_id: goodsId, count })).finish();
+    const id = Number(goodsId);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+        throw Object.assign(new Error('商品编号无效'), { code: 'INVALID_GOODS_ID' });
+    }
+    const qty = Number(count);
+    if (!Number.isSafeInteger(qty) || qty < 1 || qty > 9999) {
+        throw Object.assign(new Error('购买数量需为 1 ~ 9999 之间的整数'), { code: 'INVALID_PURCHASE_COUNT' });
+    }
+    const body = types.PurchaseRequest.encode(types.PurchaseRequest.create({ goods_id: id, count: qty })).finish();
     const { body: replyBody } = await sendMsgAsync('gamepb.mallpb.MallService', 'Purchase', body);
     const reply = types.PurchaseResponse.decode(replyBody);
     if (reply.success !== true) throw new Error('商城未确认购买成功');
     const rewards = mapMallRewards(reply?.reward_items || []);
     if (rewards.length) {
-        recordAccountReceipt(`餐厅 · 商城购买（#${goodsId}）`, rewards.map((item) => ({ id: item.id, count: String(item.count) })));
+        recordAccountReceipt(`餐厅 · 商城购买（#${id}）`, rewards.map((item) => ({ id: item.id, count: String(item.count) })));
     }
     const plain = typeof reply?.$type?.toObject === 'function'
         ? reply.$type.toObject(reply, { longs: Number, enums: Number, defaults: true, arrays: true, objects: true })
@@ -105,11 +113,13 @@ function mapMallProduct(g: any, slotType: number, balances: Map<number, number> 
             count: priceCount,
             name: String(cfg.getRestaurantItemName(priceId, getItemById(priceId)?.name)),
             image: String(getItemImageById(priceId) || ''),
+            balance: balances && priceId > 0 && balances.has(priceId) ? Number(balances.get(priceId)) : null,
         },
         discountPrice: discountPrice > 0 ? discountPrice : null,
         limitType,
         boughtCount,
         limitCount,
+        remaining: hasLimit ? Math.max(0, limitCount - boughtCount) : null,
         soldOut,
         rewards,
     };

@@ -534,11 +534,56 @@ test('餐厅一键换肤必须先调用 PreviewSaveLayout 再调用 SaveLayout�
     }, 9, balances);
     assert.equal(affordable.isAvailable, true);
     assert.equal(affordable.price.name, '厨神券');
+    assert.equal(affordable.price.balance, 100);
+    assert.equal(affordable.remaining, null);
+    const limited = mall.mapMallProduct({
+        goods_id: 3, name: '限购外卖包', price: { id: 1036, count: 50 }, is_free: false, is_available: true,
+        purchase_limit: { limit_type: 1, bought_count: 2, limit_count: 5 },
+    }, 8, balances);
+    assert.equal(limited.remaining, 3);
+    assert.equal(limited.price.balance, 100);
     const poor = mall.mapMallProduct({
         goods_id: 2, name: '钻石商品', price: { id: 1004, count: 10 }, is_free: false, is_available: false,
     }, 9, balances);
     assert.equal(poor.isAvailable, false);
     assert.equal(poor.unavailableReason, '余额不足');
+    assert.equal(poor.price.balance, 0);
+
+    // 校验 purchaseGoods 数量透传与边界拦截
+    const sentRequests = [];
+    const prevSendForMall = network.sendMsgAsync;
+    const mallPath = require.resolve('../dist/services/restaurant/mall');
+    try {
+        network.sendMsgAsync = async (service, method, body) => {
+            assert.equal(service, 'gamepb.mallpb.MallService');
+            assert.equal(method, 'Purchase');
+            const req = types.PurchaseRequest.decode(body);
+            sentRequests.push({ goods_id: Number(req.goods_id), count: Number(req.count) });
+            return {
+                body: types.PurchaseResponse.encode(types.PurchaseResponse.create({
+                    success: true,
+                    goods_id: req.goods_id,
+                    reward_items: [{ id: 80043, count: Number(req.count) }],
+                })).finish(),
+            };
+        };
+        delete require.cache[mallPath];
+        const mallFresh = require('../dist/services/restaurant/mall');
+        const res = await mallFresh.purchaseGoods(9002, 5);
+        assert.equal(res.success, true);
+        assert.deepEqual(sentRequests, [{ goods_id: 9002, count: 5 }]);
+        assert.deepEqual(res.rewards.map(r => ({ id: r.id, count: r.count })), [{ id: 80043, count: 5 }]);
+
+        for (const badCount of [0, -1, 1.5, 10000, Number.NaN]) {
+            await assert.rejects(() => mallFresh.purchaseGoods(9002, badCount), (err) => err && err.code === 'INVALID_PURCHASE_COUNT');
+        }
+        for (const badGoodsId of [0, -2, 1.2, Number.NaN]) {
+            await assert.rejects(() => mallFresh.purchaseGoods(badGoodsId, 1), (err) => err && err.code === 'INVALID_GOODS_ID');
+        }
+    } finally {
+        network.sendMsgAsync = prevSendForMall;
+        delete require.cache[mallPath];
+    }
 });
 
 test('餐厅好友互动采用短切片非阻塞调度：大延迟不锁内 sleep、无垃圾不调 CleanTrash、蹭饭 1054605/1054606 不中断清垃圾', async () => {
@@ -1819,5 +1864,252 @@ test('ranch getState 命中 15s 读缓存并在 invalidateRanchCache 后回源',
         network.loginGameScene = prevLogin;
         network.getUserState = prevState;
         network.getWs = prevWs;
+    }
+});
+
+test('autoHire 支持一轮补满 9 个空位、实习 NPC 跨岗位补位、自动刷新候选并跳过失败候选', async () => {
+    const network = require('../dist/utils/network');
+    const store = require('../dist/models/store');
+    const cfg = require('../dist/config/restaurant-automation');
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+
+    const prevSend = network.sendMsgAsync;
+    const prevLoginScene = network.loginGameScene;
+    const prevGetUserState = network.getUserState;
+    const prevGetWs = network.getWs;
+    const prevGetAuto = store.getAutomation;
+
+    const hiredStaffs = [];
+    const attemptedCalls = [];
+    let candidateCalls = 0;
+
+    const makeNpc = (cfgId, name, workingJob = 1) => ({
+        target: { source: 1, gid: 0, name },
+        state: 1,
+        working_job: workingJob,
+        cfg_id: cfgId,
+        buffs: [],
+        hire_costs: [{ tier_id: 1, wage: 100, hire_sec: 21600 }],
+    });
+
+    // 模拟服务端分批下发：第 1 批含 1 个会返回业务拒码的 NPC + 5 个正常 NPC；第 2 批补齐剩余 4 个 NPC
+    const batch1 = [
+        makeNpc(901, '拒雇NPC', 1),
+        makeNpc(902, '厨师A', 1),
+        makeNpc(903, '厨师B', 1),
+        makeNpc(904, '实习C', 1),
+        makeNpc(905, '实习D', 1),
+        makeNpc(906, '实习E', 1),
+    ];
+    const batch2 = [
+        makeNpc(907, '实习F', 1),
+        makeNpc(908, '实习G', 1),
+        makeNpc(909, '实习H', 1),
+        makeNpc(910, '实习I', 1),
+    ];
+
+    try {
+        const fakeWs = { readyState: 1 };
+        const fakeUser = { gid: 10001, globalSceneId: 3, unlockedSceneIds: [1, 2, 3] };
+        network.getWs = () => fakeWs;
+        network.getUserState = () => fakeUser;
+        network.loginGameScene = async (id) => { fakeUser.globalSceneId = id; return { global_scene_id: id }; };
+        store.getAutomation = () => ({
+            ...cfg.RESTAURANT_AUTOMATION_DEFAULTS,
+            restaurant_auto_hire: true,
+            restaurant_hire_allow_no_buff: true,
+        });
+        network.sendMsgAsync = async (_service, method, body) => {
+            if (method === 'GetEmployOverview') {
+                return {
+                    body: types.RstGetEmployOverviewResponse.encode({
+                        employer_state: {
+                            max_staffs: 9,
+                            staffs: hiredStaffs,
+                            quotas: [
+                                { job: 1, count: hiredStaffs.filter(s => s.job === 1).length, max: 0 },
+                                { job: 2, count: hiredStaffs.filter(s => s.job === 2).length, max: 0 },
+                                { job: 3, count: hiredStaffs.filter(s => s.job === 3).length, max: 1 },
+                            ],
+                        },
+                    }).finish(),
+                };
+            }
+            if (method === 'GetStaffCandidates') {
+                candidateCalls++;
+                const pool = candidateCalls === 1 ? batch1 : batch2;
+                return {
+                    body: types.RstGetStaffCandidatesResponse.encode({ candidates: pool }).finish(),
+                };
+            }
+            if (method === 'GetBag') {
+                return { body: types.RstGetBagReply.encode({ global_scene_id: 3, virtual_items: [{ id: 1034, count: 99999 }] }).finish() };
+            }
+            if (method === 'HireStaff') {
+                const req = types.RstHireStaffRequest.decode(body);
+                const t = req.targets[0];
+                attemptedCalls.push({ cfgId: Number(t.cfg_id), job: Number(t.job) });
+                if (Number(t.cfg_id) === 901) {
+                    return {
+                        body: types.RstHireStaffResponse.encode({
+                            results: [{ source: 1, gid: 0, code: 1054302 }],
+                        }).finish(),
+                    };
+                }
+                hiredStaffs.push({
+                    staff_id: Number(t.cfg_id),
+                    employment_id: Number(t.cfg_id) + 1000,
+                    cfg_id: Number(t.cfg_id),
+                    job: Number(t.job),
+                    profile: { gid: 0, name: `NPC${t.cfg_id}` },
+                });
+                return {
+                    body: types.RstHireStaffResponse.encode({
+                        results: [{ source: 1, gid: 0, code: 0 }],
+                        total_cost: { id: 1034, count: 100 },
+                    }).finish(),
+                };
+            }
+            throw new Error(`unexpected ${method}`);
+        };
+
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        delete require.cache[require.resolve('../dist/services/restaurant/automation')];
+        const rstAuto = require('../dist/services/restaurant/automation');
+        rstAuto.resetSchedule();
+
+        const restaurant = {
+            profile: { level: 20, name: '测试餐厅' },
+            layout: {
+                furnitures: [
+                    { item_id: 18020001 },
+                    { item_id: 18020001 },
+                ],
+            },
+        };
+        const count = await rstAuto.autoHire(0, restaurant);
+        assert.equal(count, 9, '应一轮补满全部 9 个空位（突破旧 6 人上限并跳过拒雇候选）');
+        assert.equal(hiredStaffs.length, 9);
+        assert.ok(candidateCalls >= 2, '首轮候选不足时应自动刷新候补列表');
+        assert.equal(hiredStaffs.filter(s => s.job === 1).length, 2, '厨师应按 2 个灶台严格上限 2 人');
+        assert.equal(hiredStaffs.filter(s => s.job === 3).length, 1, '保安应补齐 1 人');
+        assert.equal(hiredStaffs.filter(s => s.job === 2).length, 6, '其余 6 个空位应由 working_job=1 的实习 NPC 补齐为服务员');
+        assert.ok(attemptedCalls.some(c => c.cfgId === 901), '应尝试并跳过返回非 0 错误码的候选 901');
+        assert.ok(!hiredStaffs.some(s => s.cfg_id === 901), '返回错误码的候选不应被计为已雇佣');
+    } finally {
+        network.sendMsgAsync = prevSend;
+        network.loginGameScene = prevLoginScene;
+        network.getUserState = prevGetUserState;
+        network.getWs = prevGetWs;
+        store.getAutomation = prevGetAuto;
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        delete require.cache[require.resolve('../dist/services/restaurant/automation')];
+    }
+});
+
+test('getStaffData 遇 1054347 缓存未解锁态 30 分钟，避免低等级账号重复 RPC 或红字报错', async () => {
+    const network = require('../dist/utils/network');
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+
+    const prevSend = network.sendMsgAsync;
+    let staffRpcCount = 0;
+
+    try {
+        network.sendMsgAsync = async (_service, method) => {
+            if (method === 'GetEmployOverview' || method === 'GetStaffCandidates') {
+                staffRpcCount++;
+                const err = new Error('code=1054347 员工功能未解锁');
+                err.code = 1054347;
+                throw err;
+            }
+            if (method === 'GetEmploymentRecords') {
+                return { body: types.RstGetEmploymentRecordsResponse.encode({}).finish() };
+            }
+            throw new Error(`unexpected ${method}`);
+        };
+
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        const rstService = require('../dist/services/restaurant/service');
+        const restaurant = { profile: { level: 3, name: '新手餐厅' } };
+
+        const first = await rstService.getStaffData(restaurant, true);
+        assert.equal(first.staffLocked, true);
+        assert.equal(first.candidatesError, '');
+        assert.ok(staffRpcCount >= 1);
+
+        const afterFirst = staffRpcCount;
+        const second = await rstService.getStaffData(restaurant, true);
+        assert.equal(second.staffLocked, true);
+        assert.equal(second.candidatesError, '');
+        assert.equal(staffRpcCount, afterFirst, '30 分钟缓存期内再次读取不应重复发送员工 RPC');
+    } finally {
+        network.sendMsgAsync = prevSend;
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+    }
+});
+
+test('餐厅 useItem 失效背包缓存且 autoUseTakeout 在单轮内按消耗实时扣减库存', async () => {
+    const network = require('../dist/utils/network');
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+
+    const prevSend = network.sendMsgAsync;
+    const prevGetUserState = network.getUserState;
+    let bagCalls = 0;
+    let useCalls = 0;
+
+    try {
+        network.getUserState = () => ({ gid: 10001, globalSceneId: 3, unlockedSceneIds: [1, 2, 3] });
+        network.sendMsgAsync = async (_service, method) => {
+            if (method === 'GetBag') {
+                bagCalls++;
+                return {
+                    body: types.RstGetBagReply.encode({
+                        global_scene_id: 3,
+                        physical_items: [{ id: 80043, uid: 55, count: 1 }],
+                    }).finish(),
+                };
+            }
+            if (method === 'Use') {
+                useCalls++;
+                return { body: types.UseReply.encode({}).finish() };
+            }
+            throw new Error(`unexpected ${method}`);
+        };
+
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        delete require.cache[require.resolve('../dist/services/restaurant/automation')];
+        const rstService = require('../dist/services/restaurant/service');
+        const rstAuto = require('../dist/services/restaurant/automation');
+        rstAuto.resetSchedule();
+
+        const used1 = await rstAuto.autoUseTakeout(0);
+        assert.equal(used1, 1);
+        assert.equal(useCalls, 1);
+        assert.equal(bagCalls, 1);
+
+        // 即使服务端仍返回 stale count=1，同轮消耗账本也应扣减到 0 不再重复使用
+        const used2 = await rstAuto.autoUseTakeout(0);
+        assert.equal(used2, 0);
+        assert.equal(useCalls, 1);
+        assert.equal(bagCalls, 2, 'useItem 后应已失效 scene3Bag 缓存并触发下次重查');
+        assert.ok(rstService);
+    } finally {
+        network.sendMsgAsync = prevSend;
+        network.getUserState = prevGetUserState;
+        delete require.cache[require.resolve('../dist/services/restaurant/transport')];
+        delete require.cache[require.resolve('../dist/services/restaurant/service')];
+        delete require.cache[require.resolve('../dist/services/restaurant/actions')];
+        delete require.cache[require.resolve('../dist/services/restaurant/automation')];
     }
 });

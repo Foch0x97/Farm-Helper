@@ -29,10 +29,11 @@ test('formatDiscountLabel formats valid discounts and rejects invalid/non-discou
 
 test('RanchMallPanel renders discount badge and strikethrough original price using theme tokens', () => {
   const mall = readFileSync(path.resolve(__dirname, '../src/components/ranch/RanchMallPanel.vue'), 'utf8')
+  const shopCss = readFileSync(path.resolve(__dirname, '../src/styles/commerce-shop.css'), 'utf8')
   assert.match(mall, /formatDiscountLabel/)
   assert.match(mall, /goods-price__badge/)
-  assert.match(mall, /<del class="goods-price__orig"/)
-  assert.match(mall, /--ui-danger/)
+  assert.match(mall, /<del[\s\S]*?class="goods-price__orig"/)
+  assert.match(shopCss, /--ui-danger/)
   assert.doesNotMatch(mall, /:global\(\.dark\)\s+\.goods-price/)
 })
 

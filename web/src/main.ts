@@ -9,6 +9,7 @@ import router from './router'
 import '@unocss/reset/tailwind.css'
 import 'virtual:uno.css'
 import './style.css'
+import './styles/commerce-shop.css'
 
 async function initApp() {
   if (__DEMO_MODE__) {

@@ -1,13 +1,14 @@
 <script setup lang="ts">
+import type { MallGoodsDto } from '@/stores/commerce'
 import type { RanchItem } from '@/stores/ranch'
-import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import CommerceShopBar from '@/components/commerce/CommerceShopBar.vue'
+import PurchaseDialog from '@/components/commerce/PurchaseDialog.vue'
 import { formatCount, formatRanchReward, useRanchActions, useRanchLoader } from '@/components/ranch/ranch-shared'
-import RanchAmountDialog from '@/components/ranch/RanchAmountDialog.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
+import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
@@ -30,6 +31,14 @@ const { refresh } = useRanchLoader(props.tab === 'cans' ? 'mall' : props.tab, ()
 
 const ACTION = { shop: 'buy', market: 'exchange', cans: 'buyMall' } as const
 const VERB = { shop: '购买', market: '兑换', cans: '购买' } as const
+
+const panelTitle = computed(() => {
+  if (props.tab === 'market')
+    return '仓鼠集市'
+  if (props.tab === 'cans')
+    return canSlot.value === 7 ? '特惠商城' : '礼包商城'
+  return shopId.value === 6 ? '饲料商店' : '幼崽商店'
+})
 
 const segments = computed(() => {
   if (props.tab === 'shop')
@@ -84,8 +93,9 @@ const status = computed(() => {
       return { text: '', tone: 'muted' as const }
     return market.present ? { text: '仓鼠驿站今日到访，可用便便或松果兑换', tone: 'muted' as const } : { text: '仓鼠驿站当前未到访', tone: 'warning' as const }
   }
-  return { text: '', tone: 'muted' as const }
+  return { text: '点击商品选择数量操作，实时校验余额与限购', tone: 'muted' as const }
 })
+
 /** 余额栏只列当前商品实际用到的货币。 */
 const currencies = computed(() => {
   const result = new Map<number, { id: number, name: string, image: string, amount: number | null }>()
@@ -99,13 +109,11 @@ const currencies = computed(() => {
   }
   return [...result.values()]
 })
-function limitCap(good: RanchGood) {
-  return purchaseMaxCount({
-    cap: Number(good.maxCount ?? 999),
-    limitRemaining: good.remaining ?? null,
-    costs: [],
-  })
+
+function balanceOf(good: RanchGood) {
+  return good.price.balance ?? state.value?.currencies?.find((c: any) => Number(c.id) === Number(good.price.id))?.count
 }
+
 function maxCount(good: RanchGood) {
   return purchaseMaxCount({
     cap: Number(good.maxCount ?? 999),
@@ -113,17 +121,7 @@ function maxCount(good: RanchGood) {
     costs: good.free ? [] : [{ count: good.price.count, balance: balanceOf(good) }],
   })
 }
-function shortageMessage(good: RanchGood | null, count: number) {
-  if (!good || good.free)
-    return '当前账号资源不足'
-  const balance = balanceOf(good)
-  if (balance == null)
-    return '余额未确认，请刷新商品'
-  return `${good.price.name}不足：需要 ${formatCount(scaled(good.price, count).count)} ${good.price.name}，当前仅 ${formatCount(balance)} ${good.price.name}`
-}
-function balanceOf(good: RanchGood) {
-  return good.price.balance ?? state.value?.currencies?.find((c: any) => Number(c.id) === Number(good.price.id))?.count
-}
+
 function unavailableReason(good: RanchGood) {
   if (good.available)
     return ''
@@ -138,10 +136,72 @@ function unavailableReason(good: RanchGood) {
   return '暂不可购买'
 }
 
+function discountTag(good: RanchGood | null): string {
+  if (!good || good.free || good.adRequired || !good.discounted || !good.originalPrice)
+    return ''
+  return formatDiscountLabel(good.originalPrice.count, good.price?.count)
+}
+
 const activeId = ref<string | null>(null)
 const active = computed(() => allGoods.value.find(good => good.id === activeId.value) ?? null)
-const activeVerb = computed(() => active.value?.free ? '领取' : VERB[props.tab])
-const activeName = computed(() => active.value?.name || active.value?.reward.name || '')
+const activeVerb = computed(() => active.value?.free ? '确认领取' : `确认${VERB[props.tab]}`)
+const activeExtraNote = computed(() => {
+  if (autoPlace.value && props.tab === 'shop' && active.value?.animal)
+    return `购买后自动放养至${active.value.animal.husbandry_type}`
+  return ''
+})
+
+const activeDialogGoods = computed<MallGoodsDto | null>(() => {
+  const good = active.value
+  if (!good)
+    return null
+  const balanceRaw = balanceOf(good)
+  const balance = balanceRaw === null || balanceRaw === undefined ? null : Number(balanceRaw)
+  const rewards = (good.rewards && good.rewards.length ? good.rewards : [good.reward]).map(r => ({
+    id: Number(r.id || 0),
+    count: Number(r.count || 0),
+    displayCount: formatRanchReward(r),
+    name: String(r.name || ''),
+    image: String(r.image || ''),
+    rarity: 0,
+  }))
+  const hasLimit = good.remaining !== null && good.remaining !== undefined
+  const orig = good.originalPrice && Number(good.originalPrice.count) > Number(good.price.count)
+    ? Number(good.originalPrice.count)
+    : null
+  return {
+    id: Number(good.id) || 0,
+    name: String(good.name || good.reward.name || ''),
+    type: shopId.value,
+    rewards,
+    price: {
+      id: Number(good.price?.id || 0),
+      count: Number(good.price?.count || 0),
+      name: String(good.price?.name || ''),
+      image: String(good.price?.image || ''),
+      rarity: 0,
+      balance,
+    },
+    originalPrice: orig,
+    isFree: Boolean(good.free),
+    limit: hasLimit
+      ? {
+          type: 1,
+          bought: 0,
+          max: Number(good.remaining || 0),
+          remaining: Math.max(0, Number(good.remaining || 0)),
+        }
+      : null,
+    isLimited: hasLimit,
+    batchMax: Number(good.maxCount ?? 999),
+    discountText: discountTag(good),
+    isDiscounted: Boolean(discountTag(good)),
+    discountEndTime: Number(good.discountEndTime || 0),
+    available: Boolean(good.available),
+    purchasable: Boolean(good.available),
+  }
+})
+
 watch([currentAccountId, segment], () => activeId.value = null)
 
 function input(good: RanchGood, count: number) {
@@ -179,452 +239,114 @@ function submit(count: number) {
     rewards: (good.rewards || [good.reward]).map(reward => scaled(reward, count)),
   })
 }
-
-function discountTag(good: RanchGood | null): string {
-  if (!good || good.free || good.adRequired || !good.discounted || !good.originalPrice)
-    return ''
-  return formatDiscountLabel(good.originalPrice.count, good.price?.count)
-}
-
-function priceCaption(good: RanchGood | null) {
-  if (!good)
-    return ''
-  if (good.free)
-    return '免费领取'
-  const tag = discountTag(good)
-  const discountInfo = tag && good.originalPrice
-    ? `（原价 ${formatCount(good.originalPrice.count)}，${tag}）`
-    : ''
-  const balance = balanceOf(good) == null ? '' : ` · 余额 ${formatCount(balanceOf(good))}`
-  return `单价 ${formatCount(good.price.count)} ${good.price.name}${discountInfo}${balance}`
-}
 </script>
 
 <template>
-  <div class="mall">
+  <div class="shop-page">
     <RanchGate @retry="refresh">
-      <CommerceShopBar
-        :status="status.text"
-        :status-tone="status.tone"
-        status-icon="i-carbon-store"
-        :currencies="currencies"
-        :loading="loading"
-        refresh-label="刷新商品"
-        @refresh="refresh"
-      />
+      <section class="farm-card shop-panel" aria-live="polite">
+        <CommerceShopBar
+          :title="panelTitle"
+          :status="status.text"
+          :status-tone="status.tone"
+          status-icon="i-carbon-store"
+          :currencies="currencies"
+          :loading="loading"
+          refresh-label="刷新商品"
+          @refresh="refresh"
+        />
 
-      <section class="mall-filters" aria-label="商品分类">
-        <div class="mall-filters__chips" role="group" aria-label="商品分类">
-          <NButton
-            v-for="entry in segments"
-            :key="entry.key"
-            size="small"
-            :type="segment === entry.key ? 'primary' : 'default'"
-            :secondary="segment !== entry.key"
-            :disabled="disabled && segment !== entry.key"
-            :aria-pressed="segment === entry.key"
-            @click="selectSegment(entry.key)"
-          >
-            {{ entry.label }}
-          </NButton>
-        </div>
-        <BaseSwitch v-if="tab === 'shop' && shopId === 5" v-model="autoPlace" label="购买后自动放养" :disabled="disabled" />
-      </section>
-
-      <EmptyState v-if="!goods.length && !loading" :title="tab === 'market' ? '集市暂无商品' : '暂无商品'" :description="tab === 'market' ? '仓鼠驿站到访时会上架新的商品' : '换个分类看看'" icon="i-carbon-store" />
-
-      <section v-else class="goods-grid" aria-live="polite">
-        <article v-for="good in goods" :key="good.id" class="goods-card" :class="{ 'is-unavailable': !good.available }">
-          <div class="goods-card__visual">
-            <CommerceItemImage :src="good.reward.image" :alt="good.reward.name" size="md" />
-          </div>
-          <div class="goods-card__main">
-            <div class="goods-card__heading">
-              <h3 class="goods-card__name" :title="good.name || good.reward.name">
-                {{ good.name || good.reward.name }}
-              </h3>
-              <span v-if="good.animal?.husbandry_type" class="goods-card__housing" :class="{ 'is-shed': good.animal.husbandry_type === '棚' }">
-                {{ good.animal.husbandry_type }}
-              </span>
-            </div>
-            <div v-if="good.rewards && good.rewards.length > 1" class="goods-card__rewards">
-              <span v-for="reward in good.rewards" :key="reward.id" class="reward-chip" :title="reward.name">
-                <CommerceItemImage :src="reward.image" :alt="reward.name" size="sm" /><b>{{ formatRanchReward(reward) }}</b>
-              </span>
-            </div>
-            <div v-else class="goods-card__single">
-              {{ good.reward.name }} <b>{{ formatRanchReward(good.reward) }}</b>
-            </div>
-            <div class="goods-card__meta">
-              <span v-if="good.remaining !== null && good.remaining !== undefined">剩余 {{ good.remaining }}</span>
-              <span v-if="!good.available" class="is-warn">{{ unavailableReason(good) }}</span>
-              <span v-else-if="good.requiredLevel && Number(good.requiredLevel) > 1">牧场 {{ good.requiredLevel }} 级</span>
-            </div>
-          </div>
-          <div class="goods-card__buy">
-            <div v-if="discountTag(good) && good.originalPrice" class="goods-price-discount">
-              <span class="goods-price__badge">{{ discountTag(good) }}</span>
-              <del class="goods-price__orig" :aria-label="`原价 ${formatCount(good.originalPrice.count)}`">{{ formatCount(good.originalPrice.count) }}</del>
-            </div>
-            <div class="goods-price" :class="{ 'is-discounted': Boolean(discountTag(good)) }">
-              <strong v-if="good.adRequired" class="goods-price__free">广告福利</strong>
-              <strong v-else-if="good.free" class="goods-price__free">免费</strong>
-              <template v-else>
-                <CommerceItemImage :src="good.price.image" :alt="good.price.name" size="sm" />
-                <strong :title="good.price.name">{{ formatCount(good.price.count) }}</strong>
-              </template>
-            </div>
-            <NButton
-              size="small"
-              :type="maxCount(good) > 0 ? 'primary' : 'default'"
-              :secondary="!good.free || maxCount(good) < 1"
-              :class="{ 'goods-card__buy-muted': good.available && maxCount(good) < 1 }"
-              :disabled="disabled || !good.available"
-              :aria-disabled="good.available && maxCount(good) < 1 ? 'true' : undefined"
-              @click="buy(good)"
+        <div class="shop-toolbar" aria-label="商品分类">
+          <div v-liquid-pill="'999px'" class="segmented-pill" role="tablist" aria-label="商品分类">
+            <button
+              v-for="entry in segments"
+              :key="entry.key"
+              type="button"
+              role="tab"
+              :aria-selected="segment === entry.key"
+              :class="{ 'is-active': segment === entry.key }"
+              :disabled="disabled && segment !== entry.key"
+              @click="selectSegment(entry.key)"
             >
-              {{ good.adRequired ? '游戏内领取' : good.free ? '领取' : VERB[tab] }}
-            </NButton>
+              <span>{{ entry.label }}</span>
+            </button>
           </div>
-        </article>
+          <BaseSwitch v-if="tab === 'shop' && shopId === 5" v-model="autoPlace" label="购买后自动放养" :disabled="disabled" />
+        </div>
+
+        <EmptyState v-if="!goods.length && !loading" bare :title="tab === 'market' ? '集市暂无商品' : '暂无商品'" :description="tab === 'market' ? '仓鼠驿站到访时会上架新的商品' : '换个分类看看'" icon="i-carbon-store" />
+
+        <div v-else class="shop-grid">
+          <article v-for="good in goods" :key="good.id" class="shop-card goods-card" :class="{ 'is-unavailable': !good.available }">
+            <div class="shop-card__head">
+              <div class="shop-card__thumb">
+                <CommerceItemImage :src="good.reward.image" :alt="good.reward.name" size="sm" />
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="shop-card__title-row">
+                  <strong class="block truncate" :title="good.name || good.reward.name">{{ good.name || good.reward.name }}</strong>
+                  <span v-if="discountTag(good)" class="goods-price__badge">{{ discountTag(good) }}</span>
+                  <span v-else-if="good.animal?.husbandry_type" class="shop-pill" :class="good.animal.husbandry_type === '棚' ? 'is-warn' : 'is-ready'">
+                    {{ good.animal.husbandry_type }}
+                  </span>
+                  <span v-else-if="good.free" class="shop-pill is-ready">免费</span>
+                </div>
+                <p class="shop-card__meta">
+                  <span v-if="good.remaining !== null && good.remaining !== undefined">剩余 {{ good.remaining }}</span>
+                  <span v-if="!good.available" class="is-warn">{{ unavailableReason(good) }}</span>
+                  <span v-else-if="good.requiredLevel && Number(good.requiredLevel) > 1">牧场 {{ good.requiredLevel }} 级</span>
+                  <span v-else-if="good.remaining === null || good.remaining === undefined">不限购</span>
+                </p>
+              </div>
+            </div>
+
+            <div class="shop-card__rewards">
+              <template v-if="good.rewards && good.rewards.length > 1">
+                <span v-for="reward in good.rewards" :key="reward.id" class="shop-reward-tag" :title="reward.name">
+                  {{ reward.name }} {{ formatRanchReward(reward) }}
+                </span>
+              </template>
+              <span v-else class="shop-reward-tag">
+                {{ good.reward.name }} {{ formatRanchReward(good.reward) }}
+              </span>
+            </div>
+
+            <div class="shop-card__foot goods-card__buy">
+              <div class="shop-price-wrap">
+                <span v-if="good.adRequired" class="shop-price is-free">广告福利</span>
+                <span v-else-if="good.free" class="shop-price is-free">免费</span>
+                <template v-else>
+                  <span class="shop-price" :class="{ 'is-discounted': Boolean(discountTag(good)) }">
+                    <CommerceItemImage :src="good.price.image" :alt="good.price.name" size="sm" />
+                    <span>{{ good.price.name }} ×{{ formatCount(good.price.count) }}</span>
+                  </span>
+                  <del v-if="discountTag(good) && good.originalPrice" class="goods-price__orig" :aria-label="`原价 ${formatCount(good.originalPrice.count)}`">{{ formatCount(good.originalPrice.count) }}</del>
+                </template>
+              </div>
+              <BaseButton
+                size="sm"
+                :variant="good.free && maxCount(good) > 0 && good.available ? 'primary' : 'secondary'"
+                :disabled="disabled || !good.available"
+                :aria-disabled="good.available && maxCount(good) < 1 ? 'true' : undefined"
+                @click="buy(good)"
+              >
+                {{ good.adRequired ? '游戏内领取' : good.free ? '免费领取' : VERB[tab] }}
+              </BaseButton>
+            </div>
+          </article>
+        </div>
       </section>
     </RanchGate>
 
-    <RanchAmountDialog
-      :show="!!active"
-      :title="`${activeVerb}${activeName}`"
-      :name="active?.rewards && active.rewards.length > 1 ? activeName : active ? `${active.reward.name} ${formatRanchReward(active.reward)}` : ''"
-      :image="active?.reward?.image"
-      :caption="priceCaption(active)"
-      :max="active ? limitCap(active) : 1"
-      :affordable-max="active ? maxCount(active) : 1"
-      :shortage-message="count => shortageMessage(active, count)"
-      :submit-text="activeVerb"
-      :ready="!!active?.available && !disabled"
+    <PurchaseDialog
+      :open="!!activeDialogGoods"
+      :goods="activeDialogGoods"
+      :limit-label="tab === 'market' ? '本轮限购' : '限购'"
+      :confirm-label="activeVerb"
+      :extra-note="activeExtraNote"
+      :pending="disabled"
       @close="activeId = null"
-      @submit="submit"
-    >
-      <template #details="{ count }">
-        <template v-if="active">
-          <output class="purchase-total">
-            <span>总消耗</span>
-            <strong v-if="active.free">免费</strong>
-            <strong v-else-if="count !== null">
-              <CommerceItemImage :src="active.price.image" alt="" size="sm" />
-              {{ formatCount(scaled(active.price, count).count) }} {{ active.price.name }}
-            </strong>
-            <strong v-else>—</strong>
-          </output>
-          <p v-if="autoPlace && tab === 'shop' && active.animal" class="purchase-detail">
-            购买后放养至{{ active.animal.husbandry_type }}
-          </p>
-          <p v-if="count !== null && active.rewards && active.rewards.length > 1" class="purchase-detail">
-            {{ active.rewards.map(reward => `${reward.name} ${formatRanchReward(scaled(reward, count))}`).join('、') }}
-          </p>
-        </template>
-      </template>
-    </RanchAmountDialog>
+      @confirm="submit"
+    />
   </div>
 </template>
-
-<style scoped>
-.mall {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding-bottom: 24px;
-}
-
-.mall-filters {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.mall-filters__chips {
-  display: flex;
-  min-width: 0;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.mall-filters__chips :deep(.n-button) {
-  flex: none;
-}
-
-.goods-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: 12px;
-}
-
-.goods-card {
-  display: grid;
-  min-width: 0;
-  min-height: 104px;
-  grid-template-columns: 64px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 16px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface);
-  box-shadow:
-    inset 0 1px 0 var(--glass-highlight),
-    var(--ui-shadow-sm);
-  transition:
-    border-color 0.15s ease,
-    opacity 0.15s ease;
-}
-
-.goods-card:hover {
-  border-color: color-mix(in srgb, var(--ui-primary) 30%, var(--ui-border));
-}
-
-.goods-card.is-unavailable {
-  opacity: 0.62;
-}
-
-.goods-card__visual :deep(.item-image) {
-  width: 64px;
-  height: 64px;
-  border: 0;
-  border-radius: 16px;
-  background: var(--ui-surface-soft);
-}
-
-.goods-card__main {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.goods-card__heading {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.goods-card__housing {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: 6px;
-  color: var(--ui-primary);
-  background: color-mix(in srgb, var(--ui-primary) 12%, transparent);
-  font-size: 11px;
-  font-weight: var(--fw-600);
-}
-
-.goods-card__housing.is-shed {
-  color: var(--ui-warning);
-  background: color-mix(in srgb, var(--ui-warning) 14%, transparent);
-}
-
-.goods-card__name {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: var(--ui-ink);
-  font-size: 14px;
-  font-weight: var(--fw-650);
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.goods-card__single {
-  overflow: hidden;
-  color: var(--ui-muted);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.goods-card__single b {
-  color: var(--ui-ink);
-  font-weight: var(--fw-600);
-  font-variant-numeric: tabular-nums;
-}
-
-.goods-card__rewards {
-  display: flex;
-  min-width: 0;
-  gap: 4px;
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
-}
-
-.reward-chip {
-  height: 26px;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 3px;
-  padding: 0 7px 0 3px;
-  border-radius: 8px;
-  color: var(--ui-ink);
-  background: var(--ui-surface-soft);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.reward-chip :deep(.item-image) {
-  width: 20px;
-  height: 20px;
-  border: 0;
-  background: transparent;
-}
-
-.goods-card__meta {
-  display: flex;
-  gap: 10px;
-  color: var(--ui-subtle);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.goods-card__meta:empty {
-  display: none;
-}
-
-.goods-card__meta .is-warn {
-  color: var(--ui-warning);
-}
-
-.goods-card__buy {
-  display: flex;
-  min-width: 84px;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.goods-card__buy :deep(.n-button) {
-  min-width: 72px;
-}
-
-.goods-price {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--ui-warning);
-  font-size: 14px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.goods-price.is-discounted {
-  color: var(--ui-danger);
-}
-
-.goods-price-discount {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.goods-price__badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 999px;
-  color: var(--ui-danger);
-  background: var(--ui-danger-soft);
-  font-size: 11px;
-  font-weight: var(--fw-650);
-  line-height: 1.45;
-}
-
-.goods-price__orig {
-  color: var(--ui-muted);
-  font-size: 12px;
-  line-height: 1.2;
-}
-
-.goods-price :deep(.item-image) {
-  width: 20px;
-  height: 20px;
-  border: 0;
-  background: transparent;
-}
-
-.goods-price__free {
-  color: var(--ui-primary);
-}
-
-.purchase-total {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--ui-surface-soft);
-  font-size: 13px;
-}
-
-.purchase-total strong {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--ui-ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.purchase-total :deep(.item-image) {
-  width: 20px;
-  height: 20px;
-  border: 0;
-  background: transparent;
-}
-
-.purchase-detail {
-  margin: 0;
-  color: var(--ui-muted);
-  font-size: 12px;
-}
-
-.goods-card__buy-muted {
-  color: var(--ui-muted) !important;
-  background-color: var(--ui-bg-soft) !important;
-  opacity: 0.78;
-}
-
-@media (max-width: 720px) {
-  .mall-filters {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-  }
-
-  .goods-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-  }
-
-  .goods-card {
-    min-height: 96px;
-    grid-template-columns: 52px minmax(0, 1fr) auto;
-    gap: 12px;
-    padding: 12px;
-  }
-
-  .goods-card__visual :deep(.item-image) {
-    width: 52px;
-    height: 52px;
-    border-radius: 14px;
-  }
-
-  .goods-card__buy {
-    min-width: 72px;
-    gap: 6px;
-  }
-}
-</style>

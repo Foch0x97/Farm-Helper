@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { NTab } from 'naive-ui/es/tabs'
 import { computed, shallowRef, watch } from 'vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
-import PageTabs from '@/components/PageTabs.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountResource } from '@/composables/useAccountResource'
@@ -117,20 +115,31 @@ async function confirmAction() {
 </script>
 
 <template>
-  <section class="commerce-panel decor-panel" aria-label="场景装扮">
-    <div class="subtab-bar">
-      <PageTabs v-model:value="sectionTab" compact inline aria-label="场景装扮分类">
-        <NTab name="owned">
-          已拥有 ({{ data?.owned?.length ?? 0 }})
-        </NTab>
-        <NTab name="shop">
-          装扮商店 ({{ shopItems.length }})
-        </NTab>
-        <NTab name="activity">
-          活动限定 ({{ data?.activityDecor?.length ?? 0 }})
-        </NTab>
-      </PageTabs>
-      <RefreshButton title="刷新场景装扮" :loading="loading" :disabled="busy" @click="load" />
+  <section class="farm-card shop-panel decor-panel" aria-label="场景装扮">
+    <header class="shop-panel__head">
+      <div class="shop-panel__title">
+        <h3>场景装扮</h3>
+        <p class="shop-muted">
+          管理已拥有、商店在售及活动限定的农场场景装扮
+        </p>
+      </div>
+      <div class="shop-panel__end">
+        <RefreshButton icon-only title="刷新场景装扮" :loading="loading" :disabled="busy" @click="load" />
+      </div>
+    </header>
+
+    <div class="shop-toolbar">
+      <div v-liquid-pill="'999px'" class="segmented-pill" role="tablist" aria-label="场景装扮分类">
+        <button type="button" role="tab" :aria-selected="sectionTab === 'owned'" :class="{ 'is-active': sectionTab === 'owned' }" @click="sectionTab = 'owned'">
+          <span>已拥有 ({{ data?.owned?.length ?? 0 }})</span>
+        </button>
+        <button type="button" role="tab" :aria-selected="sectionTab === 'shop'" :class="{ 'is-active': sectionTab === 'shop' }" @click="sectionTab = 'shop'">
+          <span>装扮商店 ({{ shopItems.length }})</span>
+        </button>
+        <button type="button" role="tab" :aria-selected="sectionTab === 'activity'" :class="{ 'is-active': sectionTab === 'activity' }" @click="sectionTab = 'activity'">
+          <span>活动限定 ({{ data?.activityDecor?.length ?? 0 }})</span>
+        </button>
+      </div>
     </div>
 
     <p v-if="error" role="alert" class="feature-error">
@@ -339,10 +348,10 @@ async function confirmAction() {
   gap: 10px;
   min-width: 0;
   padding: 14px;
-  border: 1px solid var(--ui-border);
-  border-top: 3px solid var(--decor-accent, var(--ui-border));
-  border-radius: 12px;
-  background: var(--ui-surface-solid);
+  border: 1px solid var(--glass-border);
+  border-top: 3px solid var(--decor-accent, var(--glass-border));
+  border-radius: 14px;
+  background: var(--ui-surface-soft);
   transition:
     border-color 0.16s ease,
     box-shadow 0.16s ease;

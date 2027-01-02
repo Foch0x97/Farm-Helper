@@ -12,6 +12,7 @@ using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
@@ -2222,6 +2223,8 @@ namespace FarmHelperLauncher
 
                 psi.EnvironmentVariables["NODE_ENV"] = "production";
                 psi.EnvironmentVariables["TZ"] = "Asia/Shanghai";
+                psi.EnvironmentVariables["NO_COLOR"] = "1";
+                psi.EnvironmentVariables["FORCE_COLOR"] = "0";
                 psi.EnvironmentVariables["ADMIN_PORT"] = _config.port.ToString();
                 psi.EnvironmentVariables["ADMIN_HOST"] = _config.lanShare ? "0.0.0.0" : "127.0.0.1";
                 psi.EnvironmentVariables["FARM_DATA_DIR"] = _dataDir;
@@ -2697,16 +2700,20 @@ namespace FarmHelperLauncher
             }
         }
 
+        private static readonly Regex AnsiEscapeRegex = new Regex(@"\x1B\[[0-9;?]*[ -/]*[@-~]", RegexOptions.Compiled);
+
         private void AppendLog(string line)
         {
             if (string.IsNullOrEmpty(line)) return;
+            string cleanLine = AnsiEscapeRegex.Replace(line, string.Empty).Replace("\0", string.Empty);
+            if (string.IsNullOrEmpty(cleanLine)) return;
             Dispatcher.BeginInvoke(new Action(delegate
             {
-                string stamped = "[" + DateTime.Now.ToString("HH:mm:ss") + "] " + line;
+                string stamped = "[" + DateTime.Now.ToString("HH:mm:ss") + "] " + cleanLine;
                 _logLines.Enqueue(stamped);
                 while (_logLines.Count > MaxLogLines) _logLines.Dequeue();
 
-                _latestLogPreview.Text = line;
+                _latestLogPreview.Text = cleanLine;
                 if (_logsExpanded)
                 {
                     _logTextBox.Text = string.Join(Environment.NewLine, _logLines.ToArray());

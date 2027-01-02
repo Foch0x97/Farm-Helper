@@ -13,8 +13,10 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
 import { useRestaurantStore } from '@/stores/restaurant'
+import { useSettingStore } from '@/stores/setting'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import { describeCandidateStatus, sortStaffCandidates, summarizeStaffMarket, toTimestampMs } from '@/utils/restaurant-staff'
 import { formatClaimToast } from '@/utils/reward-toast'
 
 const route = useRoute()
@@ -22,6 +24,7 @@ const router = useRouter()
 const accountStore = useAccountStore()
 const statusStore = useStatusStore()
 const restaurantStore = useRestaurantStore()
+const settingStore = useSettingStore()
 const toast = useToastStore()
 
 const { currentAccountId } = storeToRefs(accountStore)
@@ -51,12 +54,18 @@ async function refresh(silent = false, force = false) {
 }
 
 watch([currentAccountId, isOnline], ([id, online]) => {
-  if (id && online)
+  if (id && online) {
     void refresh(false, false)
+    if (settingStore.loadedAccountId !== String(id))
+      void settingStore.fetchSettings(String(id))
+  }
 }, { immediate: true })
 
 const employerState = computed(() => data.value?.overview?.employer_state || {})
 const employeeState = computed(() => data.value?.overview?.employee_state || {})
+const staffLocked = computed(() => Boolean(data.value?.staffLocked))
+const staffLockedReason = computed(() => String(data.value?.staffLockedReason || '员工功能尚未解锁，达到对应餐厅等级后自动开启'))
+const autoHireEnabled = computed(() => settingStore.settings?.automation?.restaurant_auto_hire === true)
 const staffs = computed<any[]>(() => employerState.value.staffs || [])
 const quotas = computed<any[]>(() => employerState.value.quotas || [])
 const maxStaffs = computed(() => Number(employerState.value.max_staffs || 0))
@@ -86,11 +95,16 @@ useIntervalFn(() => {
   staffNowMs.value = Date.now()
 }, 1000)
 
-function toTimestampMs(raw: unknown): number {
-  const n = Number(raw || 0)
-  if (!Number.isFinite(n) || n <= 0)
-    return 0
-  return n > 1e12 ? n : n * 1000
+const sortedCandidates = computed(() => sortStaffCandidates(candidates.value, staffNowMs.value))
+const marketSummary = computed(() => summarizeStaffMarket(candidates.value, staffNowMs.value))
+const isStaffFull = computed(() => maxStaffs.value > 0 && staffs.value.length >= maxStaffs.value)
+
+function candidateStatus(candidate: any) {
+  return describeCandidateStatus(candidate, staffNowMs.value)
+}
+
+function goAutomationSettings() {
+  void router.push({ name: 'restaurant-Configuration' })
 }
 
 function formatShiftCountdown(endAt: unknown): string {
@@ -345,7 +359,16 @@ const claimableWageIds = computed(() =>
     </PageTabs>
 
     <RestaurantGate page="staff" subject="员工与兼职信息" @retry="refresh(false)" @created="refresh(false)">
-      <section v-if="todayBuffs.length || pendingRewards.length" class="farm-card rst-panel">
+      <section v-if="staffLocked" class="farm-card rst-panel">
+        <EmptyState
+          :title="staffLockedReason"
+          description="升级餐厅等级后即可查看人才市场、雇佣员工与管理兼职"
+          icon="i-carbon-locked"
+        />
+      </section>
+
+      <template v-else>
+        <section v-if="todayBuffs.length || pendingRewards.length" class="farm-card rst-panel">
         <div class="rst-panel__head">
           <div>
             <h3>今日员工增益</h3>
@@ -384,6 +407,28 @@ const claimableWageIds = computed(() =>
             前往人才市场雇佣
           </BaseButton>
         </header>
+
+        <div class="rst-hire-summary">
+          <div class="rst-hire-summary__pills">
+            <span class="rst-status-pill" :class="autoHireEnabled ? 'is-ready' : 'is-rest'">
+              自动雇佣：{{ autoHireEnabled ? '已开启' : '未开启' }}
+            </span>
+            <span class="rst-status-pill" :class="isStaffFull ? 'is-ready' : (maxStaffs > 0 ? 'is-soon' : 'is-rest')">
+              在编 {{ staffs.length }}/{{ maxStaffs || 0 }}
+            </span>
+            <span v-if="marketSummary.total > 0" class="rst-muted">
+              人才市场：空闲 {{ marketSummary.readyCount }} · 忙碌 {{ marketSummary.busyCount + marketSummary.restCount }}
+              <template v-if="marketSummary.soonestCandidate">
+                · 最快空闲 {{ marketSummary.soonestCandidate.name }}（{{ marketSummary.soonestCandidate.countdown }}）
+              </template>
+            </span>
+          </div>
+          <div class="rst-hire-summary__actions">
+            <BaseButton v-if="!autoHireEnabled" variant="text" size="sm" @click="goAutomationSettings">
+              去开启自动雇佣
+            </BaseButton>
+          </div>
+        </div>
 
         <EmptyState v-if="!staffs.length" title="暂无在职员工" description="前往人才市场雇佣好友或 NPC 协助打理餐厅" icon="i-carbon-events" />
         <div v-else class="rst-card-grid">
@@ -432,7 +477,12 @@ const claimableWageIds = computed(() =>
           <div>
             <h3>可雇佣候选</h3>
             <p class="rst-muted">
-              可选择目标岗位与雇佣时长档位后一键雇佣
+              <template v-if="marketSummary.total > 0">
+                可雇佣 {{ marketSummary.readyCount }} 人 · 忙碌/休息 {{ marketSummary.busyCount + marketSummary.restCount }} 人 · 共 {{ marketSummary.total }} 人
+              </template>
+              <template v-else>
+                可选择目标岗位与雇佣时长档位后一键雇佣
+              </template>
             </p>
           </div>
           <span class="rst-muted">共 {{ candidates.length }} 人</span>
@@ -445,13 +495,27 @@ const claimableWageIds = computed(() =>
           icon="i-carbon-user-multiple"
         />
         <div v-else class="rst-card-grid">
-          <article v-for="c in candidates" :key="candidateKey(c)" class="rst-sub-card">
+          <article v-for="c in sortedCandidates" :key="candidateKey(c)" class="rst-sub-card">
             <div class="rst-sub-card__top">
-              <strong>{{ c.target?.name || `候选 #${c.target?.gid || c.cfg_id}` }}</strong>
-              <span class="rst-pill">{{ Number(c.state) === 1 ? '可雇佣' : '忙碌中' }}</span>
+              <strong class="min-w-0 truncate">{{ c.target?.name || `候选 #${c.target?.gid || c.cfg_id}` }}</strong>
+              <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                <span
+                  v-if="candidateStatus(c).countdown"
+                  class="rst-pill rst-pill--countdown"
+                  :class="{ 'is-soon': candidateStatus(c).isSoon }"
+                >
+                  {{ candidateStatus(c).countdown }}
+                </span>
+                <span class="rst-status-pill" :class="`is-${candidateStatus(c).tone}`">
+                  {{ candidateStatus(c).label }}
+                </span>
+              </div>
             </div>
             <p class="rst-muted">
               {{ sourceName(c.target?.source) }} · {{ c.shop?.name || '暂无餐厅名' }}
+              <template v-if="Number(c.state) !== 1 && c.employer_shop?.name">
+                · 在「{{ c.employer_shop.name }}」打工
+              </template>
             </p>
             <div v-if="formatBuffBadges(c.buffs).length" class="rst-buff-list">
               <span
@@ -540,6 +604,7 @@ const claimableWageIds = computed(() =>
           </article>
         </div>
       </section>
+      </template>
     </RestaurantGate>
 
     <ConfirmModal
@@ -648,6 +713,32 @@ const claimableWageIds = computed(() =>
   gap: 8px;
 }
 
+.rst-hire-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface-soft);
+}
+
+.rst-hire-summary__pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rst-hire-summary__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .rst-pill {
   padding: 2px 8px;
   border-radius: 999px;
@@ -658,10 +749,45 @@ const claimableWageIds = computed(() =>
   white-space: nowrap;
 }
 
-.rst-pill--countdown {
+.rst-status-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--text-caption, 12px);
+  font-weight: var(--fw-600, 600);
+  white-space: nowrap;
+  background: var(--ui-bg-soft);
+  color: var(--ui-muted);
+}
+
+.rst-status-pill.is-ready {
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+}
+
+.rst-status-pill.is-soon {
   background: var(--ui-warning-soft);
   color: var(--ui-warning);
+}
+
+.rst-status-pill.is-busy {
+  background: var(--ui-blue-soft);
+  color: var(--ui-blue);
+}
+
+.rst-status-pill.is-rest {
+  background: var(--ui-bg-soft);
+  color: var(--ui-muted);
+}
+
+.rst-pill--countdown {
+  background: var(--ui-blue-soft);
+  color: var(--ui-blue);
   font-variant-numeric: tabular-nums;
+}
+
+.rst-pill--countdown.is-soon {
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning);
 }
 
 .rst-buff-list {

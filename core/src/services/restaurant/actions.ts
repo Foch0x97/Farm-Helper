@@ -993,7 +993,12 @@ async function execute(action: string, input: any = {}): Promise<any> {
         );
         case 'claimDailyGift': return require('./mall').claimDailyGiftDetailed();
         case 'claimShareGift': return require('./mall').claimRestaurantShareGiftDetailed(!!data.force);
-        case 'buyMallGoods': return require('./mall').purchaseGoods(toNum(data.goodsId ?? data.goods_id), Math.max(1, toNum(data.count) || 1));
+        case 'buyMallGoods': {
+            const count = data.count === undefined || data.count === null ? 1 : Number(data.count);
+            const purchased = await require('./mall').purchaseGoods(toNum(data.goodsId ?? data.goods_id), count);
+            require('./service').invalidateRestaurantBagCache?.();
+            return purchased;
+        }
         case 'claimEventTask': {
             const reply = await executeActivity('Operate', { id: toNum(data.activityId ?? data.id), cmd: 82, task_claim: { task_id: toNum(data.taskId ?? data.task_id) } });
             const rewards = normalizeRestaurantRewards([
@@ -1149,6 +1154,7 @@ async function execute(action: string, input: any = {}): Promise<any> {
                 }
             }
             if (!reply) throw lastError;
+            require('./service').invalidateRestaurantBagCache?.();
             return { reply, metadata };
         }
         default: throw Object.assign(new Error(`未知餐厅操作: ${action}`), { code: 'INVALID_ACTION' });

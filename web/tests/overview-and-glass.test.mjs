@@ -90,13 +90,16 @@ test('glass optical token computation clamps ranges and guarantees popover legib
   assert.ok(vars['--glass-chrome-filter'].includes('url(#liquid-glass-edge)'))
   assert.equal(vars['--cursor-glow-alpha'], '1')
   assert.equal(vars['--cursor-glow-size'], '960px')
-  assert.ok(Number(vars['--glass-popover-alpha']) >= 0.84, 'popover must stay legible over busy content')
+  assert.ok(Number(vars['--glass-popover-alpha']) >= 0.92, 'modal and popover opacity must be >= 0.92 for crisp legibility')
+  assert.equal(vars['--ui-modal-bg'], vars['--glass-elevated'])
+  assert.ok(vars['--ui-modal-mask'], 'modal mask token must be emitted')
   assert.equal(vars['--lp-stage-opacity'], vars['--ui-selected-alpha'])
 
   const std = palettes.computeGlassVariables('frost', palettes.glassPresets.standard, false)
   assert.ok(Number(std['--glass-t2-alpha']) < Number(std['--glass-t1-alpha']))
   assert.ok(Number(std['--glass-t1-alpha']) < Number(std['--ui-selected-alpha']))
   assert.ok(Number(std['--ui-selected-alpha']) < Number(std['--glass-t4-alpha']))
+  assert.equal(std['--glass-t4-alpha'], '0.92')
   assert.equal(std['--chrome-bg'], std['--glass-card'])
 
   const off = palettes.computeGlassVariables('twilight', palettes.glassPresets.off, true)

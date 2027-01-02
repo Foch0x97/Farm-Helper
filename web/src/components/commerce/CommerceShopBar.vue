@@ -2,16 +2,21 @@
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 
-// 商城与神秘商人共用的信息栏：左侧状态，右侧货币余额与刷新。
+// 农牧餐三空间共用的商店面板头（以餐厅商店为基准）：左侧标题与说明/状态，右侧货币余额胶囊与动作/刷新。
 withDefaults(defineProps<{
+  title?: string
+  subtitle?: string
   status?: string
   statusTone?: 'muted' | 'violet' | 'warning'
   statusIcon?: string
-  currencies?: Array<{ id: number | string, name: string, image: string, amount: number | null }>
+  currencies?: Array<{ id: number | string, name: string, image: string, amount: number | null, displayAmount?: string }>
   loading?: boolean
   disabled?: boolean
   refreshLabel?: string
+  showRefresh?: boolean
 }>(), {
+  title: '',
+  subtitle: '',
   status: '',
   statusTone: 'muted',
   statusIcon: 'i-carbon-time',
@@ -19,116 +24,70 @@ withDefaults(defineProps<{
   loading: false,
   disabled: false,
   refreshLabel: '刷新',
+  showRefresh: true,
 })
 
 defineEmits<{ refresh: [] }>()
 </script>
 
 <template>
-  <header class="shop-bar">
-    <p v-if="status" class="shop-bar__status" :class="`is-${statusTone}`">
-      <span :class="statusIcon" aria-hidden="true" />
-      <span>{{ status }}</span>
-    </p>
-    <span v-else />
+  <header class="shop-panel__head">
+    <div class="shop-panel__title">
+      <h3 v-if="title">
+        {{ title }}
+      </h3>
+      <p v-if="subtitle" class="shop-muted">
+        {{ subtitle }}
+      </p>
+      <p v-if="status" class="shop-status" :class="`is-${statusTone}`">
+        <span :class="statusIcon" aria-hidden="true" />
+        <span>{{ status }}</span>
+      </p>
+    </div>
 
-    <div class="shop-bar__end">
-      <span
-        v-for="currency in currencies"
-        :key="currency.id"
-        class="shop-currency"
-        :title="`${currency.name}：${currency.amount === null ? '余额未确认' : currency.amount.toLocaleString()}`"
-      >
-        <CommerceItemImage :src="currency.image" :alt="currency.name" size="sm" />
-        <b>{{ currency.amount === null ? '--' : currency.amount.toLocaleString() }}</b>
-      </span>
-      <RefreshButton icon-only :loading="loading" :disabled="disabled" :title="refreshLabel" @click="$emit('refresh')" />
+    <div class="shop-panel__end">
+      <div v-if="currencies.length" class="shop-balances">
+        <span
+          v-for="currency in currencies"
+          :key="currency.id"
+          class="shop-balance-chip"
+          :title="`${currency.name}：${currency.displayAmount ?? (currency.amount === null ? '余额未确认' : currency.amount.toLocaleString('zh-CN'))}`"
+        >
+          <CommerceItemImage :src="currency.image" :alt="currency.name" size="sm" />
+          <span>{{ currency.name }} {{ currency.displayAmount ?? (currency.amount === null ? '--' : currency.amount.toLocaleString('zh-CN')) }}</span>
+        </span>
+      </div>
+      <slot name="actions" />
+      <RefreshButton v-if="showRefresh" icon-only :loading="loading" :disabled="disabled" :title="refreshLabel" @click="$emit('refresh')" />
     </div>
   </header>
 </template>
 
 <style scoped>
-.shop-bar {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.shop-bar__status {
+.shop-status {
   display: inline-flex;
   min-width: 0;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   margin: 0;
   color: var(--ui-muted);
-  font-size: 13px;
+  font-size: var(--text-caption, 12px);
   font-variant-numeric: tabular-nums;
 }
 
-.shop-bar__status span:last-child {
+.shop-status span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.shop-bar__status.is-violet {
+.shop-status.is-violet {
   color: var(--ui-violet);
-  font-weight: var(--fw-600);
+  font-weight: var(--fw-600, 600);
 }
 
-.shop-bar__status.is-warning {
+.shop-status.is-warning {
   color: var(--ui-warning);
-  font-weight: var(--fw-600);
-}
-
-.shop-bar__end {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.shop-currency {
-  height: 34px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 12px 0 6px;
-  border: 1px solid var(--ui-border);
-  border-radius: 999px;
-  color: var(--ui-ink);
-  background: var(--ui-surface);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.shop-currency :deep(.item-image) {
-  width: 24px;
-  height: 24px;
-  border: 0;
-  background: transparent;
-}
-
-.shop-currency b {
-  font-weight: var(--fw-650);
-}
-
-@media (max-width: 520px) {
-  .shop-bar {
-    flex-wrap: wrap;
-  }
-
-  .shop-bar__end {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .shop-bar__end > :last-child {
-    margin-left: auto;
-  }
+  font-weight: var(--fw-600, 600);
 }
 </style>

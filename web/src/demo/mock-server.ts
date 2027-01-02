@@ -266,17 +266,35 @@ function buildRestaurantPage(page: string) {
     case 'mall':
       return {
         exists: true,
-        currencies: rs.currencies,
-        tabs: [
-          {
-            slotType: 8,
-            name: '每日特惠',
-            goods: [
-              { goods_id: 9001, name: '每日免费美食礼包', price: 0, currencyId: 1034, currencyName: '美食金币', bought: 0, limit: 1, canBuy: true, free: true, icon: '/restaurant/ui/icon_rt_coin.png' },
-              { goods_id: 9002, name: '超级外卖券 ×1', price: 120, currencyId: 1036, currencyName: '厨神券', bought: 0, limit: 5, canBuy: true, free: false, icon: '/restaurant/ui/takeout_80043.png' },
-            ],
-          },
-        ],
+        currencies: { ...rs.currencies },
+        tabs: rs.mallTabs.map((tab: any) => ({
+          ...tab,
+          products: tab.products.map((product: any) => {
+            const hasLimit = product.limitCount > 0
+            const remaining = hasLimit ? Math.max(0, product.limitCount - product.boughtCount) : null
+            const soldOut = hasLimit && product.boughtCount >= product.limitCount
+            const balanceMap: Record<number, number> = {
+              1034: rs.currencies.foodCoin,
+              1036: rs.currencies.chefTicket,
+              1004: rs.currencies.diamond,
+              1035: rs.currencies.clockSeconds,
+            }
+            const priceId = Number(product.price?.id || 0)
+            const unitPrice = product.discountPrice != null && product.discountPrice > 0 ? product.discountPrice : Number(product.price?.count || 0)
+            const balance = Object.prototype.hasOwnProperty.call(balanceMap, priceId) ? balanceMap[priceId]! : null
+            const insufficientBalance = !product.isFree && balance !== null && unitPrice > 0 && balance < unitPrice
+            const unavailableReason = soldOut ? '已售罄' : (insufficientBalance ? '余额不足' : '')
+            return {
+              ...product,
+              price: { ...product.price, balance },
+              remaining,
+              soldOut,
+              insufficientBalance,
+              isAvailable: !unavailableReason,
+              unavailableReason,
+            }
+          }),
+        })),
       }
     case 'tasks':
       return {
@@ -437,6 +455,33 @@ function handleRestaurantAction(action: string, input: any) {
     case 'claimGrowthFundTier':
       rs.growthClaimed.add(String(input?.tierId || 1))
       return { rewards: [{ id: 1036, name: '厨神券', count: 300 }] }
+    case 'buyMallGoods': {
+      const goodsId = Number(input?.goodsId || 0)
+      const count = Math.max(1, Math.trunc(Number(input?.count) || 1))
+      const product = rs.mallTabs.flatMap((t: any) => t.products).find((p: any) => Number(p.goodsId) === goodsId)
+      if (!product)
+        return { ok: false, error: '商品不存在' }
+      const unitPrice = product.discountPrice != null && product.discountPrice > 0 ? product.discountPrice : Number(product.price?.count || 0)
+      const totalCost = product.isFree ? 0 : unitPrice * count
+      const currencyField: Record<number, keyof typeof rs.currencies> = {
+        1034: 'foodCoin',
+        1036: 'chefTicket',
+        1004: 'diamond',
+        1035: 'clockSeconds',
+      }
+      const key = currencyField[Number(product.price?.id || 0)]
+      if (key && totalCost > 0)
+        rs.currencies[key] = Math.max(0, Number(rs.currencies[key] || 0) - totalCost)
+      product.boughtCount = Number(product.boughtCount || 0) + count
+      const rewards = (product.rewards || []).map((r: any) => ({ ...r, count: Number(r.count || 0) * count }))
+      for (const r of rewards) {
+        const rKey = currencyField[Number(r.id || 0)]
+        if (rKey)
+          rs.currencies[rKey] = Number(rs.currencies[rKey] || 0) + Number(r.count || 0)
+      }
+      pushLog('餐厅', `演示购买「${product.name}」×${count}`, 'restaurant')
+      return { success: true, goods_id: goodsId, rewards }
+    }
     default:
       return { ok: true, message: '演示操作已完成' }
   }

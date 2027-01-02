@@ -944,9 +944,9 @@ function prefetchNavChunk(item: { path?: string, component?: () => Promise<any>,
 .app-sidebar {
   color: var(--ui-ink);
   border-right: 1px solid var(--glass-border);
-  background: rgba(var(--glass-rgb, 255, 253, 249), var(--glass-popover-alpha, 0.92));
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  background: var(--ui-modal-bg, var(--glass-elevated));
+  backdrop-filter: var(--ui-modal-filter, blur(26px) saturate(160%));
+  -webkit-backdrop-filter: var(--ui-modal-filter, blur(26px) saturate(160%));
   box-shadow: var(--ui-shadow-md);
   transition:
     transform 0.2s ease,
@@ -1041,9 +1041,9 @@ function prefetchNavChunk(item: { path?: string, component?: () => Promise<any>,
   border: 1px solid var(--glass-border);
   border-radius: 14px;
   color: var(--ui-ink);
-  background: rgba(var(--glass-rgb, 255, 253, 249), var(--glass-popover-alpha, 0.95));
-  backdrop-filter: blur(26px) saturate(160%);
-  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  background: var(--ui-modal-bg, var(--glass-elevated));
+  backdrop-filter: var(--ui-modal-filter, blur(26px) saturate(160%));
+  -webkit-backdrop-filter: var(--ui-modal-filter, blur(26px) saturate(160%));
   box-shadow: var(--ui-shadow-lg);
 }
 

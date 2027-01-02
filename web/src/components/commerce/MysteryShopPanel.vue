@@ -103,8 +103,9 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="mystery-panel">
+  <section class="farm-card shop-panel" aria-live="polite">
     <CommerceShopBar
+      title="神秘商人"
       :status="shopStatus"
       :status-tone="mystery?.active && mystery.npc && remaining ? 'violet' : 'muted'"
       status-icon="i-carbon-hourglass"
@@ -119,16 +120,16 @@ onUnmounted(() => {
       {{ error || notice }}
     </div>
 
-    <EmptyState v-if="!currentAccountId" title="请先选择账号" description="神秘商人按当前账号读取" icon="i-carbon-user-avatar" />
+    <EmptyState v-if="!currentAccountId" bare title="请先选择账号" description="神秘商人按当前账号读取" icon="i-carbon-user-avatar" />
     <div v-else-if="mysteryLoading && !mystery" class="shop-loading">
       <span class="i-svg-spinners-90-ring-with-bg" />
     </div>
-    <EmptyState v-else-if="error && !mystery" tone="error" title="神秘商人读取失败" :description="error" icon="i-carbon-warning-alt">
+    <EmptyState v-else-if="error && !mystery" bare tone="error" title="神秘商人读取失败" :description="error" icon="i-carbon-warning-alt">
       <NButton secondary @click="load">
         重新读取
       </NButton>
     </EmptyState>
-    <EmptyState v-else-if="!mystery?.active || !mystery.npc" title="神秘商人暂未来访" description="商人出现后会在这里显示本轮货品" icon="i-carbon-store" />
+    <EmptyState v-else-if="!mystery?.active || !mystery.npc" bare title="神秘商人暂未来访" description="商人出现后会在这里显示本轮货品" icon="i-carbon-store" />
 
     <article v-else class="merchant-card" aria-label="神秘商人商品">
       <header class="merchant-card__head">
@@ -203,7 +204,7 @@ onUnmounted(() => {
         </div>
       </Transition>
     </Teleport>
-  </div>
+  </section>
 </template>
 
 <style scoped>
@@ -235,12 +236,13 @@ onUnmounted(() => {
   background: var(--ui-primary-soft);
 }
 
-/* 来访商人卡：顶部身份条带紫色点缀，下方是唯一一件货品。 */
+/* 来访商人卡：与三空间商店内嵌卡保持统一材质。 */
 .merchant-card {
   width: 100%;
-
   overflow: hidden;
-  background: transparent;
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  background: var(--ui-surface-soft);
 }
 
 .merchant-card__head {
@@ -249,7 +251,7 @@ onUnmounted(() => {
   gap: 12px;
   padding: 14px 18px;
   border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-surface-solid);
+  background: transparent;
 }
 
 .merchant-card__head strong {
@@ -438,24 +440,28 @@ onUnmounted(() => {
 
 .purchase-overlay {
   position: fixed;
-  z-index: 1000;
+  z-index: 2000;
   inset: 0;
   display: grid;
   place-items: center;
   padding: 18px;
-  background: rgba(35, 47, 38, 0.32);
-  -webkit-backdrop-filter: blur(5px);
-  backdrop-filter: blur(5px);
+  background: var(--ui-modal-mask, rgba(12, 18, 15, 0.44));
+  -webkit-backdrop-filter: blur(6px) saturate(110%);
+  backdrop-filter: blur(6px) saturate(110%);
 }
 .purchase-dialog {
   position: relative;
   width: min(420px, 100%);
   padding: 24px;
-  border: 1px solid var(--ui-border);
-  border-radius: 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--ui-radius-card);
   color: var(--ui-ink);
-  background: var(--ui-surface-strong);
-  box-shadow: var(--ui-shadow-lg);
+  background: var(--ui-modal-bg, var(--glass-elevated));
+  -webkit-backdrop-filter: var(--ui-modal-filter, blur(26px) saturate(160%));
+  backdrop-filter: var(--ui-modal-filter, blur(26px) saturate(160%));
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--glass-shadow);
 }
 .dialog-close {
   position: absolute;

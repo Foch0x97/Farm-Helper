@@ -93,6 +93,53 @@ function setFreshCache<K extends keyof typeof readCache>(key: K, value: any): vo
     readCache[key] = { value, fetchedAt: Date.now() };
 }
 
+const FEATURE_LOCKED_TTL_MS = 30 * 60_000;
+const featureLockedUntil = new Map<'staff' | 'build', { until: number; reason: string; markedAt: number }>();
+
+function isFeatureLockedError(error: any, feature: 'staff' | 'build'): boolean {
+    const text = String(error?.code || error?.message || error || '');
+    if (feature === 'staff') {
+        return text.includes('1054347') || text.includes('员工功能未解锁');
+    }
+    return text.includes('1054428') || text.includes('装修功能未解锁');
+}
+
+function getLockedFeatureReason(feature: 'staff' | 'build', allowForceProbe = false): string {
+    const entry = featureLockedUntil.get(feature);
+    if (!entry) return '';
+    const now = Date.now();
+    if (now >= entry.until) {
+        featureLockedUntil.delete(feature);
+        return '';
+    }
+    if (allowForceProbe && now - entry.markedAt >= 5_000) {
+        return '';
+    }
+    return entry.reason;
+}
+
+function markFeatureLocked(feature: 'staff' | 'build', reason: string): void {
+    const now = Date.now();
+    featureLockedUntil.set(feature, {
+        until: now + FEATURE_LOCKED_TTL_MS,
+        reason,
+        markedAt: now,
+    });
+}
+
+function clearFeatureLocked(feature: 'staff' | 'build'): void {
+    featureLockedUntil.delete(feature);
+}
+
+function invalidateRestaurantBagCache(): void {
+    delete readCache.scene3Bag;
+    delete readCache.mallList8;
+    cachedDiamondBalance = null;
+    pageCache.delete('items');
+    pageCache.delete('mall');
+    pageCache.delete('tasks');
+}
+
 function invalidateRestaurantCache(): void {
     delete readCache.restaurant;
     delete readCache.recipe;
@@ -102,6 +149,7 @@ function invalidateRestaurantCache(): void {
     delete readCache.scene3Bag;
     delete readCache.tasksData;
     delete readCache.mallList8;
+    cachedDiamondBalance = null;
     pageCache.clear();
 }
 
@@ -109,6 +157,7 @@ if (networkEvents && typeof networkEvents.on === 'function') {
     networkEvents.on('disconnected', () => {
         lastRestaurantFriendsCount = null;
         cachedDiamondBalance = null;
+        featureLockedUntil.clear();
         invalidateRestaurantCache();
         pageInFlight.clear();
     });
@@ -161,16 +210,36 @@ async function getStaffCandidatesRaw(): Promise<any> {
     return rpc('getStaffCandidates', {});
 }
 
-async function getBuilderRaw(existingRestaurant?: any): Promise<any> {
+async function getBuilderRaw(existingRestaurant?: any, useCache = false): Promise<any> {
     const restaurant = existingRestaurant || await getRestaurantRaw();
+    const cachedLock = getLockedFeatureReason('build', !useCache);
+    if (useCache && cachedLock) {
+        return { restaurant, buildLocked: true, buildLockedReason: cachedLock, layoutSet: null, layoutSetError: '', layout: null, inventory: null, decorRewards: null, limits: null };
+    }
     let layoutSetError = '';
+    let buildLocked = false;
+    let buildLockedReason = '';
     const fetchLayoutSet = async () => {
         try {
             return await rpc('getLayoutSet');
         } catch (error: any) {
+            if (isFeatureLockedError(error, 'build')) {
+                buildLocked = true;
+                buildLockedReason = '装修功能尚未解锁，达到对应餐厅等级后自动开启';
+                markFeatureLocked('build', buildLockedReason);
+                return null;
+            }
             if (String(error?.code || error?.message || '').includes('1020002')) {
                 await new Promise(resolve => setTimeout(resolve, 600));
-                try { return await rpc('getLayoutSet'); } catch (retryErr: any) { layoutSetError = errText(retryErr); }
+                try { return await rpc('getLayoutSet'); } catch (retryErr: any) {
+                    if (isFeatureLockedError(retryErr, 'build')) {
+                        buildLocked = true;
+                        buildLockedReason = '装修功能尚未解锁，达到对应餐厅等级后自动开启';
+                        markFeatureLocked('build', buildLockedReason);
+                        return null;
+                    }
+                    layoutSetError = errText(retryErr);
+                }
             } else {
                 layoutSetError = errText(error);
             }
@@ -180,15 +249,30 @@ async function getBuilderRaw(existingRestaurant?: any): Promise<any> {
     // 严格控制在网关并发上限 <= 3：分 2 批并行读取，大幅缩短装修页首次加载耗时
     const [set, inventory] = await Promise.all([
         fetchLayoutSet(),
-        safe(() => rpc('getBuildInventory'), null),
+        safe(async () => {
+            try {
+                return await rpc('getBuildInventory');
+            } catch (error: any) {
+                if (isFeatureLockedError(error, 'build')) {
+                    buildLocked = true;
+                    buildLockedReason = '装修功能尚未解锁，达到对应餐厅等级后自动开启';
+                    markFeatureLocked('build', buildLockedReason);
+                }
+                return null;
+            }
+        }, null),
     ]);
+    if (buildLocked) {
+        return { restaurant, buildLocked: true, buildLockedReason, layoutSet: null, layoutSetError: '', layout: null, inventory: null, decorRewards: null, limits: null };
+    }
+    if (set || inventory) clearFeatureLocked('build');
     const active = toNum(set?.layout_set?.active_layout_id) || toNum(restaurant?.layout?.layout_id) || 1;
     const [layout, decorRewards, limits] = await Promise.all([
         active > 0 ? safe(() => rpc('getLayout', { layout_id: active }), null) : Promise.resolve(null),
         safe(() => rpc('getDecorLevelRewards'), null),
         safe(() => rpc('getFurnitureLimits', {}), null),
     ]);
-    return { restaurant, layoutSet: set, layoutSetError, layout, inventory, decorRewards, limits };
+    return { restaurant, buildLocked: false, buildLockedReason: '', layoutSet: set, layoutSetError, layout, inventory, decorRewards, limits };
 }
 
 function flattenActivityGroups(items: any[]): any[] {
@@ -441,6 +525,8 @@ async function getStaffData(sceneRestaurant?: any, useCache = false): Promise<an
     if (!isRestaurantCreated(restaurant)) {
         return {
             exists: false,
+            staffLocked: false,
+            staffLockedReason: '',
             overview: null,
             candidates: [],
             candidatesError: '',
@@ -451,16 +537,62 @@ async function getStaffData(sceneRestaurant?: any, useCache = false): Promise<an
             cuisines: cfg.cuisines,
         };
     }
+    const lockedReason = getLockedFeatureReason('staff', !useCache);
+    if (useCache && lockedReason) {
+        return {
+            exists: true,
+            staffLocked: true,
+            staffLockedReason: lockedReason,
+            overview: null,
+            candidates: [],
+            candidatesError: '',
+            records: null,
+            tiers: cfg.staffTiers,
+            roles: cfg.roles,
+            buffs: cfg.buffs,
+        };
+    }
     let candidatesError = '';
+    let staffLocked = false;
+    let staffLockedReason = '';
+    const lockMsg = '员工功能尚未解锁，达到对应餐厅等级后自动开启';
     const cachedEmploy = useCache ? getFreshCache('employ') : undefined;
     const cachedCandidates = useCache ? getFreshCache('staffCandidates') : undefined;
     const [overview, candidates] = await Promise.all([
-        cachedEmploy !== undefined ? Promise.resolve(cachedEmploy) : safe(getEmployRaw, null),
+        cachedEmploy !== undefined ? Promise.resolve(cachedEmploy) : getEmployRaw().catch((error: any) => {
+            if (isFeatureLockedError(error, 'staff')) {
+                staffLocked = true;
+                staffLockedReason = lockMsg;
+                markFeatureLocked('staff', lockMsg);
+            }
+            return null;
+        }),
         cachedCandidates !== undefined ? Promise.resolve(cachedCandidates) : getStaffCandidatesRaw().catch((error: any) => {
-            candidatesError = errText(error);
+            if (isFeatureLockedError(error, 'staff')) {
+                staffLocked = true;
+                staffLockedReason = lockMsg;
+                markFeatureLocked('staff', lockMsg);
+            } else {
+                candidatesError = errText(error);
+            }
             return null;
         }),
     ]);
+    if (staffLocked) {
+        return {
+            exists: true,
+            staffLocked: true,
+            staffLockedReason,
+            overview: null,
+            candidates: [],
+            candidatesError: '',
+            records: null,
+            tiers: cfg.staffTiers,
+            roles: cfg.roles,
+            buffs: cfg.buffs,
+        };
+    }
+    if (overview || candidates) clearFeatureLocked('staff');
     if (overview) setFreshCache('employ', overview);
     if (candidates && cachedCandidates === undefined) setFreshCache('staffCandidates', candidates);
     const records = await safe(() => rpc('getEmploymentRecords'), null);
@@ -482,6 +614,8 @@ async function getStaffData(sceneRestaurant?: any, useCache = false): Promise<an
     }
     return {
         exists: true,
+        staffLocked: false,
+        staffLockedReason: '',
         overview: overviewPlain,
         candidates: candidatesPlain,
         candidatesError,
@@ -492,11 +626,13 @@ async function getStaffData(sceneRestaurant?: any, useCache = false): Promise<an
     };
 }
 
-async function getBuildData(sceneRestaurant?: any): Promise<any> {
+async function getBuildData(sceneRestaurant?: any, useCache = false): Promise<any> {
     const restaurant = sceneRestaurant || await getRestaurantRaw();
     if (!isRestaurantCreated(restaurant)) {
         return {
             exists: false,
+            buildLocked: false,
+            buildLockedReason: '',
             layoutSet: null,
             layoutSetError: '',
             layout: null,
@@ -518,7 +654,31 @@ async function getBuildData(sceneRestaurant?: any): Promise<any> {
             roles: cfg.roles,
         };
     }
-    const raw = await getBuilderRaw(restaurant);
+    const raw = await getBuilderRaw(restaurant, useCache);
+    if (raw.buildLocked) {
+        return {
+            exists: true,
+            buildLocked: true,
+            buildLockedReason: raw.buildLockedReason || '装修功能尚未解锁，达到对应餐厅等级后自动开启',
+            layoutSet: null,
+            layoutSetError: '',
+            layout: null,
+            inventory: null,
+            decorRewards: null,
+            limits: null,
+            score: raw.restaurant?.score ? plain('DecorScore', raw.restaurant.score) : null,
+            expansion: raw.restaurant?.expansion ? plain('Expansion', raw.restaurant.expansion) : null,
+            furniture: cfg.furniture,
+            furnitureSkins: cfg.furnitureSkins,
+            furnitureTypeNames: cfg.FURNITURE_TYPE_NAMES,
+            furnitureLevels: cfg.furnitureLevels,
+            furnitureLevelNeeds: cfg.furnitureLevelNeeds,
+            expansions: cfg.expansions,
+            schemes: cfg.layoutSchemes,
+            layoutSlots: cfg.layoutSlots,
+            slots: cfg.layoutSchemes.map((row: any) => row.slot),
+        };
+    }
     const inventory = raw.inventory ? plain('GetBuildInventoryReply', raw.inventory) : null;
     const layoutPlain = raw.layout ? plain('GetLayoutReply', raw.layout) : null;
     const layoutSetPlain = raw.layoutSet
@@ -541,6 +701,8 @@ async function getBuildData(sceneRestaurant?: any): Promise<any> {
     }
     return {
         exists: true,
+        buildLocked: false,
+        buildLockedReason: '',
         layoutSet: layoutSetPlain,
         layoutSetError: raw.layoutSetError || '',
         layout: layoutPlain,
@@ -1348,7 +1510,7 @@ async function getPage(page: string, options: { force?: boolean } = {}): Promise
                 case 'overview': return getOverviewData(sceneRestaurant);
                 case 'recipes': return getRecipesData(sceneRestaurant, !force);
                 case 'staff': return getStaffData(sceneRestaurant, !force);
-                case 'build': return getBuildData(sceneRestaurant);
+                case 'build': return getBuildData(sceneRestaurant, !force);
                 case 'study': return getStudyData(sceneRestaurant);
                 case 'mall': return getMallData(sceneRestaurant, !force);
                 case 'items': {
@@ -1380,7 +1542,8 @@ async function getPage(page: string, options: { force?: boolean } = {}): Promise
 }
 
 module.exports = {
-    isRestaurantCreated, invalidateRestaurantCache,
+    isRestaurantCreated, invalidateRestaurantCache, invalidateRestaurantBagCache,
+    isFeatureLockedError, clearFeatureLocked,
     getRestaurantRaw, getRecipeRaw, getEmployRaw, getStudyRaw, getStaffCandidatesRaw,
     getBuilderRaw, getActivityTaskEvents, getFriendsRaw, getFriendsPlain,
     getOverviewData, getRecipesData, getStaffData, getBuildData, getStudyData, getEventsData, getRestaurantBagData, getRestaurantItemBalance, readRestaurantCurrencies, getUsableItems, getPage, getGrowthFundEvents, getInviteGiftEvents,

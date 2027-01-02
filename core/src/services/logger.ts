@@ -18,8 +18,22 @@ function systemLogTimestamp(): string {
 const DIAGNOSTIC_CODE_KEY_RE = /^(?:disconnect|close|error|http|status|exit|reason)Code$/i;
 const SENSITIVE_KEY_RE = /code|token|password|passwd|auth|ticket|cookie|session/i;
 
+const ANSI_ESCAPE_RE = /\x1B\[[0-9;?]*[ -/]*[@-~]/g;
+
+function stripAnsi(input: any): string {
+    return String(input ?? '').replace(ANSI_ESCAPE_RE, '').replace(/\u0000/g, '');
+}
+
+function shouldColorizeConsole(): boolean {
+    if (process.env.LOG_COLOR === '1') return true;
+    if (process.env.NO_COLOR || process.env.LOG_COLOR === '0' || process.env.FARM_LAUNCHER_MANAGED === '1') {
+        return false;
+    }
+    return Boolean(process.stdout && process.stdout.isTTY);
+}
+
 function redactString(input: any): string {
-    let text = String(input || '');
+    let text = stripAnsi(input);
     text = text.replace(/([?&](?:code|token|ticket|password)=)[^&\s]+/gi, '$1[REDACTED]');
     text = text.replace(/(Bearer\s+)[\w.-]+/gi, '$1[REDACTED]');
     return text;
@@ -122,29 +136,31 @@ function getRootLogger(): any {
 
     const systemTimestamp = () => timestamp({ format: systemLogTimestamp });
 
+    const consoleFormats = [
+        ...(shouldColorizeConsole() ? [colorize()] : []),
+        systemTimestamp(),
+        errors({ stack: true }),
+        printf((info: any) => {
+            const moduleName = info.module ? `[${info.module}] ` : '';
+            const msg = redactString(info.message || '');
+            const meta = { ...info };
+            delete meta.level;
+            delete meta.message;
+            delete meta.timestamp;
+            delete meta.app;
+            delete meta.module;
+            const safeMeta = sanitizeMeta(meta);
+            const hasMeta = safeMeta && Object.keys(safeMeta).length > 0;
+            return `${info.timestamp} [${info.level}] ${moduleName}${msg}${hasMeta ? ` ${JSON.stringify(safeMeta)}` : ''}`;
+        }),
+    ];
+
     rootLogger = winston.createLogger({
         level,
         defaultMeta: { app: 'farm-helper' },
         transports: [
             new winston.transports.Console({
-                format: combine(
-                    colorize(),
-                    systemTimestamp(),
-                    errors({ stack: true }),
-                    printf((info: any) => {
-                        const moduleName = info.module ? `[${info.module}] ` : '';
-                        const msg = redactString(info.message || '');
-                        const meta = { ...info };
-                        delete meta.level;
-                        delete meta.message;
-                        delete meta.timestamp;
-                        delete meta.app;
-                        delete meta.module;
-                        const safeMeta = sanitizeMeta(meta);
-                        const hasMeta = safeMeta && Object.keys(safeMeta).length > 0;
-                        return `${info.timestamp} [${info.level}] ${moduleName}${msg}${hasMeta ? ` ${JSON.stringify(safeMeta)}` : ''}`;
-                    }),
-                ),
+                format: combine(...consoleFormats),
             }),
             new winston.transports.File({
                 filename: path.join(logDir, 'combined.log'),
@@ -187,4 +203,6 @@ module.exports = {
     createModuleLogger,
     sanitizeMeta,
     redactString,
+    stripAnsi,
+    shouldColorizeConsole,
 };

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { MallGoodsDto } from '@/stores/commerce'
 import { NButton } from 'naive-ui/es/button'
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useToastStore } from '@/stores/toast'
 import { purchaseMaxCount } from '@/utils/purchase-count'
 import CommerceItemImage from './CommerceItemImage.vue'
@@ -11,6 +11,9 @@ const props = defineProps<{
   goods: MallGoodsDto | null
   limitLabel?: string
   pending?: boolean
+  confirmLabel?: string
+  extraNote?: string
+  allowUnknownBalance?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -28,10 +31,12 @@ const limitCap = computed(() => purchaseMaxCount({
 const maxCount = computed(() => purchaseMaxCount({
   cap: props.goods?.batchMax,
   limitRemaining: props.goods?.limit?.remaining ?? null,
-  costs: props.goods?.isFree ? [] : [{ id: props.goods?.price?.id, count: props.goods?.price?.count, balance: props.goods?.price?.balance }],
+  costs: (props.goods?.isFree || (props.allowUnknownBalance && props.goods?.price?.balance == null))
+    ? []
+    : [{ id: props.goods?.price?.id, count: props.goods?.price?.count, balance: props.goods?.price?.balance }],
 }))
 const totalCost = computed(() => (props.goods?.price.count || 0) * count.value)
-const balanceUnknown = computed(() => !props.goods?.isFree && props.goods?.price.balance == null)
+const balanceUnknown = computed(() => !props.goods?.isFree && !props.allowUnknownBalance && props.goods?.price.balance == null)
 const insufficient = computed(() => {
   const balance = props.goods?.price.balance
   return !props.goods?.isFree && balance !== null && balance !== undefined && totalCost.value > balance
@@ -39,6 +44,14 @@ const insufficient = computed(() => {
 
 watch(() => [props.open, props.goods?.id], () => count.value = 1)
 watch(limitCap, () => setCount(count.value))
+
+function handleKeydown(event: KeyboardEvent) {
+  if (props.open && !props.pending && event.key === 'Escape')
+    emit('close')
+}
+
+onMounted(() => window.addEventListener('keydown', handleKeydown))
+onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
 
 function setCount(value: number) {
   const cap = Math.max(1, limitCap.value)
@@ -64,8 +77,9 @@ function handleConfirm() {
 </script>
 
 <template>
-  <div v-if="open && goods" class="purchase-mask" @click.self="!pending && emit('close')">
-    <section class="purchase-dialog" role="dialog" aria-modal="true" :aria-label="`购买${goods.name}`">
+  <Teleport to="body">
+    <div v-if="open && goods" class="purchase-mask" @click.self="!pending && emit('close')">
+      <section class="purchase-dialog" role="dialog" aria-modal="true" :aria-label="`购买${goods.name}`">
       <!-- 头部：小图 + 名称 + 单价，主图不再单独占据大块面积 -->
       <header class="purchase-head">
         <CommerceItemImage :src="goods.rewards[0]?.image" :alt="goods.rewards[0]?.name" size="md" />
@@ -97,7 +111,7 @@ function handleConfirm() {
           <li v-for="reward in goods.rewards" :key="reward.id">
             <CommerceItemImage :src="reward.image" :alt="reward.name" size="sm" />
             <span class="purchase-rewards__name">{{ reward.name }}</span>
-            <b>×{{ reward.count.toLocaleString() }}</b>
+            <b>{{ reward.displayCount || `×${reward.count.toLocaleString()}` }}</b>
           </li>
         </ul>
 
@@ -105,14 +119,26 @@ function handleConfirm() {
           <div>
             <span class="purchase-row__label">购买数量</span>
             <small v-if="goods.limit">{{ limitLabel || '限购' }} · 还可购买 {{ maxCount }} 份</small>
+            <small v-else-if="!goods.isFree && goods.price.balance != null">不限购 · 当前余额最多可购 {{ maxCount }} 份</small>
           </div>
-          <div class="stepper" :class="{ 'is-invalid': insufficient }">
-            <button type="button" title="减少" aria-label="减少" :disabled="pending || count <= 1" @click="setCount(count - 1)">
-              <span class="i-carbon-subtract" />
-            </button>
-            <input :value="count" inputmode="numeric" aria-label="购买数量" :disabled="pending || limitCap < 1" @input="inputCount">
-            <button type="button" title="增加" aria-label="增加" :disabled="pending || count >= limitCap" @click="setCount(count + 1)">
-              <span class="i-carbon-add" />
+          <div class="purchase-qty-controls">
+            <div class="stepper" :class="{ 'is-invalid': insufficient }">
+              <button type="button" title="减少" aria-label="减少" :disabled="pending || count <= 1" @click="setCount(count - 1)">
+                <span class="i-carbon-subtract" />
+              </button>
+              <input :value="count" inputmode="numeric" aria-label="购买数量" :disabled="pending || limitCap < 1" @input="inputCount">
+              <button type="button" title="增加" aria-label="增加" :disabled="pending || count >= limitCap" @click="setCount(count + 1)">
+                <span class="i-carbon-add" />
+              </button>
+            </div>
+            <button
+              v-if="limitCap > 1"
+              type="button"
+              class="purchase-max-btn"
+              :disabled="pending || maxCount < 1 || count === maxCount"
+              @click="setCount(maxCount)"
+            >
+              最大
             </button>
           </div>
         </div>
@@ -128,6 +154,10 @@ function handleConfirm() {
             {{ totalCost.toLocaleString() }}
           </strong>
         </div>
+
+        <p v-if="extraNote" class="purchase-note">
+          {{ extraNote }}
+        </p>
 
         <p v-if="balanceUnknown" class="purchase-error" role="alert">
           余额暂不可用，请刷新商城
@@ -150,24 +180,25 @@ function handleConfirm() {
           :aria-disabled="insufficient ? 'true' : undefined"
           @click="handleConfirm"
         >
-          {{ pending ? '购买中' : goods.isFree ? '确认领取' : '确认购买' }}
+          {{ pending ? '处理中' : (confirmLabel || (goods.isFree ? '确认领取' : '确认购买')) }}
         </NButton>
       </footer>
-    </section>
-  </div>
+      </section>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
 .purchase-mask {
   position: fixed;
-  z-index: 80;
+  z-index: 2000;
   inset: 0;
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgba(35, 47, 38, 0.32);
-  -webkit-backdrop-filter: blur(5px);
-  backdrop-filter: blur(5px);
+  background: var(--ui-modal-mask, rgba(12, 18, 15, 0.44));
+  -webkit-backdrop-filter: blur(6px) saturate(110%);
+  backdrop-filter: blur(6px) saturate(110%);
 }
 
 .purchase-dialog {
@@ -176,11 +207,15 @@ function handleConfirm() {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--glass-border);
   border-radius: var(--ui-radius-card);
   color: var(--ui-ink);
-  background: var(--ui-surface-strong);
-  box-shadow: var(--ui-shadow-lg);
+  background: var(--ui-modal-bg, var(--glass-elevated));
+  -webkit-backdrop-filter: var(--ui-modal-filter, blur(26px) saturate(160%));
+  backdrop-filter: var(--ui-modal-filter, blur(26px) saturate(160%));
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--glass-shadow);
 }
 
 .purchase-head {
@@ -196,7 +231,7 @@ function handleConfirm() {
   height: 52px;
   border: 0;
   border-radius: 14px;
-  background: var(--ui-surface-soft);
+  background: var(--ui-bg-soft);
 }
 
 .purchase-head__text {
@@ -293,7 +328,7 @@ function handleConfirm() {
   padding-inline-start: 6px;
   overflow-y: auto;
   border-radius: var(--ui-radius-control);
-  background: var(--ui-surface-soft);
+  background: var(--ui-bg-soft);
   list-style: none;
 }
 
@@ -373,6 +408,37 @@ function handleConfirm() {
   color: var(--ui-danger);
 }
 
+.purchase-qty-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.purchase-max-btn {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  color: var(--ui-ink);
+  background: var(--ui-surface-soft);
+  font-size: 12px;
+  font-weight: var(--fw-600);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.purchase-max-btn:hover:not(:disabled) {
+  border-color: var(--ui-primary);
+  color: var(--ui-primary);
+  background: color-mix(in srgb, var(--ui-primary) 10%, var(--ui-surface-soft));
+}
+
+.purchase-max-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
 .stepper {
   height: 34px;
   display: grid;
@@ -426,6 +492,15 @@ function handleConfirm() {
   color: var(--ui-muted) !important;
   background-color: var(--ui-bg-soft) !important;
   opacity: 0.8;
+}
+
+.purchase-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--ui-muted);
+  background: var(--ui-bg-soft);
+  font-size: 12px;
 }
 
 .purchase-error {

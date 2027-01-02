@@ -159,8 +159,8 @@ export function computeGlassVariables(surface: SurfaceTheme, glass: GlassSetting
   const t2 = Math.round(t1 * 0.45 * 100) / 100
   // Tier 3: Interactive controls & inputs (subtle readable glass even at alpha=0)
   const t3 = Math.round(Math.min(0.94, dark ? (t1 * 0.6 + 0.08) : (t1 * 0.68 + 0.14)) * 100) / 100
-  // Tier 4: Floating overlays, modals, dropdowns & toasts (highest opacity, always legible)
-  const t4 = Math.round(Math.max(0.86, Math.min(0.98, t1 * 0.14 + 0.84)) * 100) / 100
+  // Tier 4: Floating overlays, modals, dropdowns & toasts (high opacity for crisp legibility over blurred backdrops)
+  const t4 = Math.round(Math.max(0.92, Math.min(0.98, t1 * 0.08 + 0.9)) * 100) / 100
   // Unified active/selected surface: pure white at significantly higher opacity so focus pops unmistakably
   const selectedAlpha = Math.round((dark ? (0.18 + t1 * 0.12) : Math.min(1, 0.78 + t1 * 0.22)) * 100) / 100
 
@@ -228,5 +228,8 @@ export function computeGlassVariables(surface: SurfaceTheme, glass: GlassSetting
     '--ui-surface-solid': tier3Bg,
     // Tier 4: Modals, popovers & dropdowns
     '--glass-elevated': tier4Bg,
+    '--ui-modal-bg': tier4Bg,
+    '--ui-modal-mask': dark ? 'rgba(4, 8, 6, 0.56)' : 'rgba(12, 18, 15, 0.44)',
+    '--ui-modal-filter': safe.blur > 0 ? 'blur(26px) saturate(160%)' : 'none',
   }
 }

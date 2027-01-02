@@ -6,6 +6,7 @@ import { formatPurchaseToast } from '@/utils/reward-toast'
 export interface CommerceItemDto {
   id: number
   count: number
+  displayCount?: string
   name: string
   image: string
   rarity: number
